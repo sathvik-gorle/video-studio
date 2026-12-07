@@ -1,0 +1,271 @@
+{
+  "version": "2026-12-07",
+  "source_doc": "docs/research/shorts.md",
+  "format": "vertical",
+  "canvas": [1080, 1920],
+  "global_rules": {
+    "frame0": "Frame 0 is fully composed and thumbnail-grade: the payoff or the most intriguing state is already visible. No fade from black, no logo, no greeting.",
+    "hook": "The first spoken sentence opens a loop with a specific, concrete claim or question (aim for 8 words or fewer). On-screen hook text repeats it in 3-6 words.",
+    "words_per_second": [2.6, 2.8],
+    "visual_change_every_s": [1.5, 3.0],
+    "one_idea_per_short": true,
+    "ending": "End on the payoff line within 0.5 s, then dissolve the final ~0.4 s back to frame 0 so the video loops. No 'comment below' or 'follow for more' outro.",
+    "fact_check": "Verify every number and claim against a source before scripting; put sources in the description.",
+    "anti_template": "Versus the previous 3 shorts on the same channel, change at least 2 of: hook pattern, theme/palette, structure variant, central visual metaphor. Never reuse a script skeleton with only nouns swapped.",
+    "policy": [
+      "No AI persona presented as a doctor, lawyer, or financial expert; never give personalised financial, medical, or legal advice.",
+      "No reading other people's posts or articles aloud; no gameplay, stock-filler, or reused footage backgrounds.",
+      "Do not copy any specific creator's characters, branding, catchphrases, or scripts.",
+      "Animated, clearly unrealistic visuals need no YouTube AI disclosure; realistic synthetic people or events do."
+    ],
+    "backgrounds": "solid, grid, or paper only. No mesh or glow gradients.",
+    "safe_zone": {
+      "top_clear_px": 220,
+      "heading_band": [240, 560],
+      "main_visual_band": [360, 1300],
+      "caption_center_y": 1380,
+      "caption_band": [1280, 1480],
+      "bottom_clear_from_y": 1500,
+      "right_rail_clear": {"x_from": 920, "y_from": 900},
+      "side_margin_px": 60
+    },
+    "audio": {"voice_lufs": -15, "music_under_voice_db": -18, "mix_target_lufs": -15.5, "hero_sfx_moments": [1, 3]}
+  },
+  "caption_styles": {
+    "pop": {"words": [1, 3], "case": "upper", "weight": 900, "size_px": 96, "stroke_px": 6, "active_word": "accent color + 1.0->1.08 scale pop", "spec_fallback": {"captionWords": 2, "captionStyle": "bold"}},
+    "karaoke": {"words": [3, 5], "case": "sentence", "weight": 800, "size_px": 72, "stroke_px": 4, "active_word": "accent fill box behind current word", "max_lines": 2, "spec_fallback": {"captionWords": 4, "captionStyle": ""}},
+    "minimal": {"words": [5, 8], "case": "sentence", "weight": 600, "size_px": 56, "box": "soft dark", "active_word": "none or subtle underline", "spec_fallback": {"captionWords": 6, "captionStyle": ""}},
+    "speaker": {"words": [2, 4], "case": "sentence", "weight": 800, "size_px": 72, "active_word": "accent", "tint": "per-speaker color", "spec_fallback": {"captionWords": 3, "captionStyle": ""}}
+  },
+  "presets": [
+    {
+      "id": "explain-45",
+      "name": "One idea, explained",
+      "description": "A single concept explained on one evolving flat-vector canvas: a diagram or system builds up piece by piece, with a twist at the end. This is the default educational short.",
+      "length_s": [40, 50],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "Counter-intuitive claim or 'why' question; the finished diagram or key image is already visible", "visual": "statement or the completed diagram, punch-in settle"},
+        {"beat": "setup", "start": 3, "end": 10, "purpose": "The one piece of context needed; rewind the canvas to its starting state", "visual": "diagram nodes or flow step 1"},
+        {"beat": "build", "start": 10, "end": 30, "purpose": "3-4 steps, each a sentence, each adding one element to the same canvas", "visual": "diagram/flow with cue-synced reveals; stat for any number"},
+        {"beat": "twist", "start": 30, "end": 40, "purpose": "A surprising consequence or 'and that's why…'", "visual": "highlight one element, zoom to it"},
+        {"beat": "payoff_loop", "start": 40, "end": 45, "purpose": "One-line takeaway that restates the hook as an answer; dissolve to frame 0", "visual": "canvas returns to hook composition"}
+      ],
+      "hook_patterns": ["counter_intuitive_claim", "why_does_x", "answer_first_then_why"],
+      "caption_style": "karaoke",
+      "pacing": {"words_total": [105, 125], "wps": 2.7, "visual_change_every_s": 2.5, "cuts": "none; state changes on a persistent canvas"},
+      "visual_style": {"theme": "clean", "bg": "solid or grid", "look": "flat vector, 2 accent colors, thick strokes, rounded shapes, big icons", "visual_types": ["diagram", "flow", "stat", "statement", "html"]},
+      "voice": {"kokoro_voice": "am_michael", "speed": 1.08, "alternates": ["af_heart", "bf_emma"]},
+      "music": {"mood": "focus", "volume": 0.12},
+      "sfx": ["soft pop on each node reveal", "whoosh only on the twist zoom", "low riser into payoff (optional)"],
+      "do": ["Keep one canvas the whole video", "One sentence per reveal", "Put the single most important number at >=140 px"],
+      "dont": ["Bullet-list slides", "More than one concept", "Generic stock icons for every noun", "Ending with a CTA"],
+      "example_topics": ["Why the sky is blue but sunsets are red", "How a transformer pays attention", "Why planes don't fly over the Pacific in straight lines", "How noise-cancelling headphones work"]
+    },
+    {
+      "id": "guess-reveal",
+      "name": "Pause and guess",
+      "description": "A puzzle or counter-intuitive problem. The viewer is asked to commit to a guess before a stepwise visual reveal, then a twist. This format reliably drives comments.",
+      "length_s": [38, 45],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3.4, "purpose": "Show the problem already set up, with the 'obvious' wrong answer teased", "visual": "puzzle board fully composed, title chip like 'IT'S NOT 50/50'"},
+        {"beat": "setup", "start": 3.4, "end": 12, "purpose": "Rules of the puzzle in 2-3 sentences", "visual": "same board, rewound to the start state; labels appear on cue"},
+        {"beat": "quiz", "start": 12, "end": 15, "purpose": "'Pause. Which would you pick?'", "visual": "quiz card with 2-3 options and a countdown ring over the board"},
+        {"beat": "reveal", "start": 15, "end": 32, "purpose": "Answer in 2-4 steps, each landing on a spoken word", "visual": "board evolves; counters/probabilities animate"},
+        {"beat": "twist", "start": 32, "end": 39, "purpose": "A generalisation or a surprising extension that is worth sharing", "visual": "scale-up variant of the board (e.g. 100 doors)"},
+        {"beat": "loop", "start": 39, "end": 42, "purpose": "Payoff line; last frame equals frame 0", "visual": "dissolve back to hook board"}
+      ],
+      "hook_patterns": ["most_people_get_this_wrong", "guess_challenge", "answer_first_then_why"],
+      "caption_style": "karaoke",
+      "pacing": {"words_total": [100, 115], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "none; quiz card is an overlay"},
+      "visual_style": {"theme": "clean or chalk", "bg": "solid", "look": "game-board clarity: big tokens, high-contrast states, a single accent for the correct answer", "visual_types": ["html", "diagram", "stat", "manim"]},
+      "voice": {"kokoro_voice": "am_puck", "speed": 1.08, "alternates": ["am_michael", "af_heart"]},
+      "music": {"mood": "upbeat", "volume": 0.1},
+      "sfx": ["tick loop under countdown", "reveal chime on the correct answer", "thock per board move"],
+      "do": ["Make the wrong intuition explicit first", "Leave 2.5 s of silence-ish time on the quiz card", "Show the math visually, not as text"],
+      "dont": ["Reveal the answer before the quiz beat (besides the hook tease)", "Use puzzles without a crisp visual", "Say 'comment your answer' at the end"],
+      "example_topics": ["Monty Hall", "The birthday paradox", "Multiply by 11 in your head", "Which rope burns first"]
+    },
+    {
+      "id": "algo-race",
+      "name": "Algorithm race / code in 40",
+      "description": "Two methods race side by side, or one algorithm or code trick is stepped through with highlighted state. Satisfying, exact and code-native.",
+      "length_s": [35, 45],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "'Same data. Which one finishes first?', with both arenas visible mid-race", "visual": "split-screen bars frozen at an interesting moment"},
+        {"beat": "setup", "start": 3, "end": 9, "purpose": "Name the two contenders and the one rule each follows", "visual": "rewind to shuffled state; labels"},
+        {"beat": "race", "start": 9, "end": 27, "purpose": "Run the race; narrate the key mechanism of each in one sentence each", "visual": "bars animate; compares highlighted; counters for comparisons/swaps"},
+        {"beat": "why", "start": 27, "end": 37, "purpose": "Why the winner wins (n log n vs n squared, in plain words)", "visual": "stat counters side by side or a small chart"},
+        {"beat": "loop", "start": 37, "end": 41, "purpose": "One-line rule of thumb; reset to the hook frame", "visual": "re-shuffle into frame 0"}
+      ],
+      "hook_patterns": ["versus_race", "this_one_line", "guess_challenge"],
+      "caption_style": "minimal",
+      "pacing": {"words_total": [90, 110], "wps": 2.6, "visual_change_every_s": 1.5, "cuts": "none; continuous motion"},
+      "visual_style": {"theme": "finance or clean (dark solid variant ok)", "bg": "solid", "look": "monospace labels, bars with 1 compare colour and 1 swap colour, code with line highlight", "visual_types": ["html", "code", "stat", "chart"]},
+      "voice": {"kokoro_voice": "am_michael", "speed": 1.06, "alternates": ["am_puck"]},
+      "music": {"mood": "focus", "volume": 0.08},
+      "sfx": ["pitched tick per compare (pitch = bar height), kept quiet", "swap click", "finish bell for the winner"],
+      "do": ["Simulate the real algorithm; counts must be true", "Keep the race readable (slow down early, speed up later)", "Label complexity in words, not only notation"],
+      "dont": ["Fake timings", "Code blocks longer than 8 lines", "Unreadable bar counts (>60 bars)"],
+      "example_topics": ["Bubble sort vs quicksort", "Binary search finds 1 in a million in 20 steps", "git reflog undoes anything", "Why hash maps are O(1)"]
+    },
+    {
+      "id": "visual-proof",
+      "name": "Visual proof",
+      "description": "A Manim-style geometric or algebraic proof that makes a formula obvious. Calmer pacing; the animation is the explanation.",
+      "length_s": [35, 55],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3.5, "purpose": "The identity on screen with 'Why is this true?' or 'This picture proves it'", "visual": "equation + the final figure side by side"},
+        {"beat": "construct", "start": 3.5, "end": 18, "purpose": "Build the figure one shape per sentence", "visual": "manim clip"},
+        {"beat": "transform", "start": 18, "end": 35, "purpose": "The rearrangement that makes it click", "visual": "manim transform; colour-match terms of the equation to shapes"},
+        {"beat": "connect", "start": 35, "end": 44, "purpose": "Map the picture back to the symbols", "visual": "equation with notes cued to terms"},
+        {"beat": "loop", "start": 44, "end": 48, "purpose": "Restate as an answer; return to the hook frame", "visual": "figure + equation"}
+      ],
+      "hook_patterns": ["why_does_x", "picture_proves_it", "counter_intuitive_claim"],
+      "caption_style": "minimal",
+      "pacing": {"words_total": [90, 120], "wps": 2.5, "visual_change_every_s": 3.0, "cuts": "none"},
+      "visual_style": {"theme": "chalk or dark solid", "bg": "solid", "look": "colour-coded terms (each term = one colour in both equation and figure), thin precise strokes, generous negative space", "visual_types": ["manim", "equation", "statement"]},
+      "voice": {"kokoro_voice": "bf_emma", "speed": 1.02, "alternates": ["bm_george", "am_michael"]},
+      "music": {"mood": "wonder", "volume": 0.1},
+      "sfx": ["none during construction", "one soft chime at the 'click' transform"],
+      "do": ["Colour-link symbols and shapes", "Let transforms breathe (>=1.5 s each)", "Keep captions minimal so the figure has room"],
+      "dont": ["Write the proof as text", "Fast cuts", "Pop captions"],
+      "example_topics": ["Sum of odd numbers is a square", "Pythagoras by rearrangement", "Why 1/2 + 1/4 + 1/8 ... = 1", "Area of a circle from pizza slices"]
+    },
+    {
+      "id": "number-hurts",
+      "name": "The number that hurts",
+      "description": "One shocking but true number (money, time, health statistics) is made physical with counters and curves. Framed as maths and evidence, never as personal advice.",
+      "length_s": [35, 45],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "The number itself, huge ('A 1% fee eats 24%')", "visual": "stat at full size, already counted up"},
+        {"beat": "setup", "start": 3, "end": 10, "purpose": "The everyday situation that hides it", "visual": "simple scene or two cards"},
+        {"beat": "show", "start": 10, "end": 28, "purpose": "Compute it visibly: counters, a growing curve, the gap widening", "visual": "chart line with two series; stat counters"},
+        {"beat": "twist", "start": 28, "end": 37, "purpose": "The less-obvious implication", "visual": "highlight the gap; compare"},
+        {"beat": "loop", "start": 37, "end": 41, "purpose": "Restate the number as the takeaway; return to frame 0", "visual": "stat"}
+      ],
+      "hook_patterns": ["shocking_number", "stop_doing_x", "counter_intuitive_claim"],
+      "caption_style": "pop",
+      "pacing": {"words_total": [95, 110], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "few; chart and stat swaps"},
+      "visual_style": {"theme": "finance", "bg": "grid or solid", "look": "mono numbers, green/gold or green/red pair, one chart per short", "visual_types": ["stat", "chart", "compare", "statement"]},
+      "voice": {"kokoro_voice": "am_michael", "speed": 1.06, "alternates": ["af_heart"]},
+      "music": {"mood": "tense", "volume": 0.1},
+      "sfx": ["counter roll under count-ups", "single low hit on the hook number"],
+      "do": ["Cite the assumption (rate, years) on screen in small text", "Use round, verifiable inputs", "Say 'illustration, not advice' in the description"],
+      "dont": ["Recommend specific products or trades", "Present the narrator as a financial or medical professional", "Cherry-pick inputs to exaggerate"],
+      "example_topics": ["How a 1% fee compounds over 30 years", "Minutes per day to hours per year", "Why the minimum payment keeps you in debt", "The real cost of a daily coffee, invested"]
+    },
+    {
+      "id": "myth-fact",
+      "name": "Myth vs fact",
+      "description": "A fast correction of a widely held belief: MYTH stamp, the evidence, FACT stamp. Short and punchy.",
+      "length_s": [22, 35],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 2.5, "purpose": "The myth stated, with a MYTH stamp already slammed on it", "visual": "statement + stamp"},
+        {"beat": "evidence", "start": 2.5, "end": 18, "purpose": "Two or three concrete pieces of evidence", "visual": "compare (left myth, right reality) or a map/diagram"},
+        {"beat": "fact", "start": 18, "end": 26, "purpose": "The corrected statement, simply", "visual": "FACT stamp, ==highlight== the key phrase"},
+        {"beat": "loop", "start": 26, "end": 29, "purpose": "One-line kicker that recontextualises the hook; return to frame 0", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["myth_stamp", "you_were_taught_wrong", "counter_intuitive_claim"],
+      "caption_style": "pop",
+      "pacing": {"words_total": [60, 80], "wps": 2.8, "visual_change_every_s": 1.8, "cuts": "stamp hits act as cuts"},
+      "visual_style": {"theme": "paper or sport", "bg": "paper or solid", "look": "bold stamps (red MYTH, green FACT), strong type, one supporting graphic", "visual_types": ["statement", "compare", "diagram", "image"]},
+      "voice": {"kokoro_voice": "am_fenrir", "speed": 1.1, "alternates": ["af_bella", "am_puck"]},
+      "music": {"mood": "upbeat", "volume": 0.1},
+      "sfx": ["heavy stamp thunk x2 (myth, fact)", "paper slide on evidence"],
+      "do": ["Pick myths that are actually common", "Show evidence visually (map, measurement, chart)", "Keep it under 30 s"],
+      "dont": ["Debunk with 'scientists say' and nothing else", "Health myths that need a professional's nuance", "Mock the viewer"],
+      "example_topics": ["The Mercator map lies about Africa's size", "Goldfish memory is not 3 seconds", "Astronauts aren't weightless, they're falling", "Napoleon wasn't short"]
+    },
+    {
+      "id": "paper-in-60",
+      "name": "One paper, one idea",
+      "description": "Takes the user's own research paper or notes (from ingest) and distils the single key idea: the problem, the trick, the result. Uses real figures and page crops. Because it comes from the user's sources, it is distinctive and policy-safe.",
+      "length_s": [45, 60],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3.5, "purpose": "The headline result as a claim ('This model got 10x faster by deleting attention')", "visual": "stat or the paper's key figure, cropped"},
+        {"beat": "problem", "start": 3.5, "end": 13, "purpose": "The problem in everyday words", "visual": "diagram of the old way"},
+        {"beat": "trick", "start": 13, "end": 35, "purpose": "The core idea in 3 steps", "visual": "diagram evolves into the new way; equation only if essential"},
+        {"beat": "evidence", "start": 35, "end": 47, "purpose": "The result and one honest caveat", "visual": "page crop with highlight, or chart rebuilt from the paper's table"},
+        {"beat": "loop", "start": 47, "end": 52, "purpose": "One-sentence takeaway; return to frame 0", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["headline_result", "counter_intuitive_claim", "why_does_x"],
+      "caption_style": "karaoke",
+      "pacing": {"words_total": [120, 140], "wps": 2.6, "visual_change_every_s": 2.5, "cuts": "few"},
+      "visual_style": {"theme": "paper or clean", "bg": "paper or solid", "look": "academic but warm: serif headings, real figure crops with highlighter, rebuilt clean charts", "visual_types": ["page", "diagram", "chart", "stat", "equation"]},
+      "voice": {"kokoro_voice": "bm_george", "speed": 1.04, "alternates": ["am_michael", "bf_emma"]},
+      "music": {"mood": "wonder", "volume": 0.1},
+      "sfx": ["highlighter squeak on page highlight (subtle)", "soft pop on diagram reveals"],
+      "do": ["Credit the paper (title, authors) on screen", "State one limitation honestly", "Rebuild charts cleanly rather than screenshotting dense ones"],
+      "dont": ["Overclaim results", "Read the abstract aloud", "Cram multiple contributions"],
+      "example_topics": ["Attention is all you need in 50 seconds", "Why LoRA fine-tunes with 0.1% of the weights", "Diffusion models: noise in, image out", "The user's own lecture notes: one key theorem"]
+    },
+    {
+      "id": "map-history",
+      "name": "Map and timeline history",
+      "description": "A history or geography story told with an animated map or timeline, with a camera that travels between moments. Documentary tone.",
+      "length_s": [40, 60],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3.5, "purpose": "A strange fact about a place or date ('Why is this border a straight line?')", "visual": "map zoomed on the oddity, highlighted"},
+        {"beat": "context", "start": 3.5, "end": 14, "purpose": "Pull back: where and when", "visual": "map zoom out + date ribbon"},
+        {"beat": "events", "start": 14, "end": 40, "purpose": "3-4 events in order, each a camera move", "visual": "timeline or map regions lighting up in sequence"},
+        {"beat": "twist", "start": 40, "end": 50, "purpose": "The consequence still visible today", "visual": "present-day map overlay"},
+        {"beat": "loop", "start": 50, "end": 54, "purpose": "Answer the hook in one line; zoom back to frame 0", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["why_does_x", "strange_fact", "one_moment_changed"],
+      "caption_style": "minimal",
+      "pacing": {"words_total": [115, 140], "wps": 2.6, "visual_change_every_s": 2.8, "cuts": "camera moves, not cuts"},
+      "visual_style": {"theme": "paper", "bg": "paper", "look": "cut-paper or flat-ink maps, muted palette with one red accent, date ribbons, serif labels; public-domain basemaps (Natural Earth)", "visual_types": ["timeline", "image", "html", "diagram"]},
+      "voice": {"kokoro_voice": "bm_george", "speed": 1.04, "alternates": ["bf_emma"]},
+      "music": {"mood": "epic", "volume": 0.12},
+      "sfx": ["paper rustle on camera moves", "single drum hit on the twist"],
+      "do": ["Get dates and borders right; cite sources", "Move the camera with purpose (one move per beat)", "Mark disputed claims as disputed"],
+      "dont": ["Realistic AI 'photos' of historical people (needs disclosure, misleading)", "Glorify violence for shock", "Wall-of-dates timelines"],
+      "example_topics": ["Why Africa's borders are straight lines", "The 38 minutes Britain went to war with Zanzibar", "How a printing press error created a country name", "Why time zones are not straight"]
+    },
+    {
+      "id": "stick-scenario",
+      "name": "Stick-figure scenario",
+      "description": "A simple SVG stick character with named poses acts out a 'what would you do if…' or a 'why your brain does X' scenario, step by step. Humour is allowed; the information must be real.",
+      "length_s": [35, 50],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "The character already in the predicament ('You have 10 seconds before…')", "visual": "character in peak pose + scenario prop"},
+        {"beat": "setup", "start": 3, "end": 10, "purpose": "The stakes or the everyday behaviour", "visual": "character + 1-2 props, label chips"},
+        {"beat": "steps", "start": 10, "end": 34, "purpose": "3-4 numbered steps or causes, one pose each", "visual": "pose changes every ~2 s; numbered chips"},
+        {"beat": "twist", "start": 34, "end": 42, "purpose": "The step most people get wrong, or the surprising cause", "visual": "big X over the wrong move, then the right one"},
+        {"beat": "loop", "start": 42, "end": 45, "purpose": "One-line rule; character returns to hook pose", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["what_would_you_do", "you_in_situation", "why_does_your_brain"],
+      "caption_style": "karaoke",
+      "pacing": {"words_total": [100, 125], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "pose swaps and small camera punches"},
+      "visual_style": {"theme": "paper or chalk", "bg": "paper or solid", "look": "black-ink stick figure with round head, one accent colour for the key object, draw-on lines, hand-written labels", "visual_types": ["html", "cards", "flow"]},
+      "voice": {"kokoro_voice": "af_bella", "speed": 1.08, "alternates": ["am_puck", "am_michael"]},
+      "music": {"mood": "upbeat", "volume": 0.1},
+      "sfx": ["pencil scratch on draw-on", "cartoon boing on the twist (one only)"],
+      "do": ["Use a reusable character rig with consistent proportions", "Verify safety or psychology claims", "Keep props minimal and readable"],
+      "dont": ["Same scenario skeleton every video", "Dangerous or medical advice without sources", "Copy known stick-figure characters or webcomic styles"],
+      "example_topics": ["What to do if you fall through ice", "Why you procrastinate (and the 2-minute rule)", "How to survive a rip current", "Why you remember embarrassing moments"]
+    },
+    {
+      "id": "two-voice",
+      "name": "Two-voice dialogue explainer",
+      "description": "Two original flat characters: a curious one asks the viewer's question and a knowing one explains. Each line is a beat, with speaker-tinted captions. This is the code-drawn, policy-safe take on the character-dialogue trend.",
+      "length_s": [30, 45],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "The curious character blurts the question or misconception", "visual": "both characters on screen, speaker A mid-gesture"},
+        {"beat": "exchange", "start": 3, "end": 28, "purpose": "4-6 short alternating lines; the explainer uses one visual aid that appears between them", "visual": "characters bottom-third; diagram/stat in the main band"},
+        {"beat": "twist", "start": 28, "end": 36, "purpose": "The curious character lands the surprising implication", "visual": "reaction pose + highlight on the aid"},
+        {"beat": "loop", "start": 36, "end": 39, "purpose": "Punchline that sets up the opening question again", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["naive_question", "misconception_blurted", "wait_what"],
+      "caption_style": "speaker",
+      "pacing": {"words_total": [80, 105], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "switch focus per line (scale/brightness), no hard cuts"},
+      "visual_style": {"theme": "clean or sport", "bg": "solid", "look": "two original geometric characters (distinct silhouettes and colours), mouth flaps driven by audio amplitude, a shared visual aid", "visual_types": ["html", "diagram", "stat"]},
+      "voice": {"kokoro_voice": "am_puck", "speed": 1.08, "second_voice": {"kokoro_voice": "af_heart", "speed": 1.05}, "alternates": ["am_fenrir + bf_emma"]},
+      "music": {"mood": "upbeat", "volume": 0.08},
+      "sfx": ["tiny blip on speaker switch", "one comedic sting on the twist"],
+      "do": ["Lines under 15 words", "Give characters consistent personalities across a series but new situations each time", "Keep the explanation correct even when it is funny"],
+      "dont": ["Clone TV, game, or meme characters or their voices", "Present either character as a credentialed expert on health or finance", "Same joke structure every episode"],
+      "example_topics": ["Why can't we just print more money?", "Is a tomato a fruit?", "Why does ice float?", "What does a GPU actually do?"]
+    }
+  ]
+}

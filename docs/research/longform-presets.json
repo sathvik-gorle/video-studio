@@ -1,0 +1,794 @@
+{
+ "version": 1,
+ "generated": "2026-12-07",
+ "notes": "Cadence values marked heuristic in longform.md; segment budgets from docs/research/longform.md and paper-explainers.md. visual_mix keys are visual types from skills/video-studio/references/spec.md (+ manim, page). words_per_min is narration target; measure after TTS.",
+ "source_index": {
+  "Guo14": "https://www.cs.rochester.edu/hci/pubs/pdfs/edX-MOOC-video-production-and-engagement_LAS-2014.pdf",
+  "Mayer21": "https://www.unh.edu/teaching-learning-resource-hub/sites/default/files/media/2023-06/itow-research-based-principles-for-designing-multimedia-instruction-mayer.pdf",
+  "Szp13": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3631699",
+  "Dun13": "https://doi.org/10.1177/1529100612453266",
+  "3b1b-FAQ": "https://www.3blue1brown.com/faq/",
+  "3b1b-GPT": "https://www.3blue1brown.com/lessons/gpt",
+  "Muller08": "https://thejournal.com/articles/2015/05/05/watching-videos-does-not-necessarily-lead-to-learning.aspx",
+  "Kalyuga07": "https://www.uky.edu/~gmswan3/EDC608/Kalyuga2007_Article_ExpertiseReversalEffectAndItsI.pdf",
+  "Carpenter17": "https://www.bps.org.uk/research-digest/heres-simple-way-boost-your-learning-videos-prequestion",
+  "PreQ-meta23": "https://doi.org/10.3758/s13423-023-02353-8",
+  "Rohrer20": "https://ies.ed.gov/ncee/WWC/Study/80702",
+  "Wilson07": "https://journals.sagepub.com/doi/10.1080/00986280701291291",
+  "YT-chapters": "https://support.google.com/youtube/answer/9884579",
+  "Distill17": "https://distill.pub/2017/research-debt/",
+  "P2V": "https://arxiv.org/abs/2510.05096",
+  "TEA": "https://arxiv.org/abs/2502.19400",
+  "Code2Video": "https://arxiv.org/abs/2510.01174",
+  "AutoLectures": "https://arxiv.org/abs/2505.02966"
+ },
+ "presets": [
+  {
+   "id": "lecture_review_10",
+   "name": "Lecture review (10 min)",
+   "minutes_range": [
+    8,
+    12
+   ],
+   "structure": [
+    {
+     "segment": "cold_open",
+     "share": 0.04,
+     "purpose": "Show the hardest question this video lets you answer"
+    },
+    {
+     "segment": "map",
+     "share": 0.03,
+     "purpose": "3-part outline card"
+    },
+    {
+     "segment": "core_segments",
+     "share": 0.75,
+     "purpose": "2-3 segments: hook, concrete example, generalize, edge case/misconception, check question",
+     "count": [
+      2,
+      3
+     ]
+    },
+    {
+     "segment": "mixed_quiz",
+     "share": 0.12,
+     "purpose": "2-3 interleaved retrieval questions with pause then answer+why"
+    },
+    {
+     "segment": "summary",
+     "share": 0.06,
+     "purpose": "Checklist of 3-5 takeaways + what to practice"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 75,
+    "quiz_every_min": 4,
+    "recap_every_min": 10,
+    "max_segment_min": 4
+   },
+   "words_per_min": 155,
+   "words_per_min_range": [
+    145,
+    165
+   ],
+   "visual_mix": {
+    "code": 0.15,
+    "equation": 0.12,
+    "diagram": 0.15,
+    "manim": 0.1,
+    "page": 0.1,
+    "statement": 0.1,
+    "bullets": 0.06,
+    "compare": 0.07,
+    "flow": 0.05,
+    "cards": 0.04,
+    "checklist": 0.03,
+    "title": 0.03
+   },
+   "rules": [
+    "Every segment ends with one retrieval question: ask, pause 3-5 s, answer, one-line why",
+    "Concrete example before every definition or rule",
+    "At least one worked example from the student's own PDFs, shown with a page visual",
+    "One misconception per segment shown as tempting answer vs right answer"
+   ],
+   "dont": [
+    "Cover more than 3 topics in 10 minutes; move extras to the summary sheet",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Guo14",
+    "Mayer21",
+    "Szp13",
+    "3b1b-FAQ",
+    "Muller08"
+   ]
+  },
+  {
+   "id": "lecture_review_30",
+   "name": "Lecture review (30 min)",
+   "minutes_range": [
+    25,
+    35
+   ],
+   "structure": [
+    {
+     "segment": "cold_open_and_map",
+     "share": 0.05,
+     "purpose": "Exam-style hook question; chapter list on screen"
+    },
+    {
+     "segment": "pretest",
+     "share": 0.03,
+     "purpose": "2 questions the viewer cannot answer yet; answered explicitly later"
+    },
+    {
+     "segment": "chapters",
+     "share": 0.76,
+     "purpose": "4-6 chapters of 4-6 min, each 1-2 segments with checks; chapter card at start",
+     "count": [
+      4,
+      6
+     ]
+    },
+    {
+     "segment": "midpoint_recap",
+     "share": 0.04,
+     "purpose": "At ~50%: where we are, map with finished chapters ticked, reuse original visuals"
+    },
+    {
+     "segment": "cumulative_quiz",
+     "share": 0.08,
+     "purpose": "3-5 interleaved questions incl. the pretest questions"
+    },
+    {
+     "segment": "summary",
+     "share": 0.04,
+     "purpose": "Checklist + the 3 problem types to drill"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 90,
+    "quiz_every_min": 5,
+    "recap_every_min": 12,
+    "max_segment_min": 6
+   },
+   "words_per_min": 155,
+   "words_per_min_range": [
+    145,
+    165
+   ],
+   "visual_mix": {
+    "code": 0.14,
+    "equation": 0.12,
+    "diagram": 0.14,
+    "manim": 0.1,
+    "page": 0.1,
+    "statement": 0.1,
+    "bullets": 0.06,
+    "compare": 0.07,
+    "flow": 0.05,
+    "chart": 0.03,
+    "cards": 0.03,
+    "checklist": 0.03,
+    "title": 0.03
+   },
+   "rules": [
+    "Budget chapters by weight = 2*exam + difficulty + dependency + 0.5*volume; clamp 2.5-8 min",
+    "Order chapters by prerequisite dependency",
+    "Each chapter independently watchable: restate its one prerequisite in one sentence",
+    "At least 1 worked example per chapter for problem-solving subjects",
+    "Searchable chapter titles; >=3 chapters, first at 00:00, each >=10 s"
+   ],
+   "dont": [
+    "Go more than 6 minutes without a check question",
+    "Let the highest-weight topic fall in the final third",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Guo14",
+    "Mayer21",
+    "Szp13",
+    "Carpenter17",
+    "PreQ-meta23",
+    "Rohrer20",
+    "YT-chapters"
+   ]
+  },
+  {
+   "id": "lecture_review_60",
+   "name": "Lecture review (60 min)",
+   "minutes_range": [
+    50,
+    75
+   ],
+   "structure": [
+    {
+     "segment": "cold_open_and_roadmap",
+     "share": 0.03,
+     "purpose": "Hook; full chapter list; tell viewers to use chapters to jump"
+    },
+    {
+     "segment": "pretest",
+     "share": 0.02,
+     "purpose": "3 questions spanning early, middle and late chapters"
+    },
+    {
+     "segment": "part_1_foundations",
+     "share": 0.28,
+     "purpose": "3-4 chapters, 4-8 min each",
+     "count": [
+      3,
+      4
+     ]
+    },
+    {
+     "segment": "checkpoint_1",
+     "share": 0.03,
+     "purpose": "Recap with original visuals + 3 interleaved questions"
+    },
+    {
+     "segment": "part_2_core_techniques",
+     "share": 0.28,
+     "purpose": "3-4 chapters",
+     "count": [
+      3,
+      4
+     ]
+    },
+    {
+     "segment": "checkpoint_2",
+     "share": 0.03,
+     "purpose": "Recap + quiz including 1 Part-1 question (spacing)"
+    },
+    {
+     "segment": "part_3_applications",
+     "share": 0.22,
+     "purpose": "2-3 chapters; densest worked examples",
+     "count": [
+      2,
+      3
+     ]
+    },
+    {
+     "segment": "final_mixed_set",
+     "share": 0.08,
+     "purpose": "4-6 exam-style problems in mixed order, worked briefly"
+    },
+    {
+     "segment": "summary_sheet",
+     "share": 0.03,
+     "purpose": "One screenshot-able cheat-sheet frame + what to practice"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 90,
+    "quiz_every_min": 6,
+    "recap_every_min": 12,
+    "max_segment_min": 6
+   },
+   "words_per_min": 155,
+   "words_per_min_range": [
+    145,
+    165
+   ],
+   "visual_mix": {
+    "code": 0.14,
+    "equation": 0.12,
+    "diagram": 0.14,
+    "manim": 0.1,
+    "page": 0.1,
+    "statement": 0.09,
+    "bullets": 0.05,
+    "compare": 0.07,
+    "flow": 0.05,
+    "chart": 0.03,
+    "cards": 0.03,
+    "checklist": 0.03,
+    "title": 0.03,
+    "timeline": 0.02
+   },
+   "rules": [
+    "Write chapters to separate files (chapters/NN.json); each chapter 4-8 min",
+    "Never more than 8 min without a quiz or 12 min without a recap",
+    "Each Part opens with a title card; checkpoints reuse the original visuals shrunk",
+    "No two consecutive chapters share the same dominant visual type",
+    "At least 1 worked example per 5 min of content",
+    "Measure wpm after TTS and adjust speed per chapter"
+   ],
+   "dont": [
+    "Stretch thin material to fill 60 min; if sources support less, say so and produce the shorter video",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Guo14",
+    "Mayer21",
+    "Szp13",
+    "Dun13",
+    "Rohrer20",
+    "Wilson07",
+    "YT-chapters"
+   ]
+  },
+  {
+   "id": "exam_cram",
+   "name": "Exam cram",
+   "minutes_range": [
+    12,
+    30
+   ],
+   "structure": [
+    {
+     "segment": "triage_open",
+     "share": 0.04,
+     "purpose": "The ranked list of what is on this exam, and what was cut"
+    },
+    {
+     "segment": "top_items",
+     "share": 0.8,
+     "purpose": "5-8 items: exam-style question first, attempt pause, solution, the trap, 1-line rule",
+     "count": [
+      5,
+      8
+     ]
+    },
+    {
+     "segment": "rapid_fire",
+     "share": 0.1,
+     "purpose": "6-10 one-line recall questions, 4-6 s each"
+    },
+    {
+     "segment": "last_minute_sheet",
+     "share": 0.06,
+     "purpose": "Formula/definition frame + common-mistakes compare"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 60,
+    "quiz_every_min": 3,
+    "recap_every_min": 8,
+    "max_segment_min": 4
+   },
+   "words_per_min": 168,
+   "words_per_min_range": [
+    160,
+    175
+   ],
+   "visual_mix": {
+    "page": 0.15,
+    "code": 0.12,
+    "equation": 0.15,
+    "compare": 0.12,
+    "statement": 0.12,
+    "diagram": 0.08,
+    "checklist": 0.06,
+    "cards": 0.06,
+    "manim": 0.05,
+    "bullets": 0.05,
+    "rank": 0.04
+   },
+   "rules": [
+    "Prioritise topics by exam x difficulty; everything else goes to rapid-fire",
+    "Problem first, explanation second (viewers have prior exposure: expertise reversal)",
+    "Use real past-exam/homework problems from the sources when available",
+    "Every item names the specific trap students fall into"
+   ],
+   "dont": [
+    "Teach from first principles at length",
+    "Spend more than 4 min on any single item",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Kalyuga07",
+    "Dun13",
+    "Rohrer20",
+    "Muller08",
+    "Guo14"
+   ]
+  },
+  {
+   "id": "paper_explainer_short",
+   "name": "Paper explainer (8-15 min)",
+   "minutes_range": [
+    8,
+    15
+   ],
+   "structure": [
+    {
+     "segment": "hook",
+     "share": 0.06,
+     "purpose": "Surprising capability, failure, or number; shown not stated"
+    },
+    {
+     "segment": "problem",
+     "share": 0.12,
+     "purpose": "Task, prior approach, concrete failing example"
+    },
+    {
+     "segment": "cast_and_intuition",
+     "share": 0.18,
+     "purpose": "Name 2-4 components; key idea via toy example before any equation"
+    },
+    {
+     "segment": "method",
+     "share": 0.3,
+     "purpose": "Build piece by piece on a toy input; each equation after its picture"
+    },
+    {
+     "segment": "key_figure",
+     "share": 0.08,
+     "purpose": "Rebuild central figure natively, then show original page with highlights"
+    },
+    {
+     "segment": "results",
+     "share": 0.12,
+     "purpose": "1-3 numbers or one chart; baseline and metric meaning stated"
+    },
+    {
+     "segment": "limitations",
+     "share": 0.08,
+     "purpose": "What it does not do, cost, open questions"
+    },
+    {
+     "segment": "check_and_recap",
+     "share": 0.06,
+     "purpose": "1-2 why-questions; key idea in one sentence"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 75,
+    "quiz_every_min": 6,
+    "recap_every_min": 15,
+    "max_segment_min": 4
+   },
+   "words_per_min": 155,
+   "words_per_min_range": [
+    145,
+    165
+   ],
+   "visual_mix": {
+    "manim": 0.2,
+    "diagram": 0.18,
+    "equation": 0.15,
+    "html": 0.08,
+    "page": 0.08,
+    "chart": 0.08,
+    "statement": 0.1,
+    "flow": 0.05,
+    "compare": 0.04,
+    "stat": 0.02,
+    "title": 0.02
+   },
+   "rules": [
+    "Write the one-sentence key idea first; every scene serves it",
+    "At most 2 new symbols per scene; never show a symbol before naming it",
+    "Same toy example through method, equation and figure beats",
+    "Fixed colour per paper object (e.g. Q/K/V) for the whole video",
+    "Copy all numbers, titles and authors from pack.json; never invent"
+   ],
+   "dont": [
+    "Read the abstract or contributions list aloud",
+    "Show the full equation before its parts are explained",
+    "Pan over the PDF figure as the main explanation",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Distill17",
+    "3b1b-FAQ",
+    "3b1b-GPT",
+    "Mayer21",
+    "P2V",
+    "TEA",
+    "Code2Video"
+   ]
+  },
+  {
+   "id": "paper_explainer_long",
+   "name": "Paper explainer (20-30 min)",
+   "minutes_range": [
+    20,
+    30
+   ],
+   "structure": [
+    {
+     "segment": "hook_and_roadmap",
+     "share": 0.05,
+     "purpose": "Hook + chapter list"
+    },
+    {
+     "segment": "background",
+     "share": 0.15,
+     "purpose": "Only prerequisites used later, each a mini-segment with a check"
+    },
+    {
+     "segment": "problem_and_prior_work",
+     "share": 0.1,
+     "purpose": "Including why the obvious fix fails"
+    },
+    {
+     "segment": "key_idea",
+     "share": 0.15,
+     "purpose": "Toy version end to end"
+    },
+    {
+     "segment": "method_full",
+     "share": 0.25,
+     "purpose": "2-3 chapters <=6 min each with checks; real notation/dimensions",
+     "count": [
+      2,
+      3
+     ]
+    },
+    {
+     "segment": "experiments",
+     "share": 0.12,
+     "purpose": "Main result chart + 1 ablation showing which part matters"
+    },
+    {
+     "segment": "limitations_and_reading_guide",
+     "share": 0.1,
+     "purpose": "Limits, follow-ups, map video sections to paper pages"
+    },
+    {
+     "segment": "recap_and_quiz",
+     "share": 0.08,
+     "purpose": "3 interleaved questions + one-sentence key idea"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 90,
+    "quiz_every_min": 6,
+    "recap_every_min": 12,
+    "max_segment_min": 6
+   },
+   "words_per_min": 155,
+   "words_per_min_range": [
+    145,
+    165
+   ],
+   "visual_mix": {
+    "manim": 0.2,
+    "diagram": 0.17,
+    "equation": 0.15,
+    "html": 0.08,
+    "page": 0.09,
+    "chart": 0.08,
+    "statement": 0.09,
+    "flow": 0.05,
+    "compare": 0.04,
+    "code": 0.03,
+    "title": 0.02
+   },
+   "rules": [
+    "Same rules as paper_explainer_short",
+    "Skip background chapters the stated audience already knows",
+    "Show the paper section/page for each method chapter so viewers can read along"
+   ],
+   "dont": [
+    "Use the paper's section order as the video order",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Distill17",
+    "3b1b-GPT",
+    "Kalyuga07",
+    "Muller08",
+    "P2V"
+   ]
+  },
+  {
+   "id": "slides_walkthrough",
+   "name": "Slides walkthrough",
+   "minutes_range": [
+    5,
+    45
+   ],
+   "structure": [
+    {
+     "segment": "hook_and_agenda",
+     "share": 0.05,
+     "purpose": "Why this deck matters; agenda from the deck's section titles"
+    },
+    {
+     "segment": "slide_blocks",
+     "share": 0.82,
+     "purpose": "Per slide 0.6-1.2 min: page visual zoomed to the region discussed, highlights on cue words; every 3-5 slides one natively rebuilt visual"
+    },
+    {
+     "segment": "section_checks",
+     "share": 0.08,
+     "purpose": "One question per deck section"
+    },
+    {
+     "segment": "recap",
+     "share": 0.05,
+     "purpose": "Checklist"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 90,
+    "quiz_every_min": 5,
+    "recap_every_min": 12,
+    "max_segment_min": 5
+   },
+   "words_per_min": 155,
+   "words_per_min_range": [
+    145,
+    165
+   ],
+   "visual_mix": {
+    "page": 0.5,
+    "diagram": 0.1,
+    "equation": 0.08,
+    "code": 0.08,
+    "statement": 0.08,
+    "manim": 0.05,
+    "checklist": 0.04,
+    "compare": 0.04,
+    "title": 0.03
+   },
+   "rules": [
+    "Narrate what the slide does not say; never read slide text verbatim",
+    "Zoom so slide text is >=28 px tall at 1080p",
+    "Highlights resolved from OCR boxes and timed to TTS word timestamps",
+    "Skip title, agenda-only and thank-you slides"
+   ],
+   "dont": [
+    "Hold a whole un-zoomed slide for more than 8 s",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "Mayer21",
+    "AutoLectures",
+    "P2V"
+   ]
+  },
+  {
+   "id": "concept_deep_dive",
+   "name": "Concept deep dive (3b1b-style)",
+   "minutes_range": [
+    12,
+    25
+   ],
+   "structure": [
+    {
+     "segment": "question",
+     "share": 0.08,
+     "purpose": "A puzzle the viewer can feel"
+    },
+    {
+     "segment": "naive_attempt",
+     "share": 0.12,
+     "purpose": "Obvious approach and where it breaks"
+    },
+    {
+     "segment": "key_insight",
+     "share": 0.3,
+     "purpose": "The reframing, built visually one move at a time"
+    },
+    {
+     "segment": "formalize",
+     "share": 0.2,
+     "purpose": "Notation/definition tied symbol by symbol to the picture on screen"
+    },
+    {
+     "segment": "consequences",
+     "share": 0.18,
+     "purpose": "Use it; second example; a prediction it makes"
+    },
+    {
+     "segment": "check_and_recap",
+     "share": 0.12,
+     "purpose": "2 questions; the insight in one sentence"
+    }
+   ],
+   "cadence": {
+    "rehook_every_s": 90,
+    "quiz_every_min": 6,
+    "recap_every_min": 15,
+    "max_segment_min": 6
+   },
+   "words_per_min": 150,
+   "words_per_min_range": [
+    140,
+    160
+   ],
+   "visual_mix": {
+    "manim": 0.3,
+    "html": 0.12,
+    "diagram": 0.15,
+    "equation": 0.15,
+    "statement": 0.12,
+    "compare": 0.06,
+    "chart": 0.05,
+    "title": 0.03,
+    "checklist": 0.02
+   },
+   "rules": [
+    "Definitions are the ending point, never the start",
+    "Transform/morph between states instead of replacing",
+    "One thing moves at a time; every motion has a purpose"
+   ],
+   "dont": [
+    "Add decorative animation that does not carry meaning",
+    "Open with a definition, a welcome, or 'in this video we will cover'",
+    "Put the narration sentence on screen as text",
+    "Reveal more than one new element per cue",
+    "Use gradient/glow backgrounds, emoji icons in technical content, or more than 3 accent colours",
+    "Hold a static frame longer than 20 s"
+   ],
+   "sources": [
+    "3b1b-FAQ",
+    "Mayer21",
+    "Muller08"
+   ]
+  }
+ ],
+ "aliases": {
+  "lecture_review": "lecture_review_30",
+  "paper_explainer": "paper_explainer_short",
+  "lecture": "lecture_review_30",
+  "paper": "paper_explainer_short",
+  "slides": "slides_walkthrough",
+  "explainer": "concept_deep_dive"
+ },
+ "variant_by_minutes": {
+  "lecture_review": [
+   [
+    0,
+    18,
+    "lecture_review_10"
+   ],
+   [
+    18,
+    45,
+    "lecture_review_30"
+   ],
+   [
+    45,
+    999,
+    "lecture_review_60"
+   ]
+  ],
+  "paper_explainer": [
+   [
+    0,
+    17,
+    "paper_explainer_short"
+   ],
+   [
+    17,
+    999,
+    "paper_explainer_long"
+   ]
+  ]
+ }
+}
