@@ -143,6 +143,7 @@ function chrome(t, active) {
       const pp = E.outCubic(P(t, c.start, .15));
       setTf(capEl.firstChild, `scale(${lerp(.96, 1, pp).toFixed(4)})`);
     }
+    capDecorate(capEl, c, t);  // 63-shorts.js: speaker tint, pop/word styles, captionY
   }
 }
 
@@ -224,8 +225,9 @@ function apply(t) {
     if (!B.shown) { el.style.display = 'block'; B.shown = true; SHOWN.add(s); }
     const lt = t - s.a, a = s.a, b = s.b;
     if (t < b) active = s;
-    const pin = s.i === 0 ? E.outCubic(P(t, 0, .3)) : E.outCubic(P(t, a, T));
-    const pout = s.i === last ? (VIDEO_END ? 1 - P(t, LOCAL_TOTAL - .6, .6) : 1) : 1 - E.inOutCubic(P(t, b, T));
+    // shorts never open on a blank frame (frame 0 is the feed thumbnail); loops and shorts that end on a cut skip the fade-out
+    const pin = s.i === 0 ? (VERT || SPEC.loop ? 1 : E.outCubic(P(t, 0, .3))) : E.outCubic(P(t, a, T));
+    const pout = s.i === last ? (VIDEO_END && !SPEC.loop && !END_CUT ?1 - P(t, LOCAL_TOTAL - .6, .6) : 1) : 1 - E.inOutCubic(P(t, b, T));
     let op = Math.min(pin, pout), tf = '';
     const tr = s.spec.transition || SPEC.transition || 'fade';
     if (tr === 'slide') tf = `translateX(${((1 - pin) * 6 - (1 - pout) * 6).toFixed(3)}%)`;
@@ -240,6 +242,7 @@ function apply(t) {
     try { B.upd(lt); } catch (e) { if (!B.err) { B.err = 1; console.error(e); (window.__errors || []).push(`scene ${s.i + 1} update: ${e.message}`); } }
     REC_OFF = 0;
   });
+  loopTail(t);  // 63-shorts.js: "loop": true dissolves the last 0.4 s into frame 0
   chrome(t, active || SCN[i]);
   evict(i);
 }
@@ -317,6 +320,7 @@ async function init() {
   try { await document.fonts.ready; } catch (e) { }
   probe.remove();
   await preloadSizes();
+  await Promise.all(PRELOAD.map(f => Promise.resolve().then(f).catch(e => { console.error(e); (window.__errors || []).push('preload: ' + e.message); })));
   await seek(0);
   window.__ready = true;
 }

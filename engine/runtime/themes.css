@@ -603,6 +603,18 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .cap-minimal .cap-in { color: var(--fg); font: 500 calc(var(--u)*32) / 1.3 var(--font-ui); opacity: .85; }
 .vertical .captions { bottom: calc(var(--u)*340); left: 6%; right: 6%; }
 
+/* ---------- model3d (three.js canvas + HTML labels with SVG leader lines) ---------- */
+.m3-vp { position: relative; flex: 1 1 auto; min-height: calc(var(--u)*420); }
+.m3-cv, .m3-lines, .m3-labs, .m3-poster { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.m3-poster { object-fit: contain; }
+.m3-lines { overflow: visible; pointer-events: none; }
+.m3-lead { fill: none; stroke: var(--fg); stroke-opacity: .55; stroke-width: calc(var(--u)*1.6); stroke-linejoin: round; }
+.m3-dot { fill: var(--fg); stroke: var(--bg); stroke-width: calc(var(--u)*2.5); }
+.m3-lab { position: absolute; white-space: nowrap; font-family: var(--font-body); font-weight: var(--strong-weight, 600); font-size: calc(var(--u)*30); line-height: 1.15; color: var(--fg); }
+.m3-lab.left { text-align: right; }
+.m3-cap { margin-top: calc(var(--u)*-8); }
+.m3-err { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); font-size: calc(var(--u)*30); padding: calc(var(--u)*40); border: calc(var(--u)*2) dashed var(--line); border-radius: var(--radius); }
+
 /* ===================== THEMES =====================
    Each theme: a background treatment, a typographic identity, a restrained palette and a semantic math palette
    (--m-blue … --m-orange, used by \blue{} in TeX and "color" fields). Old names are aliases (see catalog.json). */
@@ -754,3 +766,76 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
   --radius: calc(var(--u)*10); --title-k: 1.12; --head-k: 1.12;
 }
 .theme-poster .statement .w.hl { padding: 0 .12em; }
+
+/* ===================== SHORTS: rig2d, chat, shorts captions, safe zones (bundled after base.css + themes.css) ===================== */
+.rig2d-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* captions for shorts: pop (words pop in as spoken), speaker (whole line, spoken words lit), word (one big word) */
+.cap-pop .cap-in, .cap-speaker .cap-in, .cap-word .cap-in { font: 900 calc(var(--u)*62) / 1.12 'Avenir Next', 'Helvetica Neue', sans-serif; text-transform: none; color: #fff; -webkit-text-stroke: calc(var(--u)*10) #111; paint-order: stroke fill; letter-spacing: .005em; max-width: 92%; text-wrap: balance; }
+.cap-pop .cw, .cap-speaker .cw, .cap-word .cw { display: inline-block; transform-origin: 50% 80%; }
+.cap-pop .cw.now { color: var(--spk, var(--cap-now)); }
+.cap-pop.has-spk .cw { color: color-mix(in srgb, var(--spk) 35%, #fff); }
+.cap-pop.has-spk .cw.now { color: var(--spk); }
+.cap-speaker .cw { color: #fff; }
+.cap-speaker.has-spk .cw.on { color: var(--spk); }
+.cap-speaker .cw.now { text-decoration: underline; text-decoration-thickness: calc(var(--u)*6); text-underline-offset: calc(var(--u)*10); }
+.cap-word .cap-in { font-size: calc(var(--u)*104); }
+.cap-word .cw.now, .cap-word.has-spk .cw { color: var(--spk, #fff); }
+.cap-karaoke.has-spk .cw.now, .cap-bold.has-spk .cw.now { color: var(--spk); }
+
+/* safe-zone overlay (preview aid) */
+.safe-zone { position: absolute; inset: 0; z-index: 60; pointer-events: none; }
+.sz-blk { position: absolute; background: rgba(230, 40, 40, .22); outline: 2px dashed rgba(230, 40, 40, .8); outline-offset: -2px; }
+.sz-blk span, .sz-band span { position: absolute; left: 12px; bottom: 8px; font: 700 26px 'Avenir Next', sans-serif; color: #b00; background: rgba(255,255,255,.8); padding: 2px 8px; border-radius: 6px; }
+.sz-band { position: absolute; left: 6%; right: 6%; outline: 3px dashed rgba(40, 120, 230, .9); }
+
+/* chat: an invented messaging UI (rounded phone, coral "me" bubbles) */
+.chat-wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.chat-phone { position: relative; width: 82%; height: 84%; margin-top: -2%; border-radius: calc(var(--u)*70); background: #111214; padding: calc(var(--u)*16); box-shadow: 0 calc(var(--u)*24) calc(var(--u)*60) rgba(0,0,0,.28); transform-origin: 50% 70%; }
+.landscape .chat-phone, .square .chat-phone { width: auto; aspect-ratio: 9 / 18; height: 92%; margin-top: 0; }
+.chat-wrap.bare .chat-phone { width: 100%; height: 100%; border-radius: 0; padding: 0; margin: 0; box-shadow: none; }
+.chat-screen { position: relative; width: 100%; height: 100%; border-radius: calc(var(--u)*56); overflow: hidden; background: var(--c-bg); display: flex; flex-direction: column; font-family: 'Avenir Next', 'Helvetica Neue', sans-serif; }
+.chat-wrap.bare .chat-screen { border-radius: 0; }
+.chat-status { display: flex; justify-content: space-between; align-items: center; padding: calc(var(--u)*16) calc(var(--u)*44) calc(var(--u)*6); font: 600 calc(var(--u)*26) 'Avenir Next', sans-serif; color: var(--c-them-fg); background: var(--c-head); }
+.cs-r { display: flex; gap: calc(var(--u)*10); align-items: center; }
+.cs-sig { width: calc(var(--u)*30); height: calc(var(--u)*16); background: linear-gradient(90deg, currentColor 0 20%, transparent 20% 27%, currentColor 27% 47%, transparent 47% 54%, currentColor 54% 74%, transparent 74% 81%, currentColor 81%); clip-path: polygon(0 100%, 100% 0, 100% 100%); }
+.cs-bat { width: calc(var(--u)*40); height: calc(var(--u)*18); border: calc(var(--u)*3) solid currentColor; border-radius: calc(var(--u)*5); position: relative; }
+.cs-bat::after { content: ''; position: absolute; inset: calc(var(--u)*2); right: 30%; background: currentColor; border-radius: calc(var(--u)*2); }
+.chat-head { display: flex; align-items: center; gap: calc(var(--u)*18); padding: calc(var(--u)*12) calc(var(--u)*28) calc(var(--u)*18); background: var(--c-head); border-bottom: calc(var(--u)*2) solid var(--c-line); color: var(--c-them-fg); }
+.ch-back { font: 400 calc(var(--u)*64) / 1 'Avenir Next', sans-serif; color: var(--c-me); margin-top: calc(var(--u)*-8); }
+.ch-av { width: calc(var(--u)*72); height: calc(var(--u)*72); border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 calc(var(--u)*34) 'Avenir Next', sans-serif; flex: none; }
+.ch-who { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.ch-who b { font: 700 calc(var(--u)*36) / 1.15 'Avenir Next', sans-serif; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ch-who small { font: 500 calc(var(--u)*24) / 1.2 'Avenir Next', sans-serif; color: var(--c-sub); }
+.ch-ic { display: flex; gap: calc(var(--u)*22); }
+.ch-ic i { width: calc(var(--u)*34); height: calc(var(--u)*34); border: calc(var(--u)*4) solid var(--c-me); border-radius: calc(var(--u)*9); }
+.ch-ic i:first-child { border-radius: 50% 50% 50% 12%; }
+.chat-view { position: relative; flex: 1; overflow: hidden; }
+.chat-list { position: absolute; left: 0; right: 0; top: 0; padding: calc(var(--u)*22) calc(var(--u)*26) calc(var(--u)*40); display: flex; flex-direction: column; gap: calc(var(--u)*14); }
+.chat-day { align-self: center; font: 600 calc(var(--u)*22) 'Avenir Next', sans-serif; color: var(--c-sub); padding: calc(var(--u)*6) calc(var(--u)*18); border-radius: calc(var(--u)*20); background: rgba(127,127,127,.12); margin-bottom: calc(var(--u)*10); }
+.chat-row { display: flex; flex-direction: column; align-items: flex-start; opacity: 0; }
+.chat-row.me { align-items: flex-end; }
+.chat-name { font: 700 calc(var(--u)*22) 'Avenir Next', sans-serif; margin: 0 0 calc(var(--u)*4) calc(var(--u)*18); }
+.chat-b { position: relative; max-width: 76%; padding: calc(var(--u)*18) calc(var(--u)*26); border-radius: calc(var(--u)*36); font: 500 calc(var(--u)*38) / 1.28 'Avenir Next', 'Helvetica Neue', sans-serif; background: var(--c-them); color: var(--c-them-fg); box-shadow: 0 calc(var(--u)*2) 0 rgba(0,0,0,.06); transform-origin: 10% 100%; overflow-wrap: anywhere; }
+.chat-row.them .chat-b { border-bottom-left-radius: calc(var(--u)*10); }
+.chat-row.me .chat-b { background: var(--c-me); color: var(--c-me-fg); border-bottom-right-radius: calc(var(--u)*10); transform-origin: 90% 100%; }
+.chat-b.big { background: none !important; box-shadow: none; font-size: calc(var(--u)*110); padding: 0 calc(var(--u)*6); }
+.chat-b.gone { background: transparent !important; outline: calc(var(--u)*3) dashed var(--c-line); color: var(--c-sub) !important; font-style: italic; }
+.cb-rx { position: absolute; bottom: calc(var(--u)*-26); right: calc(var(--u)*-6); background: var(--c-head); border: calc(var(--u)*3) solid var(--c-line); border-radius: calc(var(--u)*24); padding: calc(var(--u)*2) calc(var(--u)*10); font-size: calc(var(--u)*30); line-height: 1.2; transform-origin: 50% 50%; }
+.chat-row.me .cb-rx { right: auto; left: calc(var(--u)*-6); }
+.chat-row:has(.cb-rx) { margin-bottom: calc(var(--u)*22); }
+.chat-read { font: 600 calc(var(--u)*20) 'Avenir Next', sans-serif; color: var(--c-sub); margin: calc(var(--u)*6) calc(var(--u)*8) 0; opacity: 0; }
+.chat-row.typing { position: absolute; left: calc(var(--u)*26); opacity: 0; }
+.chat-b.dots { display: flex; gap: calc(var(--u)*10); padding: calc(var(--u)*24) calc(var(--u)*28); }
+.chat-b.dots i { width: calc(var(--u)*14); height: calc(var(--u)*14); border-radius: 50%; background: var(--c-sub); display: block; }
+.chat-bar { display: flex; align-items: center; gap: calc(var(--u)*16); padding: calc(var(--u)*16) calc(var(--u)*24) calc(var(--u)*34); background: var(--c-head); border-top: calc(var(--u)*2) solid var(--c-line); }
+.chat-input { flex: 1; min-height: calc(var(--u)*64); border-radius: calc(var(--u)*32); border: calc(var(--u)*3) solid var(--c-line); background: var(--c-bar); padding: calc(var(--u)*10) calc(var(--u)*24); font: 500 calc(var(--u)*32) / 1.3 'Avenir Next', sans-serif; color: var(--c-them-fg); display: flex; align-items: center; overflow: hidden; white-space: nowrap; }
+.ci-ph { color: var(--c-sub); }
+.ci-caret { width: calc(var(--u)*3); height: calc(var(--u)*38); background: var(--c-me); margin-left: calc(var(--u)*2); opacity: 0; }
+.chat-send { width: calc(var(--u)*64); height: calc(var(--u)*64); border-radius: 50%; background: var(--c-line); display: grid; place-items: center; color: #fff; font-size: calc(var(--u)*30); }
+.chat-send.on { background: var(--c-me); }
+.chat-note { position: absolute; left: calc(var(--u)*34); right: calc(var(--u)*34); top: calc(var(--u)*40); z-index: 5; display: flex; align-items: center; gap: calc(var(--u)*18); padding: calc(var(--u)*20) calc(var(--u)*24); border-radius: calc(var(--u)*30); background: rgba(250, 248, 244, .97); color: #1d1b19; box-shadow: 0 calc(var(--u)*10) calc(var(--u)*30) rgba(0,0,0,.25); opacity: 0; font-family: 'Avenir Next', sans-serif; }
+.cn-ic { width: calc(var(--u)*64); height: calc(var(--u)*64); border-radius: calc(var(--u)*16); display: grid; place-items: center; color: #fff; font: 800 calc(var(--u)*30) 'Avenir Next', sans-serif; flex: none; }
+.cn-b { display: flex; flex-direction: column; flex: 1; min-width: 0; font: 500 calc(var(--u)*28) / 1.25 'Avenir Next', sans-serif; }
+.cn-b b { font-weight: 700; font-size: calc(var(--u)*28); }
+.chat-note small { align-self: flex-start; color: #8a8378; font: 500 calc(var(--u)*22) 'Avenir Next', sans-serif; }

@@ -70,9 +70,46 @@ Un-cued items fall on sentence beats, or spread evenly between cued neighbours. 
 | `figure` | `src` or pack `id`, `callouts` [{`x`,`y` %,`text`,`r`,`cue`}], `zooms` [{`rect`,`cue`}], `caption`, `credit` | a figure from a paper or textbook |
 | `page` | `source`, `page`, `highlights` [{`rect`,`style`,`label`,`cue`}], `zoom` | a page of the reading, highlighted |
 | `clip` | `frames` (…/%05d.jpg), `count`, `fps`, `loop`, `heading`, `caption` | a rendered animation (manim, etc.) |
+| `model3d` | `model` (a Sculta script) or `src` (.glb), `heading`, `caption`, `style`: flat\|technical\|clay\|wire, `camera`, `labels`, `steps` [{`action`,`part`\|`parts`,…,`cue`\|`at`,`dur`}] | a 3D object that moves: mechanisms, assemblies, exploded and cut-away views (see below) |
 | `chapter` | `title`, `subtitle`, `number`, `kicker` | chapter title card with the course strip |
 | `agenda` | `heading`, `items` (or none = chapter list), `current` | where we are in the lecture |
 | `recap` | `heading`, `items` [{`title`,`text`,`cue`}] | end-of-chapter summary |
+
+### `model3d`: animated 3D scenes
+
+```json
+{"type": "model3d", "heading": "Two gears, one ratio", "style": "flat",
+ "model": "units(\"mm\")\npinion = gear(12, module=2, h=8, bore=3)\nwheel = gear(24, module=2, h=8, bore=5) | rot(0, 0, 7.5) | move(36, 0, 0)",
+ "labels": [{"part": "pinion", "text": "Pinion · **12** teeth", "cue": "the pinion"},
+            {"part": "wheel", "text": "Wheel · **24** teeth", "cue": "the wheel"}],
+ "steps": [{"action": "spin", "part": "pinion", "speed": 72, "cue": "turn the pinion"},
+           {"action": "spin", "part": "wheel", "speed": -36, "cue": "turn the pinion"},
+           {"action": "orbit", "el": 62, "cue": "from above"}]}
+```
+
+- **Model.** `model` is a Sculta (npm `sculta-3d`, an external tool) script (Z-up, millimetres). Every top-level `name = …` becomes a part, and step `part` fields use those names. `labels` is shorthand for a list of `label` steps. `prebuild` runs Sculta and caches the GLB by content hash (`cache/models/`), so an unchanged model rebuilds instantly. `src` takes your own self-contained `.glb` file instead, given as a path inside the project (no absolute paths, `~` or `..` out of it); its top-level nodes are the parts. If Sculta is missing or the script fails, the scene falls back to a `statement`, and the reason goes to `logs/models/<scene>.log`. Sculta runs sandboxed with no file access: `load(…)`, file paths in strings and anything else that reaches outside the script are refused.
+- **Defaults** give a slow orbit (`camera.drift`, 26° over the scene; `0` for a still camera) from `camera.azimuth` −32° and `camera.elevation` 24°, plus `zoom` and `fov`. The model is framed automatically and stays framed while it explodes.
+- **Styles.** `flat` uses soft theme-coloured solids. `technical` uses light fills with dark edge lines (`edgeAngle`, `lineWidth`). `clay` is all neutral. `wire` draws edges only. `colors` takes `"model"` (Sculta's colours), a map of part→theme colour (`acc`, `acc2`, `teal`, `muted`, …), or a list.
+- **Steps** are timed like other cues (`cue` = a phrase in the narration, or `at` seconds), with an optional `dur` in seconds. A string such as `"focus(pinion)"` also works. Each action and its fields:
+
+| action | fields |
+|---|---|
+| `orbit` | `az`, `el`, `zoom` |
+| `focus` | `part`/`parts`, `zoom` |
+| `turntable` | `speed` (°/s), `off` |
+| `explode` | `amount` (0 = assembled, 1 = wide), `axis` x\|y\|z (opens equal gaps along the axis; omit for radial), `parts` |
+| `highlight` | `part`/`parts` (none = clear), `color` |
+| `hide` / `show` | `part`/`parts` |
+| `ghost` | `part`/`parts`, `opacity`, `off` |
+| `section` | `axis` x\|y\|z, `offset` −1…1, `flip`, `parts` (cut only these), `off`; cut faces are capped |
+| `label` / `unlabel` | `part`, `text` (`**bold**` = accent), `side` left\|right\|top\|bottom |
+| `move` | `part`, `by` [x,y,z] in model units |
+| `rotate` | `part`, `by` [rx,ry,rz] in degrees (or `axis` + `angle`), `pivot` [x,y,z] |
+| `spin` | `part`, `speed` (°/s) or `rpm`, `axis` (default z), `pivot`, `off` |
+| `reset` | returns the parts to their assembled pose |
+
+  Parts spin about their own centre. For a part that is not symmetric about its centre (for example a gear with an odd tooth count, or a crank), give `pivot` as the true axle point in model units. Meshing gears need speeds in the inverse ratio of their teeth (12:24 → 72 and −36).
+- Rendering uses a vendored three.js (WebGL) that loads only when a video has a `model3d` scene. Frames are a pure function of time, so parallel render workers agree. A spinning or orbiting scene is never treated as static. Labels are HTML with leader lines; they avoid each other and move into rows above and below the model in tall frames.
 
 Plot `fn` strings are math, not code: they are parsed, never evaluated as JavaScript. Allowed: numbers, `x`, declared `params`, `+ - * / ^` (`^` is right-associative and `-x^2` is `-(x^2)`), implicit products like `2x`, parentheses, and the functions `sin cos tan asin acos atan atan2 sinh cosh tanh exp log ln log2 log10 sqrt cbrt abs floor ceil round sign min max pow` with constants `pi e tau`. Write `sin(x)`, not `Math.sin(x)`. Anything else draws nothing for that curve and logs an error.
 

@@ -17,6 +17,7 @@ The goal is a lesson a good YouTube channel would publish: one idea at a time, b
 | walks through code | `trace` (vars view for loops, memory view for references/recursion); `code` when only the shape matters |
 | explains a model | `network` (mlp for neurons, blocks for architectures, attention for "what attends to what") |
 | refers to the reading | `page` (highlight the sentence), `figure` (zoom + numbered callouts) |
+| shows a physical object, mechanism or assembly | `model3d`: spin meshing parts, `explode` an assembly on the word "apart", `section` to show the inside, `label` each part as it is named |
 | needs motion the templates can't do | `clip` from manim, or an `html` scene |
 | compares | `table` (many attributes), `compare` (two sides), `chart` (numbers) |
 | checks understanding | `quiz` with `countdown` and `pause` |
@@ -102,3 +103,21 @@ Typical sequences:
 ```
 
 Adapt these recipes freely: real data, the narration's own words, the theme's colors. Preview each signature scene alone (`studio preview <p> --scenes N`) until it is polished.
+
+## 3D scenes (`model3d`)
+Use one when seeing the object in depth is part of the lesson: how gears mesh, what sits inside a bearing, the order of parts in an assembly. A flat diagram is clearer for anything else. Fields and actions are in spec.md.
+- **Narrate the motion.** Cue `explode` on "pull it apart", `section` on "cut it open" and each `label` on the word that names the part. Keep it to 3–5 labels per scene.
+- **Same model, new view.** Reuse one model across 2–3 scenes, for example assembled → exploded → `technical` with `reset`. Change the camera between them with `cut` transitions.
+- **Name parts the way the narration does** (`bolt`, `washer_top`, …): part names are the handles for steps.
+- **Choose the style for the purpose.** `flat` for explainers, `technical` for engineering, `clay` when form matters more than parts, `wire` for "under the hood" moments.
+- Keep models simple: Sculta primitives plus `cut`/`add`/`bevel`. Use `"shadow": false` for floating diagrams and `"camera": {"drift": 0}` for a still shot.
+
+### Recipe: cut-away (what is inside)
+```json
+{"type":"model3d","heading":"Inside a ball bearing","style":"flat","colors":{"shaft":"muted"},
+ "model":"units(\"mm\")\nR = 20\nouter_ring = pipe(30, 23, 12, z0=0) | cut(torus(R, 4.2), at=(0,0,6))\ninner_ring = pipe(17, 10, 12, z0=0) | cut(torus(R, 4.2), at=(0,0,6))\nballs = sphere(4) | radial(10, r=R) | move(0, 0, 6)\nshaft = cyl(9.9, 26, segs=48, z0=-7)",
+ "steps":[{"action":"spin","parts":["inner_ring","shaft"],"speed":90,"at":0},
+          {"action":"section","axis":"y","parts":["outer_ring","inner_ring","balls"],"cue":"cut it open"},
+          {"action":"label","part":"balls","text":"Balls **roll**, not slide","cue":"roll"},
+          {"action":"orbit","el":40,"zoom":1.2,"cue":"closer"}]}
+```

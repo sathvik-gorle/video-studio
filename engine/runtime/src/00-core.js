@@ -17,6 +17,8 @@ const UNIT = Math.min(W, H) / 1080 * (VERT ? (SPEC.verticalScale ?? 1.22) : 1);
 document.documentElement.style.setProperty('--u', UNIT + 'px');
 stage.classList.add(VERT ? 'vertical' : (SQUARE ? 'square' : 'landscape'));
 const NS = 'http://www.w3.org/2000/svg';
+// async loaders run once before the first frame (e.g. model3d loads three.js + its models); each returns a Promise
+const PRELOAD = [];
 
 // ---------- math / easing ----------
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));

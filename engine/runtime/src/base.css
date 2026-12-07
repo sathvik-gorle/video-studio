@@ -599,3 +599,15 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .cap-bold .cw.now { color: var(--cap-now); }
 .cap-minimal .cap-in { color: var(--fg); font: 500 calc(var(--u)*32) / 1.3 var(--font-ui); opacity: .85; }
 .vertical .captions { bottom: calc(var(--u)*340); left: 6%; right: 6%; }
+
+/* ---------- model3d (three.js canvas + HTML labels with SVG leader lines) ---------- */
+.m3-vp { position: relative; flex: 1 1 auto; min-height: calc(var(--u)*420); }
+.m3-cv, .m3-lines, .m3-labs, .m3-poster { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.m3-poster { object-fit: contain; }
+.m3-lines { overflow: visible; pointer-events: none; }
+.m3-lead { fill: none; stroke: var(--fg); stroke-opacity: .55; stroke-width: calc(var(--u)*1.6); stroke-linejoin: round; }
+.m3-dot { fill: var(--fg); stroke: var(--bg); stroke-width: calc(var(--u)*2.5); }
+.m3-lab { position: absolute; white-space: nowrap; font-family: var(--font-body); font-weight: var(--strong-weight, 600); font-size: calc(var(--u)*30); line-height: 1.15; color: var(--fg); }
+.m3-lab.left { text-align: right; }
+.m3-cap { margin-top: calc(var(--u)*-8); }
+.m3-err { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--muted); font-size: calc(var(--u)*30); padding: calc(var(--u)*40); border: calc(var(--u)*2) dashed var(--line); border-radius: var(--radius); }

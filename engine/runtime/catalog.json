@@ -1765,6 +1765,104 @@
    }
   },
   {
+   "type": "model3d",
+   "use_for": "Animated 3D object: mechanisms (meshing gears), exploded assemblies, cut-away sections, labelled parts. Prebuild compiles a Sculta script to a cached GLB; rendered with vendored three.js (WebGL), deterministic per frame.",
+   "robust_for_local": true,
+   "fields": {
+    "model": {
+     "type": "string",
+     "required": false,
+     "desc": "Sculta script (Z-up, mm); each top-level `name = …` is a part. Needs Sculta installed; falls back to a statement otherwise. Either model or src."
+    },
+    "src": {
+     "type": "string",
+     "required": false,
+     "desc": ".glb file in the project (top-level nodes are parts)."
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "style": {
+     "type": "string",
+     "required": false,
+     "desc": "flat (default) | technical (light fill + edge lines) | clay | wire"
+    },
+    "colors": {
+     "type": "any",
+     "required": false,
+     "desc": "\"model\" | {part: theme colour} | [colours]"
+    },
+    "camera": {
+     "type": "object",
+     "required": false,
+     "desc": "{azimuth (-32), elevation (24), zoom (1), fov (28), drift: degrees of slow orbit over the scene (26; 0 = still)}"
+    },
+    "turntable": {
+     "type": "number",
+     "required": false,
+     "desc": "continuous rotation speed in °/s"
+    },
+    "shadow": {
+     "type": "boolean",
+     "required": false,
+     "desc": "soft contact shadow (default true)"
+    },
+    "labels": {
+     "type": "array",
+     "required": false,
+     "desc": "shorthand for label steps [{part, text, cue|at, side}]"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "[{action, part|parts, cue|at, dur, …}] — actions: orbit{az,el,zoom} focus{part,zoom} turntable{speed,off} explode{amount,axis,parts} highlight{part,color} hide/show{part} ghost{part,opacity,off} section{axis,offset,flip,parts,off} label{part,text,side}/unlabel move{part,by[x,y,z]} rotate{part,by[deg],pivot} spin{part,speed|rpm,axis,pivot,off} reset. Strings like \"focus(pinion)\" also work."
+    }
+   },
+   "example": {
+    "type": "model3d",
+    "heading": "Two gears, one ratio",
+    "model": "units(\"mm\")\npinion = gear(12, module=2, h=8, bore=3)\nwheel = gear(24, module=2, h=8, bore=5) | rot(0, 0, 7.5) | move(36, 0, 0)",
+    "labels": [
+     {
+      "part": "pinion",
+      "text": "Pinion · **12** teeth",
+      "cue": "the pinion"
+     },
+     {
+      "part": "wheel",
+      "text": "Wheel · **24** teeth",
+      "cue": "the wheel"
+     }
+    ],
+    "steps": [
+     {
+      "action": "spin",
+      "part": "pinion",
+      "speed": 72,
+      "at": 0
+     },
+     {
+      "action": "spin",
+      "part": "wheel",
+      "speed": -36,
+      "at": 0
+     },
+     {
+      "action": "orbit",
+      "el": 62,
+      "cue": "from above"
+     }
+    ]
+   }
+  },
+  {
    "type": "image",
    "use_for": "Photos of real places/objects/people (slow push-in).",
    "robust_for_local": true,

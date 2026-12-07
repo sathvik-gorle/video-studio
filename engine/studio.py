@@ -209,9 +209,10 @@ def _trust_db_write(db):
     os.replace(tmp, d / "trust.json")
 
 
-def _trust_mac(key, pd):
+def _trust_mac(key, pd, digest=None):
     import hmac
-    return hmac.new(key, f"{Path(pd).resolve()}\0{spec_digest(pd)}".encode(), hashlib.sha256).hexdigest()
+    digest = digest or spec_digest(pd)
+    return hmac.new(key, f"{Path(pd).resolve()}\0{digest}".encode(), hashlib.sha256).hexdigest()
 
 
 def spec_digest(pd):
@@ -288,7 +289,10 @@ def cmd_trust(pd, on=True, yes=False):
         if db.pop(k, None) is not None:
             _trust_db_write(db)
         log("untrusted:", pd.name, "(scripts will not run)"); return
+    d0 = spec_digest(pd)          # the content the user is shown; trust is bound to exactly this digest
     n = spec_scripts(resolve_spec(pd))
+    if spec_digest(pd) != d0:
+        die("the spec changed while it was being read; run `studio trust` again")
     print(f"{pd.name}: {n['js']} html scene(s) with custom js, {n['code']} manim scene(s) with raw Python code")
     if n["code"] and not sandbox_available():
         print("  note: no OS sandbox here — raw manim code still needs --allow-scripts-unsandboxed at build time")
@@ -297,7 +301,9 @@ def cmd_trust(pd, on=True, yes=False):
             die("refusing to trust without a terminal: run it yourself, or pass --yes")
         if input("Let this spec run its scripts? [y/N] ").strip().lower() not in ("y", "yes"):
             log("not trusted"); return
-    db[k] = _trust_mac(_trust_key(create=True), pd)
+    if spec_digest(pd) != d0:
+        die("the spec changed while you were deciding; nothing was trusted. Run `studio trust` again")
+    db[k] = _trust_mac(_trust_key(create=True), pd, d0)
     _trust_db_write(db)
     log(f"trusted {pd.name}: scripts run until video.json or a chapter file changes")
 
