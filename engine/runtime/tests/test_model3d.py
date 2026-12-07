@@ -21,13 +21,13 @@ def run_prebuild(visual, pd, sculta=True):
     spec, tl = spec_of(visual)
     (pd / "render").mkdir(parents=True, exist_ok=True)
     (pd / "timeline.json").write_text(json.dumps(tl))
-    real = prebuild.sculta_cmd
+    real = prebuild.sculta_pkg
     if not sculta:
-        prebuild.sculta_cmd = lambda: None
+        prebuild.sculta_pkg = lambda: None
     try:
         prebuild.prebuild(spec, pd, pd / "render")
     finally:
-        prebuild.sculta_cmd = real
+        prebuild.sculta_pkg = real
     return spec, tl
 
 
@@ -50,16 +50,52 @@ def main():
             fails += 1; print("FAIL", msg)
 
     d = Path(tempfile.mkdtemp())
-    # 1. hostile source (file access) is refused before Sculta runs, and the scene falls back
-    spec, _ = run_prebuild({"type": "model3d", "heading": "H", "model": 'x = load("/etc/passwd")'}, d / "p1")
-    v = spec["scenes"][0]["visual"]
-    check(v["type"] != "model3d" and (d / "p1" / "logs" / "models" / "s1.log").exists(), f"hostile source not refused: {v}")
+    has_type = lambda x, t: (isinstance(x, dict) and (x.get("type") == t or any(has_type(y, t) for y in x.values()))) or (isinstance(x, list) and any(has_type(y, t) for y in x))
+    # 1. hostile sources are refused by the lexer before Sculta runs, and the scene falls back
+    for bad in ['x = load("/etc/passwd")', 'x = box(1,1,1)\nexport("/tmp/x.glb")', 'units("../../etc")\nx = box(1,1,1)']:
+        spec, _ = run_prebuild({"type": "model3d", "heading": "H", "model": bad}, d / "p1")
+        v = spec["scenes"][0]["visual"]
+        check(v["type"] != "model3d" and (d / "p1" / "logs" / "models" / "s1.log").exists(), f"hostile source not refused: {bad!r} -> {v}")
     # 2. Sculta absent -> graceful fallback
     spec, _ = run_prebuild({"type": "model3d", "heading": "H", "model": GEARS}, d / "p2", sculta=False)
     check(spec["scenes"][0]["visual"]["type"] != "model3d", "missing Sculta did not fall back")
-    if not prebuild.sculta_cmd():
+    # 3. src paths: absolute, ~, traversal, fake prebuilt names, symlinks out of the project -> fallback, never passed through
+    outside = d / "outside.glb"; outside.write_bytes(b"glTF" + b"\0" * 40)
+    (d / "p5").mkdir(); (d / "p5" / "link.glb").symlink_to(outside)
+    for src in ["/etc/passwd", str(outside), "~/x.glb", "../outside.glb", "assets/models/../../x.js", "assets/models/0123456789abcdef.glb.js",
+                "assets/models/0123456789abcdef.glb.js?x=1", "link.glb", "https://example.com/x.glb"]:
+        spec, _ = run_prebuild({"type": "model3d", "heading": "H", "src": src, "lib": "https://example.com/evil.js", "poster": "https://example.com/p.png"}, d / "p5")
+        v = spec["scenes"][0]["visual"]
+        check(v["type"] != "model3d" and "lib" not in v, f"bad src passed through: {src!r} -> {v}")
+    # 4. a fallback never smuggles in an unprocessed model3d/manim
+    spec, _ = run_prebuild({"type": "model3d", "heading": "H", "src": "/etc/passwd",
+                            "fallback": {"type": "split", "left": {"type": "model3d", "src": "assets/models/../../x.js"}, "right": [{"type": "manim", "code": "x"}]}}, d / "p6")
+    v = spec["scenes"][0]["visual"]
+    check(v["type"] == "split" and not has_type(v, "model3d") and not has_type(v, "manim"), f"fallback kept a prebuild visual: {v}")
+    if not prebuild.sculta_pkg():
         print("sculta not installed: skipping render checks"); print(f"{checks} checks, {fails} failed"); sys.exit(1 if fails else 0)
-    # 3. build + cache reuse
+    # 5. the real boundary, with the lexer switched off: the runner has no file loader and never writes where a script says
+    import secrets
+    probe = Path(tempfile.gettempdir()) / f"m3d-probe-{secrets.token_hex(4)}.glb"
+    real_check = prebuild._pipe_check
+    prebuild._pipe_check = lambda s: None
+    try:
+        for bad in ['units("mm")\nx = load("/etc/passwd")', f'x = box(1,1,1)\nexport("{probe}")', f'x = box(1,1,1) | save("{probe}")']:
+            try:
+                prebuild._sculta_build(bad, d / "p7", 60); ok = False
+            except Exception as e:
+                ok = "root:" not in str(e) + getattr(e, "log", "")
+            check(ok and not probe.exists(), f"runner allowed file access: {bad!r}")
+    finally:
+        prebuild._pipe_check = real_check
+    if sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").exists():   # the OS sandbox on its own
+        import subprocess
+        td = Path(tempfile.mkdtemp()).resolve(); a = prebuild._sandbox_argv(td, prebuild.sculta_pkg()); n = a.index(prebuild.shutil.which("node"))
+        for js in [f"require('fs').writeFileSync('{probe}', 'x')", "require('fs').readFileSync(require('os').userInfo().homedir + '/.zshrc')",
+                   "require('net').connect(80, 'example.com').on('error', () => process.exit(3)).on('connect', () => process.exit(0))"]:
+            r = subprocess.run(a[:n + 1] + ["-e", js], cwd=td, capture_output=True, text=True, timeout=30)
+            check(r.returncode != 0 and not probe.exists(), f"sandbox allowed: {js}")
+    # 6. build + cache reuse
     vis = {"type": "model3d", "heading": "Gears", "model": GEARS,
            "steps": [{"action": "spin", "part": "pinion", "speed": 72, "at": 0}, {"action": "spin", "part": "wheel", "speed": -36, "at": 0},
                      {"action": "label", "part": "pinion", "text": "Pinion", "at": .5}]}
@@ -83,9 +119,19 @@ def main():
         check(not pg.evaluate("window.__isStatic(2, 2.001)"), "spinning scene reported static")   # tiny span: the progress bar is quantised per pixel
         pg.goto(page(d / "p4", spec_still, tl)); pg.wait_for_function("window.__ready===true")
         check(pg.evaluate("window.__isStatic(2, 2.001)"), "still scene (drift 0, no steps) not reported static")
-        # 4. missing three.js -> clear error, no crash
-        bad = json.loads(json.dumps(spec)); bad["scenes"][0]["visual"]["lib"] = "assets/vendor/nope.js"
-        pg.goto(page(d / "p3", bad, tl)); pg.wait_for_function("window.__ready===true"); pg.evaluate("async()=>{await window.seek(1)}")
+        # 7. runtime ignores spec-supplied script paths: lib, traversal / remote src, poster
+        (d / "p3" / "render" / "x.js").write_text("window.__pwned = 1")
+        for src in ["assets/models/../x.js", "https://example.com/x.glb.js", "x.js", v["src"] + "?", "ASSETS/models/" + v["src"][14:]]:
+            bad = json.loads(json.dumps(spec)); bv = bad["scenes"][0]["visual"]
+            bv.update({"src": src, "lib": "x.js", "poster": "https://example.com/p.png"})
+            pg.goto(page(d / "p3", bad, tl)); pg.wait_for_function("window.__ready===true"); pg.evaluate("async()=>{await window.seek(1)}")
+            scripts = pg.evaluate("[...document.scripts].map(s => s.getAttribute('src')).filter(Boolean)")
+            imgs = pg.evaluate("[...document.images].map(i => i.getAttribute('src'))")
+            check(not pg.evaluate("window.__pwned") and scripts == ["assets/vendor/three-r187.min.js"] and not any("example.com" in str(i) for i in imgs),
+                  f"runtime loaded spec-named resources for src={src!r}: scripts={scripts} imgs={imgs}")
+        # 8. missing three.js -> clear error, no crash
+        lib = d / "p3" / "render" / "assets" / "vendor" / "three-r187.min.js"; lib.rename(lib.with_suffix(".bak"))
+        pg.goto(page(d / "p3", spec, tl)); pg.wait_for_function("window.__ready===true"); pg.evaluate("async()=>{await window.seek(1)}")
         errs = pg.evaluate("window.__errors")
         check(any("three.js missing" in e for e in errs), f"missing lib not reported: {errs}")
         b.close()

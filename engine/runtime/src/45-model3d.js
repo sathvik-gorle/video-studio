@@ -1,7 +1,7 @@
 // ---------- model3d: animated 3D models (Sculta GLB) drawn with a vendored, lazily loaded three.js ----------
 // Authoring: {"type":"model3d","model":"<Sculta-Pipe>" | "src":"x.glb", heading, caption, style, colors, camera, steps:[…], labels:[…]}
 // prebuild turns `model`/`src` into src:"assets/models/<key>.glb.js" (a script that registers the GLB as base64 —
-// file:// pages cannot fetch()), poster (Sculta's own iso render, shown if WebGL is unavailable), _unit, _parts.
+// file:// pages cannot fetch()), poster (Sculta's own iso render, shown if WebGL is unavailable), _unit, _parts. Any other src, lib or poster is ignored.
 // Everything on screen is a pure function of the scene-local time: the state is recomputed from the step list for
 // every frame, drawn synchronously into one shared WebGL canvas, and copied into the scene's own 2D canvas.
 // Author vectors use Sculta's Z-up axes (x right, y away from the default camera, z up).
@@ -20,27 +20,35 @@ function m3dVisuals() {
   (SPEC.scenes || []).forEach(s => walk(s.visual));
   return out;
 }
+// The spec is untrusted (it may be written by a model from web pages): the only scripts this file ever loads are the
+// fixed three.js path and model files whose name matches exactly what prebuild emits (engine/prebuild.py MODEL_SRC_RE).
+const M3D_SRC_RE = /^assets\/models\/([0-9a-f]{16})\.glb\.js$/;
+const M3D_POSTER_RE = /^assets\/models\/[0-9a-f]{16}\.png$/;
+const m3dId = src => { const m = typeof src === 'string' ? M3D_SRC_RE.exec(src) : null; return m ? m[1] : null; };
 function loadScript(src) {
+  if (src !== M3D_LIB && !m3dId(src)) return Promise.reject(new Error('refused to load script ' + String(src).slice(0, 80)));
   return new Promise((res, rej) => { const s = document.createElement('script'); s.src = assetUrl(src); s.onload = () => res(); s.onerror = () => rej(new Error('could not load ' + src)); document.head.appendChild(s); });
 }
 PRELOAD.push(async () => {
   const vs = m3dVisuals(); if (!vs.length) return;
-  const lib = (vs.find(v => v.lib) || {}).lib || M3D_LIB;
-  try { if (!window.THREE) await loadScript(lib); } catch (e) { M3D.err = `three.js missing (${lib}) — rebuild with \`studio build\``; (window.__errors || []).push('model3d: ' + M3D.err); return; }
+  try { if (!window.THREE) await loadScript(M3D_LIB); } catch (e) { M3D.err = `three.js missing (${M3D_LIB}) — rebuild with \`studio build\``; (window.__errors || []).push('model3d: ' + M3D.err); return; }
   M3D.three = window.THREE;
-  const srcs = [...new Set(vs.map(v => v.src).filter(Boolean))];
-  await Promise.all(srcs.map(async src => {
+  const ids = [...new Set(vs.map(v => m3dId(v.src)).filter(Boolean))];
+  vs.filter(v => v.src && !m3dId(v.src)).forEach(v => (window.__errors || []).push(`model3d: refused src ${String(v.src).slice(0, 80)} (run \`studio build\`)`));
+  // a GLB may name external buffers/images by URI: only embedded data is allowed
+  const mgr = new (new M3D.three.GLTFLoader().manager.constructor)();   // a private LoadingManager
+  mgr.setURLModifier(u => /^(data|blob):/.test(u) ? u : 'data:,');
+  await Promise.all(ids.map(async id => {
     try {
-      const id = String(src).split('/').pop().replace(/\.glb\.js$/, '');
       const reg = window.__GLB || (window.__GLB = {});
-      if (!reg[id]) await loadScript(src);
-      const b64 = reg[id]; if (!b64) throw new Error('model data missing in ' + src);
+      if (!reg[id]) await loadScript(`assets/models/${id}.glb.js`);
+      const b64 = reg[id]; if (typeof b64 !== 'string') throw new Error('model data missing for ' + id);
       const bin = atob(b64), u8 = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
       delete reg[id];
-      const gltf = await new Promise((res, rej) => new M3D.three.GLTFLoader().parse(u8.buffer, '', res, rej));
-      M3D.models.set(src, gltf);
-    } catch (e) { M3D.models.set(src, { error: String(e && e.message || e) }); (window.__errors || []).push(`model3d: ${src}: ${e && e.message || e}`); }
+      const gltf = await new Promise((res, rej) => new M3D.three.GLTFLoader(mgr).parse(u8.buffer, '', res, rej));
+      M3D.models.set(id, gltf);
+    } catch (e) { M3D.models.set(id, { error: String(e && e.message || e) }); (window.__errors || []).push(`model3d: ${id}: ${e && e.message || e}`); }
   }));
 });
 function m3dRenderer() {
@@ -146,11 +154,12 @@ S.model3d = (root, v, sc, ctx) => {
   const hd = header(root, v);
   const vp = h('div', 'm3-vp', root);
   const cap = v.caption ? h('div', 'clip-cap m3-cap', root, rich(v.caption)) : null;
-  const T3 = M3D.three, gltf = M3D.models.get(v.src);
-  const fail = !v.src ? 'no model (run `studio build`; model3d needs "model" or "src")' : M3D.err || (!gltf ? 'model not loaded: ' + v.src : gltf.error) || (!m3dRenderer() ? M3D.err : null);
+  const T3 = M3D.three, mid = m3dId(v.src), gltf = mid && M3D.models.get(mid);
+  const fail = !v.src ? 'no model (run `studio build`; model3d needs "model" or "src")' : !mid ? 'not a built model (run `studio build`)' :
+    M3D.err || (!gltf ? 'model not loaded: ' + mid : gltf.error) || (!m3dRenderer() ? M3D.err : null);
   if (fail) {
     (window.__errors || []).push(`model3d (scene ${ctx.id + 1}): ${fail}`);
-    if (v.poster) { const img = h('img', 'm3-poster', vp); img.alt = ''; setSrc(img, v.poster); ctx.img(img); }
+    if (typeof v.poster === 'string' && M3D_POSTER_RE.test(v.poster)) { const img = h('img', 'm3-poster', vp); img.alt = ''; setSrc(img, v.poster); ctx.img(img); }
     else h('div', 'm3-err', vp, esc('3D view unavailable — ' + fail));
     return lt => { hd(lt); setOp(vp, E.outCubic(P(lt, .05, .5))); if (cap) inUp(cap, E.outCubic(P(lt, .5, .5)), 10); };
   }

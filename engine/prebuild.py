@@ -13,7 +13,7 @@ Mutates `spec` (CORE passes a copy) so the runtime can show things that need Pyt
   * {"type":"model3d", "model":"<Sculta-Pipe source>" | "src":"x.glb", ...} -> Sculta (external CLI, GPL, never vendored)
       builds a GLB, cached by content hash under <project>/cache/models/; the visual gets
       src:"assets/models/<key>.glb.js" (GLB as a base64 <script>, since file:// pages cannot fetch), poster (Sculta's
-      own iso render, shown when WebGL is unavailable), lib (three.js copied from engine/runtime/vendor/three/),
+      own iso render, shown when WebGL is unavailable; three.js is copied to assets/vendor/ at a fixed name),
       _unit (metres per model unit) and _parts. On failure: logs/models/<scene>.log + the "fallback" visual.
 Visuals nested inside other visuals (e.g. split layouts) are handled too.
 """
@@ -88,6 +88,23 @@ def _theme(spec):
     return name, {"acc": th0.get("accent"), "acc2": th0.get("accent2"), "bg": th0.get("bgColor"), "fg": th0.get("fg")}
 
 
+def _scrub_prebuilt(x):
+    """Replace nested manim/model3d visuals (anywhere inside x) by plain statements; returns x."""
+    if isinstance(x, dict):
+        for k, y in list(x.items()):
+            if isinstance(y, dict) and y.get("type") in ("manim", "model3d"):
+                x[k] = {"type": "statement", "text": str(y.get("heading") or y.get("caption") or " ")[:200]}
+            else:
+                _scrub_prebuilt(y)
+    elif isinstance(x, list):
+        for i, y in enumerate(x):
+            if isinstance(y, dict) and y.get("type") in ("manim", "model3d"):
+                x[i] = {"type": "statement", "text": str(y.get("heading") or y.get("caption") or " ")[:200]}
+            else:
+                _scrub_prebuilt(y)
+    return x
+
+
 def _fallback(v, err):
     fb = v.get("fallback")
     if isinstance(fb, dict) and fb.get("type") and fb.get("type") not in ("manim", "model3d"):
@@ -97,6 +114,7 @@ def _fallback(v, err):
         new = {"type": "statement", "text": text or " "}
         if v.get("caption") and text != v.get("caption"):
             new["sub"] = v["caption"]
+    _scrub_prebuilt(new)   # a fallback is never walked again, so it may not carry visuals that need prebuild
     new["_manim_error"] = str(err)[:300]
     return new
 
@@ -157,6 +175,8 @@ def _do_page(v, pd, rd, pack):
     sid, page = v.get("source"), int(v.get("page", 1))
     if not sid and pack and pack.get("sources"):
         sid = pack["sources"][0]["id"]
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,80}", str(sid)) or ".." in str(sid):   # spec-named: no paths
+        raise ValueError(f"page source id must be a plain id: {str(sid)[:80]!r}")
     src = pd / "sources" / "pages" / f"{sid}-{page}.jpg"
     if not src.exists():
         pdf = _source_pdf(pack, sid)
@@ -198,14 +218,20 @@ def _do_figure(v, pd, rd, pack, fps):
     and set src/w/h for the runtime's `figure` visual (zoomable image with callouts)."""
     fid = v.get("id") or v.get("figure")
     rel, cap, sec = _find_asset(pack, fid) if fid else (None, None, None)
+    from_spec = not rel
     rel = rel or v.get("path") or v.get("src")
     if not rel:
         raise FileNotFoundError(f"figure '{fid}' not in sources/pack.json")
     if str(rel).startswith(("http:", "https:", "data:", "assets/")):
+        if str(rel).startswith("assets/") and ".." in str(rel):
+            raise ValueError(f"figure path leaves the render assets: {str(rel)[:80]!r}")
         return
-    p = Path(rel).expanduser()
-    cands = [p] if p.is_absolute() else [pd / "sources" / p, pd / p]
-    src = next((c for c in cands if c.exists()), None)
+    if from_spec:   # spec-named file: project-relative only (pack.json paths come from ingest)
+        src = project_file(pd, rel, ("sources", ""))
+    else:
+        p = Path(rel).expanduser()
+        cands = [p] if p.is_absolute() else [pd / "sources" / p, pd / p]
+        src = next((c for c in cands if c.exists()), None)
     if src is None:
         raise FileNotFoundError(f"figure file missing: {rel}")
     if src.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"):
@@ -281,21 +307,90 @@ def _do_manim(jobs, spec, pd, rd, w, h, fps):
 # ---------------------------------------------------------------------------------------------- model3d (Sculta)
 SCULTA_PIN = "0.4.6"
 THREE_LIB = ENGINE / "runtime" / "vendor" / "three" / "three-r187.min.js"
-_UNSAFE_PIPE = re.compile(r"\b(load|import|include|export|open|file|read|write)\s*\(", re.I)
+SCULTA_RUNNER = ENGINE / "sculta_run.mjs"
+# The one name format for built models; the runtime (45-model3d.js, M3D_SRC_RE) accepts exactly this and nothing else.
+MODEL_SRC_RE = re.compile(r"^assets/models/[0-9a-f]{16}\.glb\.js$")
+# Defence in depth only (the real boundary is sculta_run.mjs + node --permission + sandbox-exec):
+# an allowlist lexer: Pipe source is ASCII code, comments and short plain strings (units, colours, names) —
+# never paths, so a string may not contain / \ or "..", and file-access built-ins are refused outright.
+_PIPE_TOKEN = re.compile(r'\s+|#[^\n]*|//[^\n]*|"[A-Za-z0-9_ .,:#%+\-]*"|\'[A-Za-z0-9_ .,:#%+\-]*\'|[A-Za-z_][A-Za-z0-9_]*'
+                         r'|\d+(?:\.\d*)?(?:[eE][+-]?\d+)?|\.\d+(?:[eE][+-]?\d+)?|\*\*|[-+*/%^=<>!&|(),\[\]{}:;.@~?]')
+_PIPE_NO_CALL = {"load", "import", "include", "open", "read", "write", "save", "export", "file", "fetch", "require", "exec"}
 
 
-def sculta_cmd():
-    """argv prefix for the Sculta CLI (external tool, GPL-3.0: called, never vendored), or None when absent."""
+def _pipe_check(src):
+    pos, prev = 0, None
+    while pos < len(src):
+        m = _PIPE_TOKEN.match(src, pos)
+        if not m:
+            raise ValueError(f"model source: unexpected text at char {pos}: {src[pos:pos + 20]!r} (strings may not hold paths)")
+        tok = m.group(0)
+        if '..' in tok and tok[:1] in "\"'":
+            raise ValueError("model source: strings may not contain '..'")
+        if tok == "(" and prev and prev.lower() in _PIPE_NO_CALL:
+            raise ValueError(f"model source may not use {prev}() (no file access from video specs)")
+        if not tok.isspace() and not tok.startswith(("#", "//")):
+            prev = tok
+        pos = m.end()
+
+
+def sculta_pkg():
+    """Installed sculta-3d package dir (external tool, GPL-3.0: called, never vendored), or None when absent.
+    STUDIO_SCULTA may name the package dir or its bin/sculta(.mjs)."""
+    cands = []
     env = os.environ.get("STUDIO_SCULTA")
-    cands = [Path(env).expanduser()] if env else []
-    cands.append(Path.home() / "VideoStudio" / "tools" / "sculta" / "node_modules" / ".bin" / "sculta")
+    if env:
+        cands.append(Path(env).expanduser())
+    cands.append(Path.home() / "VideoStudio" / "tools" / "sculta" / "node_modules" / "sculta-3d")
     w = shutil.which("sculta")
     if w:
         cands.append(Path(w))
     for c in cands:
-        if c.exists():
-            return [str(c)]
+        try:
+            c = c.resolve()
+        except OSError:
+            continue
+        for d in (c, c.parent.parent):   # package dir, or bin/sculta.mjs inside it
+            pj = d / "package.json"
+            if pj.is_file() and (d / "lib" / "edge.mjs").is_file() and (d / "wasm" / "sculta.wasm").is_file():
+                try:
+                    if json.loads(pj.read_text()).get("name") == "sculta-3d":
+                        return d
+                except Exception:
+                    pass
     return None
+
+
+def sculta_cmd():
+    """Kept for callers that only test for presence."""
+    return sculta_pkg()
+
+
+def _sandbox_argv(td, pkg):
+    """argv for the runner: node with its permission model (fs read: package + runner only; fs write: temp dir only;
+    no child processes, workers or addons), wrapped on macOS in sandbox-exec (no network, no writes outside td)."""
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        raise FileNotFoundError("node is not installed (needed to run Sculta)")
+    argv = [node]
+    try:
+        major = int(subprocess.run([node, "--version"], capture_output=True, text=True, timeout=10).stdout.strip().lstrip("v").split(".")[0])
+    except Exception:
+        major = 0
+    if major >= 20:
+        argv += ["--permission" if major >= 22 else "--experimental-permission",
+                 f"--allow-fs-read={pkg}", f"--allow-fs-read={SCULTA_RUNNER}", f"--allow-fs-write={td}"]
+    argv += [str(SCULTA_RUNNER), str(pkg), str(td)]
+    sb = Path("/usr/bin/sandbox-exec")
+    if sys.platform == "darwin" and sb.exists():
+        q = lambda p: '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        prof = ("(version 1)(allow default)(deny network*)"
+                f"(deny file-write* (require-all (require-not (subpath {q(td)})) (require-not (subpath \"/dev\"))))"
+                f"(deny file-read-data (subpath {q(Path.home().resolve())}))"   # metadata stays readable (realpath)
+                f"(allow file-read-data (subpath {q(pkg)}) (literal {q(SCULTA_RUNNER)}) (subpath {q(td)}))")
+        argv = [str(sb), "-p", prof] + argv
+    return argv
 
 
 def _glb_bounds(glb):
@@ -315,38 +410,35 @@ def _glb_bounds(glb):
 
 
 def _sculta_build(src_text, cache_root, timeout):
-    """Run Sculta on untrusted Pipe source (passed only as a file argument, argv list, no shell). Cached by hash."""
+    """Build untrusted Pipe source with Sculta's WASM through our runner (engine/sculta_run.mjs): source on stdin,
+    no file loader, sandboxed (see _sandbox_argv), minimal env, empty temp cwd, timeout. Cached by content hash."""
     import hashlib, subprocess, tempfile
     if len(src_text) > 60000:
         raise ValueError("model source too long (> 60 000 chars)")
-    m = _UNSAFE_PIPE.search(src_text)
-    if m:
-        raise ValueError(f"model source may not use {m.group(1)}() (no file access from video specs)")
-    key = hashlib.sha256(f"sculta {SCULTA_PIN} scene glb+iso768\n{src_text}".encode()).hexdigest()[:16]
+    _pipe_check(src_text)
+    key = hashlib.sha256(f"sculta {SCULTA_PIN} runner1 scene glb+iso768\n{src_text}".encode()).hexdigest()[:16]
     out = Path(cache_root) / key
     if (out / "model.glb").exists() and (out / "info.json").exists():
         return key, out, True, 0.0
-    cmd = sculta_cmd()
-    if not cmd:
-        raise FileNotFoundError("Sculta is not installed (expected ~/VideoStudio/tools/sculta/node_modules/.bin/sculta "
+    pkg = sculta_pkg()
+    if not pkg:
+        raise FileNotFoundError("Sculta is not installed (expected ~/VideoStudio/tools/sculta/node_modules/sculta-3d "
                                 "or STUDIO_SCULTA); install: npm i --prefix ~/VideoStudio/tools/sculta sculta-3d@" + SCULTA_PIN)
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix="sculta-") as td:
-        td = Path(td)
-        (td / "model.sculta").write_text(src_text)
-        argv = cmd + ["eval", "--scene", "--json", "--strict", "--out", str(td / "model.glb"),
-                      "--render", str(td / "poster.png"), "--view", "iso", "--size", "768", str(td / "model.sculta")]
-        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR")}
-        r = subprocess.run(argv, cwd=td, capture_output=True, text=True, timeout=timeout, env=env)
+        td = Path(td).resolve()
+        argv = _sandbox_argv(td, pkg)
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(td), "TMPDIR": str(td), "LANG": os.environ.get("LANG", "C.UTF-8")}
+        r = subprocess.run(argv, input=src_text, cwd=td, capture_output=True, text=True, timeout=timeout, env=env)
         info = None
         try:
-            info = json.loads(r.stdout)
+            info = json.loads(r.stdout.strip().splitlines()[-1])
         except Exception:
             pass
-        if r.returncode != 0 or not (td / "model.glb").exists() or (info is not None and not info.get("ok", True)):
+        if r.returncode != 0 or not (td / "model.glb").exists() or not (info or {}).get("ok"):
             msg = (info or {}).get("error") or (info or {}).get("text") or r.stderr or r.stdout
             err = RuntimeError(f"sculta exit {r.returncode}: {str(msg).strip()[:400]}")
-            err.log = f"$ {' '.join(argv)}\n--- stdout\n{r.stdout[-6000:]}\n--- stderr\n{r.stderr[-4000:]}"
+            err.log = f"$ {argv[0]} … {SCULTA_RUNNER.name}\n--- stdout\n{r.stdout[-6000:]}\n--- stderr\n{r.stderr[-4000:]}"
             raise err
         parts = (info or {}).get("parts") or {}
         lo, hi, names = _glb_bounds(td / "model.glb")
@@ -366,12 +458,26 @@ def _sculta_build(src_text, cache_root, timeout):
     return key, out, False, time.time() - t0
 
 
+def project_file(pd, name, subdirs=("",)):
+    """Resolve a spec-named file inside the project: refuses absolute paths, ~ and anything that resolves
+    (symlinks followed) outside project_dir. Returns the first existing candidate, else None."""
+    s = str(name or "")
+    if not s or s.startswith(("~", "/", "\\")) or re.match(r"^[A-Za-z]:", s) or "\x00" in s or Path(s).is_absolute():
+        raise ValueError(f"file path must be relative to the project: {s[:80]!r}")
+    root = Path(pd).resolve()
+    for sub in subdirs:
+        c = (root / sub / s).resolve()
+        if not c.is_relative_to(root):
+            raise ValueError(f"file path leaves the project: {s[:80]!r}")
+        if c.is_file():
+            return c
+    return None
+
+
 def _glb_file(v, pd, cache_root):
-    """A ready-made GLB given as src (project-relative or absolute)."""
+    """A ready-made GLB given as src: project-relative only (no absolute paths, no ~, must resolve inside the project)."""
     import hashlib
-    p = Path(str(v["src"])).expanduser()
-    cands = [p] if p.is_absolute() else [pd / p, pd / "sources" / p, pd / "assets" / p]
-    f = next((c for c in cands if c.exists()), None)
+    f = project_file(pd, v["src"], ("", "sources", "assets"))
     if f is None:
         raise FileNotFoundError(f"model file missing: {v['src']}")
     if f.suffix.lower() != ".glb":
@@ -379,7 +485,15 @@ def _glb_file(v, pd, cache_root):
     data = f.read_bytes()
     if data[:4] != b"glTF":
         raise ValueError(f"{f.name} is not a binary glTF file")
-    key = "g" + hashlib.sha256(data).hexdigest()[:15]
+    try:
+        import struct
+        gj = json.loads(data[20:20 + struct.unpack("<I", data[12:16])[0]])
+    except Exception:
+        raise ValueError(f"{f.name}: unreadable glTF header")
+    if any(isinstance(x, dict) and "uri" in x and not str(x["uri"]).startswith("data:")
+           for x in (gj.get("buffers") or []) + (gj.get("images") or [])):
+        raise ValueError(f"{f.name} references external files (only self-contained .glb is accepted)")
+    key = hashlib.sha256(b"glb\n" + data).hexdigest()[:16]   # same name format as built models (MODEL_SRC_RE)
     out = Path(cache_root) / key
     if not (out / "info.json").exists():
         out.mkdir(parents=True, exist_ok=True)
@@ -403,13 +517,24 @@ def _do_models(models, pd, rd):
             shutil.copy2(THREE_LIB, lib)
         for i, v, sc in models:
             sid = sc.get("id") or f"s{i + 1}"
+            v.pop("lib", None); poster = v.pop("poster", None)   # never taken from the spec; the runtime ignores them too
             try:
+                src = v.get("src")
                 if isinstance(v.get("model"), str) and v["model"].strip():
                     key, out, cached, secs = _sculta_build(v["model"], cache_root, timeout)
-                elif isinstance(v.get("src"), str) and not v["src"].startswith("assets/models/"):
+                elif isinstance(src, str) and MODEL_SRC_RE.match(src):
+                    # already-built model (spec prebuilt earlier): only our own file in render/assets/models
+                    if not (mdir / Path(src).name).is_file():
+                        raise FileNotFoundError(f"prebuilt model {src} is not in render/assets/models (give \"model\" or a .glb src)")
+                    keep.add(Path(src).name)
+                    png = Path(src).name[:16] + ".png"
+                    if poster == f"assets/models/{png}" and (mdir / png).is_file():
+                        v["poster"] = poster; keep.add(png)
+                    continue
+                elif isinstance(src, str) and src.startswith("assets/models/"):
+                    raise ValueError(f"model3d src {src[:80]!r} is not a built model name")
+                elif isinstance(src, str):
                     key, out, cached, secs = _glb_file(v, pd, cache_root)
-                elif str(v.get("src", "")).startswith("assets/models/"):
-                    keep.add(Path(v["src"]).name); continue
                 else:
                     raise ValueError('model3d needs "model" (Sculta-Pipe source) or "src" (a .glb file)')
                 if not THREE_LIB.exists():
@@ -426,7 +551,8 @@ def _do_models(models, pd, rd):
                     _link(out / "poster.png", mdir / f"{key}.png"); keep.add(f"{key}.png")
                     v["poster"] = f"assets/models/{key}.png"
                 v.pop("model", None)
-                v.update({"src": f"assets/models/{key}.glb.js", "lib": f"assets/vendor/{THREE_LIB.name}", "_unit": info.get("unit", 1.0), "_parts": info.get("parts", [])})
+                assert MODEL_SRC_RE.match(f"assets/models/{key}.glb.js")
+                v.update({"src": f"assets/models/{key}.glb.js", "_unit": info.get("unit", 1.0), "_parts": info.get("parts", [])})
                 bad = sorted({str(n) for st in (v.get("steps") or []) + (v.get("labels") or []) if isinstance(st, dict)
                               for n in ([st.get("part")] if isinstance(st.get("part"), str) else (st.get("parts") or []) if isinstance(st.get("parts"), list) else [])
                               if n not in ("*", "all", "none") and n not in info.get("parts", [])})
