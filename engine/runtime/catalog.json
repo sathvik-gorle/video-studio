@@ -1,0 +1,2143 @@
+{
+ "version": 2,
+ "about": "Machine-readable catalog of the Video Studio runtime (contract 5). Every visual is scene.visual = {type, ...fields}. Any list item may carry \"cue\" (a word/phrase from the scene's narration; the item appears when it is spoken) or \"at\" (local seconds). Text fields accept rich text: **accent**, ==highlight==, __underline__, `code`, $inline TeX$, $$display TeX$$. TeX supports \\blue{} \\teal{} \\green{} \\yellow{} \\red{} \\purple{} \\orange{} \\muted{} \\hl{} \\bx{} and \\term{id}{...} (a named part that can be highlighted or that flies between derivation lines). Colors are names: blue teal green yellow red purple orange acc acc2 muted fg, or #hex.",
+ "scene_fields": {
+  "say": {
+   "type": "string",
+   "required": false,
+   "desc": "Narration for this scene (1-3 sentences)."
+  },
+  "visual": {
+   "type": "object",
+   "required": true,
+   "desc": "What is on screen: {type, ...}."
+  },
+  "chapter": {
+   "type": "string",
+   "required": false,
+   "desc": "Chapter label; carries forward to later scenes; drives chapter chrome and progress."
+  },
+  "term": {
+   "type": "string|object",
+   "required": false,
+   "desc": "Lower-third key term shown top-right: \"Invariant\" or {text, def, label, cue|at, hold}."
+  },
+  "transition": {
+   "type": "string",
+   "required": false,
+   "desc": "fade | slide | zoom | up | cut."
+  },
+  "pause": {
+   "type": "number",
+   "required": false,
+   "desc": "Seconds held after narration (use for quiz countdowns)."
+  },
+  "min": {
+   "type": "number",
+   "required": false,
+   "desc": "Minimum scene length (seconds)."
+  },
+  "dur": {
+   "type": "number",
+   "required": false,
+   "desc": "Length of a scene with no narration."
+  }
+ },
+ "video_fields": {
+  "theme": {
+   "type": "string|object",
+   "desc": "Theme name or {name, accent, accent2, bgColor, fg, font, bodyFont, bg}."
+  },
+  "captions": {
+   "type": "boolean",
+   "desc": "false turns captions off."
+  },
+  "captionStyle": {
+   "type": "string",
+   "desc": "subtle (default landscape: quiet subtitle box) | karaoke (word highlight) | bold (default vertical) | minimal | none."
+  },
+  "progress": {
+   "type": "boolean",
+   "desc": "false hides the progress bar."
+  },
+  "chrome": {
+   "type": "object",
+   "desc": "{chapter: bool, progress: 'chapters'|'bar'|false, term: bool, brand: '@handle'}."
+  },
+  "transition": {
+   "type": "string",
+   "desc": "Default scene transition."
+  },
+  "transitionDur": {
+   "type": "number",
+   "desc": "Crossfade length in seconds (default 0.5)."
+  },
+  "drift": {
+   "type": "boolean",
+   "desc": "true adds a slow push-in on every scene (off by default: static frames render faster)."
+  },
+  "density": {
+   "type": "string",
+   "desc": "Optional global hint: compact."
+  }
+ },
+ "types": [
+  {
+   "type": "title",
+   "use_for": "Video hook frame and section openers.",
+   "robust_for_local": true,
+   "fields": {
+    "title": {
+     "type": "string",
+     "required": true,
+     "desc": "≤ 8 words."
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "Small label above."
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "One line under the rule."
+    }
+   },
+   "example": {
+    "type": "title",
+    "kicker": "CIS 1600 · Lecture 7",
+    "title": "The Pigeonhole Principle",
+    "subtitle": "Why some collisions are unavoidable"
+   }
+  },
+  {
+   "type": "statement",
+   "use_for": "One big idea, a punchline, the takeaway of a section.",
+   "robust_for_local": true,
+   "fields": {
+    "text": {
+     "type": "string",
+     "required": true,
+     "desc": "≤ 14 words; wrap the payoff in ==...==."
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "sub": {
+     "type": "string",
+     "required": false,
+     "desc": "Supporting line."
+    }
+   },
+   "example": {
+    "type": "statement",
+    "text": "Recursion is just ==trusting the smaller case==.",
+    "sub": "If it works for n−1, make it work for n."
+   }
+  },
+  {
+   "type": "bullets",
+   "use_for": "2–5 short parallel points.",
+   "robust_for_local": true,
+   "fields": {
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "items": {
+     "type": "array",
+     "required": true,
+     "desc": "strings or {text, sub, cue|at}."
+    },
+    "numbered": {
+     "type": "boolean",
+     "required": false,
+     "desc": ""
+    },
+    "focus": {
+     "type": "boolean",
+     "required": false,
+     "desc": "Dim earlier items (default true)."
+    }
+   },
+   "example": {
+    "type": "bullets",
+    "heading": "Three ways to fail",
+    "items": [
+     {
+      "text": "Forget the base case",
+      "cue": "base case"
+     },
+     {
+      "text": "Shrink the wrong argument",
+      "cue": "wrong"
+     }
+    ]
+   }
+  },
+  {
+   "type": "stat",
+   "use_for": "A number worth feeling; up to 3 side by side.",
+   "robust_for_local": true,
+   "fields": {
+    "value": {
+     "type": "number",
+     "required": true,
+     "desc": ""
+    },
+    "prefix": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "suffix": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "decimals": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "sub": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "ring": {
+     "type": "number",
+     "required": false,
+     "desc": "0–100 progress ring."
+    },
+    "from": {
+     "type": "number",
+     "required": false,
+     "desc": "Count-up start."
+    },
+    "stats": {
+     "type": "array",
+     "required": false,
+     "desc": "Instead of value: up to 3 stat objects."
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "stat",
+    "value": 7.2,
+    "decimals": 1,
+    "suffix": "%",
+    "label": "Average annual return",
+    "cue": "seven point two"
+   }
+  },
+  {
+   "type": "chart",
+   "use_for": "Data: bar/hbar comparisons, line trends over categories, donut shares.",
+   "robust_for_local": true,
+   "fields": {
+    "chart": {
+     "type": "string",
+     "required": true,
+     "desc": "bar | hbar | line | donut"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "data": {
+     "type": "array",
+     "required": false,
+     "desc": "bar/donut: [{label, value, highlight, color, cue}]; line: [{label, value}] also works for one series"
+    },
+    "series": {
+     "type": "array",
+     "required": false,
+     "desc": "line: [{name, values[], color}]"
+    },
+    "labels": {
+     "type": "array",
+     "required": false,
+     "desc": "line: x labels"
+    },
+    "prefix": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "suffix": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "decimals": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "note": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "source": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "center": {
+     "type": "string",
+     "required": false,
+     "desc": "donut centre text"
+    }
+   },
+   "example": {
+    "type": "chart",
+    "chart": "bar",
+    "heading": "Big-O at n = 1,000",
+    "data": [
+     {
+      "label": "log n",
+      "value": 10
+     },
+     {
+      "label": "n",
+      "value": 1000
+     },
+     {
+      "label": "n log n",
+      "value": 9966,
+      "highlight": true
+     }
+    ]
+   }
+  },
+  {
+   "type": "plot",
+   "use_for": "Functions and continuous data: derivatives (tangent), integrals (area, Riemann sums), parameter sweeps, labelled points. The 3b1b workhorse.",
+   "robust_for_local": true,
+   "fields": {
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "x": {
+     "type": "[min,max]",
+     "required": false,
+     "desc": "x range"
+    },
+    "y": {
+     "type": "[min,max]",
+     "required": false,
+     "desc": "y range (auto if omitted)"
+    },
+    "curves": {
+     "type": "array",
+     "required": true,
+     "desc": "[{fn: 'x^2' | points: [[x,y]...], color, label (TeX ok: '$f(x)=x^2$'), cue|at, draw (secs), dashed, domain:[a,b]}]. fn uses x, Math functions (sin, exp, log, sqrt, abs, PI) and params."
+    },
+    "params": {
+     "type": "object",
+     "required": false,
+     "desc": "{a: 1} values usable in fn."
+    },
+    "sweep": {
+     "type": "object|array",
+     "required": false,
+     "desc": "{param, from, to, cue|at, dur, label, decimals} animates a param."
+    },
+    "annotations": {
+     "type": "array",
+     "required": false,
+     "desc": "[{type: tangent|secant|area|riemann|vline|hline|label|point, curve: index, x (number or [from,to] to slide), h, from, to, n (or [n0,n1]), mode, label, color, cue|at, dur}]"
+    },
+    "points": {
+     "type": "array",
+     "required": false,
+     "desc": "[{x, y (or on the curve), label, pos: ne|nw|se|sw, guides, color, cue}]"
+    },
+    "axes": {
+     "type": "string",
+     "required": false,
+     "desc": "cross (through origin, arrows) | box"
+    },
+    "grid": {
+     "type": "boolean|'y'",
+     "required": false,
+     "desc": ""
+    },
+    "xlabel": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "ylabel": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "xticks": {
+     "type": "array|false",
+     "required": false,
+     "desc": "numbers or [value, label]"
+    },
+    "yticks": {
+     "type": "array|false",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "plot",
+    "heading": "The derivative is a slope",
+    "x": [
+     -1,
+     3
+    ],
+    "y": [
+     -1,
+     9
+    ],
+    "curves": [
+     {
+      "fn": "x^2",
+      "label": "$f(x)=x^2$",
+      "color": "blue"
+     }
+    ],
+    "annotations": [
+     {
+      "type": "tangent",
+      "x": [
+       0.5,
+       2.5
+      ],
+      "cue": "slope",
+      "dur": 3
+     }
+    ]
+   }
+  },
+  {
+   "type": "derivation",
+   "use_for": "Step-by-step algebra / math. Each line appears on cue; \\term{id}{...} parts fly from one line into the next; highlight a term with a box, brace or colour.",
+   "robust_for_local": true,
+   "fields": {
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "lines": {
+     "type": "array",
+     "required": true,
+     "desc": "[{tex, note, cue|at, box}] — use '&' once per line to align at '=' (e.g. 'x^2 - 1 &= (x-1)(x+1)')."
+    },
+    "mode": {
+     "type": "string",
+     "required": false,
+     "desc": "stack (default: lines accumulate, older ones dim) | replace (one line morphs into the next, 3b1b style)"
+    },
+    "highlights": {
+     "type": "array",
+     "required": false,
+     "desc": "[{term, line (1-based, optional), style: box|brace|underline|color, color, label, cue|at, until|hold}]"
+    },
+    "dim": {
+     "type": "number",
+     "required": false,
+     "desc": "Opacity of earlier lines (default .42)."
+    },
+    "focus": {
+     "type": "boolean",
+     "required": false,
+     "desc": "false keeps earlier lines bright."
+    }
+   },
+   "example": {
+    "type": "derivation",
+    "heading": "Sum of the first n odd numbers",
+    "lines": [
+     {
+      "tex": "\\sum_{k=1}^{n} (2k-1) &= 2\\term{s}{\\sum_{k=1}^{n} k} - n"
+     },
+     {
+      "tex": "&= 2\\term{s}{\\frac{n(n+1)}{2}} - n",
+      "cue": "gauss"
+     },
+     {
+      "tex": "&= n^2",
+      "box": true,
+      "cue": "n squared"
+     }
+    ],
+    "highlights": [
+     {
+      "term": "s",
+      "line": 2,
+      "style": "brace",
+      "label": "Gauss",
+      "cue": "gauss"
+     }
+    ]
+   }
+  },
+  {
+   "type": "equation",
+   "use_for": "One formula on its own, then explain each part.",
+   "robust_for_local": true,
+   "fields": {
+    "latex": {
+     "type": "string",
+     "required": true,
+     "desc": "TeX; tag parts with \\term{id}{...} to highlight."
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "notes": {
+     "type": "array",
+     "required": false,
+     "desc": "[{text, cue}]"
+    },
+    "highlights": {
+     "type": "array",
+     "required": false,
+     "desc": "[{term, color, cue}]"
+    }
+   },
+   "example": {
+    "type": "equation",
+    "latex": "\\term{p}{P(A\\mid B)} = \\frac{P(B\\mid A)\\,P(A)}{P(B)}",
+    "notes": [
+     {
+      "text": "posterior = likelihood × prior ÷ evidence",
+      "cue": "posterior"
+     }
+    ]
+   }
+  },
+  {
+   "type": "proof",
+   "use_for": "Proofs (CIS 1600): claim, numbered steps with justifications, QED.",
+   "robust_for_local": true,
+   "fields": {
+    "claim": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": "Claim | Theorem | Lemma"
+    },
+    "method": {
+     "type": "string",
+     "required": false,
+     "desc": "e.g. 'By induction on n.'"
+    },
+    "steps": {
+     "type": "array",
+     "required": true,
+     "desc": "[{text, why, tag ('Base case'), cue|at}]"
+    },
+    "conclude": {
+     "type": "string",
+     "required": false,
+     "desc": "Closing sentence."
+    },
+    "qed": {
+     "type": "boolean|string",
+     "required": false,
+     "desc": "default ∎"
+    },
+    "qed_cue": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "proof",
+    "label": "Claim",
+    "claim": "$\\sqrt{2}$ is irrational.",
+    "method": "By contradiction.",
+    "steps": [
+     {
+      "text": "Suppose $\\sqrt2 = p/q$ in lowest terms.",
+      "why": "assumption"
+     },
+     {
+      "text": "Then $p^2 = 2q^2$, so $p$ is even.",
+      "why": "square of odd is odd"
+     },
+     {
+      "text": "So $q$ is even too — contradiction.",
+      "why": "lowest terms"
+     }
+    ]
+   }
+  },
+  {
+   "type": "definition",
+   "use_for": "Introduce a term formally.",
+   "robust_for_local": true,
+   "fields": {
+    "term": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "text": {
+     "type": "string",
+     "required": true,
+     "desc": "The definition (rich text + TeX)."
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": "default 'Definition'"
+    },
+    "symbol": {
+     "type": "string",
+     "required": false,
+     "desc": "Notation, e.g. '$f: A \\to B$'"
+    },
+    "notes": {
+     "type": "array",
+     "required": false,
+     "desc": "[{text, cue}]"
+    },
+    "example": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "definition",
+    "term": "Bijection",
+    "text": "A function $f: A \\to B$ that is both **one-to-one** and **onto**.",
+    "example": "$f(x) = 2x + 1$ on $\\mathbb{R}$"
+   }
+  },
+  {
+   "type": "theorem",
+   "use_for": "State a theorem / lemma (use 'lemma' type for lemmas).",
+   "robust_for_local": true,
+   "fields": {
+    "name": {
+     "type": "string",
+     "required": false,
+     "desc": "e.g. 'Pigeonhole principle'"
+    },
+    "text": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": "default 'Theorem'"
+    },
+    "notes": {
+     "type": "array",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "theorem",
+    "label": "Theorem",
+    "name": "Pigeonhole principle",
+    "text": "If $n+1$ objects go into $n$ boxes, some box holds at least two."
+   }
+  },
+  {
+   "type": "example",
+   "use_for": "Worked problem: problem → steps → boxed answer.",
+   "robust_for_local": true,
+   "fields": {
+    "problem": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "steps": {
+     "type": "array",
+     "required": true,
+     "desc": "[{text | tex, why, cue|at}]"
+    },
+    "answer": {
+     "type": "string|object",
+     "required": false,
+     "desc": "string or {text|tex, cue}"
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": "default 'Example'"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "example",
+    "problem": "How many bit strings of length 8 start with 1 or end with 00?",
+    "steps": [
+     {
+      "text": "Start with 1: $2^7 = 128$"
+     },
+     {
+      "text": "End with 00: $2^6 = 64$"
+     },
+     {
+      "text": "Both: $2^5 = 32$",
+      "why": "inclusion–exclusion"
+     }
+    ],
+    "answer": {
+     "tex": "128 + 64 - 32 = 160"
+    }
+   }
+  },
+  {
+   "type": "quiz",
+   "use_for": "Retrieval practice: question, choices, countdown, reveal. Give the scene a 'pause' ≥ countdown.",
+   "robust_for_local": true,
+   "fields": {
+    "question": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "choices": {
+     "type": "array",
+     "required": false,
+     "desc": "2–4 strings (omit for an open question)."
+    },
+    "answer": {
+     "type": "number|string",
+     "required": true,
+     "desc": "index of the right choice, or the open answer text"
+    },
+    "countdown": {
+     "type": "number",
+     "required": false,
+     "desc": "seconds (default 5, 0 = none)"
+    },
+    "ask": {
+     "type": "string|number",
+     "required": false,
+     "desc": "cue/time the countdown starts"
+    },
+    "reveal": {
+     "type": "string|number",
+     "required": false,
+     "desc": "cue/time of the reveal"
+    },
+    "explain": {
+     "type": "string",
+     "required": false,
+     "desc": "Shown after the reveal."
+    }
+   },
+   "example": {
+    "type": "quiz",
+    "question": "What does `List.fold_left (+) 0 [1;2;3]` return?",
+    "choices": [
+     "0",
+     "6",
+     "[1;3;6]",
+     "Type error"
+    ],
+    "answer": 1,
+    "countdown": 5,
+    "reveal": "answer is",
+    "explain": "It accumulates left to right: ((0+1)+2)+3."
+   }
+  },
+  {
+   "type": "recap",
+   "use_for": "End-of-chapter summary.",
+   "robust_for_local": true,
+   "fields": {
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": "default 'Recap'"
+    },
+    "items": {
+     "type": "array",
+     "required": true,
+     "desc": "strings or {title, text, cue}"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "recap",
+    "items": [
+     {
+      "title": "Base case",
+      "text": "the smallest input you can answer directly"
+     },
+     {
+      "title": "Recursive case",
+      "text": "shrink the problem, trust the call"
+     }
+    ]
+   }
+  },
+  {
+   "type": "chapter",
+   "use_for": "Chapter title card: big number, title, progress through the whole video.",
+   "robust_for_local": true,
+   "fields": {
+    "title": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "number": {
+     "type": "number|string",
+     "required": false,
+     "desc": "default: position among chapters"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "progress": {
+     "type": "boolean",
+     "required": false,
+     "desc": "false hides the chapter strip"
+    }
+   },
+   "example": {
+    "type": "chapter",
+    "title": "Structural recursion on lists",
+    "subtitle": "Every list is empty or a head and a tail"
+   }
+  },
+  {
+   "type": "agenda",
+   "use_for": "Outline with the current item highlighted (omit items to list the video's chapters).",
+   "robust_for_local": true,
+   "fields": {
+    "items": {
+     "type": "array",
+     "required": false,
+     "desc": "default: chapter titles"
+    },
+    "current": {
+     "type": "number|'auto'",
+     "required": false,
+     "desc": "1-based current item"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": "default 'Outline'"
+    }
+   },
+   "example": {
+    "type": "agenda",
+    "heading": "Today",
+    "items": [
+     "Lists",
+     "Recursion",
+     "Higher-order functions",
+     "Practice problems"
+    ],
+    "current": 2
+   }
+  },
+  {
+   "type": "table",
+   "use_for": "Small tables (≤ 8 rows) with row/column/cell highlights: truth tables, complexity tables, comparisons, financials.",
+   "robust_for_local": true,
+   "fields": {
+    "columns": {
+     "type": "array",
+     "required": false,
+     "desc": ""
+    },
+    "rows": {
+     "type": "array",
+     "required": true,
+     "desc": "arrays of cells, or {cells, cue}"
+    },
+    "reveal": {
+     "type": "string",
+     "required": false,
+     "desc": "all | rows"
+    },
+    "highlights": {
+     "type": "array",
+     "required": false,
+     "desc": "[{row, col, cell: [r,c] (1-based), color, cue|at, until, keep}]"
+    },
+    "align": {
+     "type": "array",
+     "required": false,
+     "desc": "per column: left|right|center"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "table",
+    "heading": "Truth table for $p \\to q$",
+    "columns": [
+     "$p$",
+     "$q$",
+     "$p \\to q$"
+    ],
+    "rows": [
+     [
+      "T",
+      "T",
+      "T"
+     ],
+     [
+      "T",
+      "F",
+      "F"
+     ],
+     [
+      "F",
+      "T",
+      "T"
+     ],
+     [
+      "F",
+      "F",
+      "T"
+     ]
+    ],
+    "highlights": [
+     {
+      "row": 2,
+      "color": "red",
+      "cue": "only false"
+     }
+    ]
+   }
+  },
+  {
+   "type": "structure",
+   "use_for": "Data structures with animated operations: kind array | stack | queue | list (linked) | tree | graph | hash | matrix.",
+   "robust_for_local": false,
+   "fields": {
+    "kind": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "values": {
+     "type": "array",
+     "required": false,
+     "desc": "array/stack/queue/list initial values; matrix: 2D array"
+    },
+    "tree": {
+     "type": "object",
+     "required": false,
+     "desc": "{v, children: [..]} (null child = empty slot); nodes may set hidden:true and be revealed with insert"
+    },
+    "nodes": {
+     "type": "array",
+     "required": false,
+     "desc": "graph: [{id, label, x, y (0-100 %), hidden}]"
+    },
+    "edges": {
+     "type": "array",
+     "required": false,
+     "desc": "graph: [{from, to, w}] or [a, b, w]"
+    },
+    "directed": {
+     "type": "boolean",
+     "required": false,
+     "desc": ""
+    },
+    "buckets": {
+     "type": "number",
+     "required": false,
+     "desc": "hash: number of buckets"
+    },
+    "keys": {
+     "type": "array",
+     "required": false,
+     "desc": "hash: initial keys"
+    },
+    "rowLabels": {
+     "type": "array",
+     "required": false,
+     "desc": "matrix"
+    },
+    "colLabels": {
+     "type": "array",
+     "required": false,
+     "desc": "matrix"
+    },
+    "ops": {
+     "type": "array",
+     "required": false,
+     "desc": "[{op, ..., cue|at, dur, note}] ops: highlight{idx|node|cells}, compare{i,j}, swap{i,j}, set{idx|node|cells, value}, insert{idx,value | node | key}, remove{idx|key}, push{value}, pop, enqueue{value}, dequeue, pointer{name, idx|node (null removes)}, range{from,to}, mark{idx|node|cells, color}, visit{node}, edge{from,to} / path{path:[...]}, find{key}, arrow{from:[r,c], to:[r,c]}, clear{all}"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "indices": {
+     "type": "boolean",
+     "required": false,
+     "desc": "array: show indices (default true)"
+    }
+   },
+   "example": {
+    "type": "structure",
+    "kind": "array",
+    "heading": "Binary search for 23",
+    "values": [
+     2,
+     5,
+     8,
+     12,
+     16,
+     23,
+     38,
+     56,
+     72,
+     91
+    ],
+    "ops": [
+     {
+      "op": "pointer",
+      "name": "lo",
+      "idx": 0
+     },
+     {
+      "op": "pointer",
+      "name": "hi",
+      "idx": 9
+     },
+     {
+      "op": "highlight",
+      "idx": 4,
+      "cue": "middle",
+      "note": "mid = 4 → 16 < 23"
+     },
+     {
+      "op": "range",
+      "from": 5,
+      "to": 9,
+      "cue": "right half"
+     },
+     {
+      "op": "pointer",
+      "name": "lo",
+      "idx": 5
+     },
+     {
+      "op": "highlight",
+      "idx": 7,
+      "cue": "fifty-six"
+     },
+     {
+      "op": "mark",
+      "idx": 5,
+      "color": "green",
+      "cue": "found"
+     }
+    ]
+   }
+  },
+  {
+   "type": "trace",
+   "use_for": "Code execution trace (CIS 1200): current-line pointer + live variables, or an abstract stack machine (workspace / stack / heap with reference arrows).",
+   "robust_for_local": false,
+   "fields": {
+    "code": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "lang": {
+     "type": "string",
+     "required": false,
+     "desc": "ocaml | java | python | js | c"
+    },
+    "steps": {
+     "type": "array",
+     "required": true,
+     "desc": "[{line (1-based), cue|at, note, vars: {name: value} (merged), stack: [{name, vars}] (snapshot), heap: [{id, type, fields}] (merged; free:true removes), workspace, out}] — a value '->id' or {ref:'id'} draws an arrow to heap object id"
+    },
+    "view": {
+     "type": "string",
+     "required": false,
+     "desc": "vars | memory (auto)"
+    },
+    "file": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "trace",
+    "lang": "java",
+    "code": "int sum = 0;\nfor (int i = 1; i <= 3; i++) {\n  sum += i;\n}",
+    "steps": [
+     {
+      "line": 1,
+      "vars": {
+       "sum": 0
+      }
+     },
+     {
+      "line": 2,
+      "vars": {
+       "i": 1
+      }
+     },
+     {
+      "line": 3,
+      "vars": {
+       "sum": 1
+      }
+     },
+     {
+      "line": 2,
+      "vars": {
+       "i": 2
+      }
+     },
+     {
+      "line": 3,
+      "vars": {
+       "sum": 3
+      }
+     }
+    ]
+   }
+  },
+  {
+   "type": "network",
+   "use_for": "AI papers: kind mlp (layers of neurons with activation flow), blocks (architecture diagram with tensor shapes, residual skips, data flowing), attention (token-to-token weights, lines or matrix).",
+   "robust_for_local": false,
+   "fields": {
+    "kind": {
+     "type": "string",
+     "required": false,
+     "desc": "mlp | blocks | attention (auto)"
+    },
+    "layers": {
+     "type": "array",
+     "required": false,
+     "desc": "mlp: [{n, label, shape, color}]"
+    },
+    "flows": {
+     "type": "array",
+     "required": false,
+     "desc": "mlp: [{cue|at, dur}]; blocks: [{path: [ids], cue|at, dur}]"
+    },
+    "blocks": {
+     "type": "array",
+     "required": false,
+     "desc": "[{id, label, sub, kind: attn|ffn|norm|embed|io|softmax|conv|add|linear|loss, x, y (center %), w, h (%), color, cue}]"
+    },
+    "edges": {
+     "type": "array",
+     "required": false,
+     "desc": "blocks: [{from, to, label, shape, route: 'skip', dashed, cue}]"
+    },
+    "groups": {
+     "type": "array",
+     "required": false,
+     "desc": "blocks: [{ids, label: '× N'}]"
+    },
+    "tokens": {
+     "type": "array",
+     "required": false,
+     "desc": "attention"
+    },
+    "weights": {
+     "type": "array",
+     "required": false,
+     "desc": "attention: rows = queries"
+    },
+    "queries": {
+     "type": "array",
+     "required": false,
+     "desc": "attention: [{token, weights, cue|at}]"
+    },
+    "view": {
+     "type": "string",
+     "required": false,
+     "desc": "attention: lines | matrix"
+    }
+   },
+   "example": {
+    "type": "network",
+    "kind": "mlp",
+    "heading": "A tiny classifier",
+    "layers": [
+     {
+      "n": 4,
+      "label": "input",
+      "shape": "784"
+     },
+     {
+      "n": 6,
+      "label": "hidden",
+      "shape": "128"
+     },
+     {
+      "n": 3,
+      "label": "output",
+      "shape": "10"
+     }
+    ]
+   }
+  },
+  {
+   "type": "diagram",
+   "use_for": "Free-form systems: boxes at x/y % with arrows.",
+   "robust_for_local": false,
+   "fields": {
+    "nodes": {
+     "type": "array",
+     "required": true,
+     "desc": "[{id, label, sub, icon, x, y, style: accent|solid, cue}]"
+    },
+    "edges": {
+     "type": "array",
+     "required": false,
+     "desc": "[{from, to, label, curve, dashed, cue}]"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "diagram",
+    "nodes": [
+     {
+      "id": "c",
+      "label": "Client",
+      "x": 15,
+      "y": 50
+     },
+     {
+      "id": "s",
+      "label": "Server",
+      "x": 85,
+      "y": 50,
+      "style": "accent"
+     }
+    ],
+    "edges": [
+     {
+      "from": "c",
+      "to": "s",
+      "label": "request"
+     }
+    ]
+   }
+  },
+  {
+   "type": "flow",
+   "use_for": "A linear process of 2–5 steps.",
+   "robust_for_local": true,
+   "fields": {
+    "steps": {
+     "type": "array",
+     "required": true,
+     "desc": "[{title, text, cue}]"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "flow",
+    "heading": "How a compiler works",
+    "steps": [
+     {
+      "title": "Lex"
+     },
+     {
+      "title": "Parse"
+     },
+     {
+      "title": "Type-check"
+     },
+     {
+      "title": "Generate"
+     }
+    ]
+   }
+  },
+  {
+   "type": "compare",
+   "use_for": "A vs B, myth vs fact, before/after.",
+   "robust_for_local": true,
+   "fields": {
+    "left": {
+     "type": "object",
+     "required": true,
+     "desc": "{title, items[], tone: good|bad}"
+    },
+    "right": {
+     "type": "object",
+     "required": true,
+     "desc": ""
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "vs": {
+     "type": "string|false",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "compare",
+    "left": {
+     "title": "Array",
+     "items": [
+      "O(1) index",
+      "O(n) insert"
+     ]
+    },
+    "right": {
+     "title": "Linked list",
+     "items": [
+      "O(n) index",
+      "O(1) insert at head"
+     ]
+    }
+   }
+  },
+  {
+   "type": "timeline",
+   "use_for": "Dates and eras (2–6 events).",
+   "robust_for_local": true,
+   "fields": {
+    "events": {
+     "type": "array",
+     "required": true,
+     "desc": "[{date, title, text, cue}]"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "timeline",
+    "events": [
+     {
+      "date": "2017",
+      "title": "Transformer"
+     },
+     {
+      "date": "2018",
+      "title": "BERT"
+     },
+     {
+      "date": "2020",
+      "title": "GPT-3"
+     }
+    ]
+   }
+  },
+  {
+   "type": "cards",
+   "use_for": "2–6 categories / options / tips.",
+   "robust_for_local": true,
+   "fields": {
+    "items": {
+     "type": "array",
+     "required": true,
+     "desc": "[{title, text, icon (optional emoji; default number), cue}]"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "cards",
+    "heading": "Three kinds of risk",
+    "items": [
+     {
+      "title": "Market",
+      "text": "prices move"
+     },
+     {
+      "title": "Credit",
+      "text": "borrowers default"
+     },
+     {
+      "title": "Liquidity",
+      "text": "no buyer when you sell"
+     }
+    ]
+   }
+  },
+  {
+   "type": "checklist",
+   "use_for": "Action steps.",
+   "robust_for_local": true,
+   "fields": {
+    "items": {
+     "type": "array",
+     "required": true,
+     "desc": ""
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "checklist",
+    "heading": "Before you submit",
+    "items": [
+     "Run the tests",
+     "Check edge cases"
+    ]
+   }
+  },
+  {
+   "type": "quote",
+   "use_for": "A quotation.",
+   "robust_for_local": true,
+   "fields": {
+    "text": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "by": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "role": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "quote",
+    "text": "Premature optimization is the root of all evil.",
+    "by": "Donald Knuth"
+   }
+  },
+  {
+   "type": "code",
+   "use_for": "Show code (typed in, then highlight lines). Use trace to step through execution.",
+   "robust_for_local": true,
+   "fields": {
+    "code": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "lang": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "file": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "highlight": {
+     "type": "array",
+     "required": false,
+     "desc": "[{line (or [lines]), cue, keep}]"
+    },
+    "typing": {
+     "type": "boolean",
+     "required": false,
+     "desc": "false shows it at once"
+    }
+   },
+   "example": {
+    "type": "code",
+    "lang": "ocaml",
+    "code": "let rec length l =\n  match l with\n  | [] -> 0\n  | _ :: t -> 1 + length t",
+    "highlight": [
+     {
+      "line": 3,
+      "cue": "empty"
+     },
+     {
+      "line": 4,
+      "cue": "otherwise"
+     }
+    ]
+   }
+  },
+  {
+   "type": "figure",
+   "use_for": "A paper figure / diagram image with numbered callouts, zoom regions, caption and credit.",
+   "robust_for_local": true,
+   "fields": {
+    "src": {
+     "type": "string",
+     "required": true,
+     "desc": "assets/... (prebuild copies sources/figures/...)"
+    },
+    "callouts": {
+     "type": "array",
+     "required": false,
+     "desc": "[{x, y (% of image), text, n, r (ring radius %), cue|at}]"
+    },
+    "zooms": {
+     "type": "array",
+     "required": false,
+     "desc": "[{rect: [x,y,w,h] % of image (null = zoom out), cue|at, dur}]"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "credit": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "w": {
+     "type": "number",
+     "required": false,
+     "desc": "natural width (optional)"
+    },
+    "h": {
+     "type": "number",
+     "required": false,
+     "desc": "natural height (optional)"
+    }
+   },
+   "example": {
+    "type": "figure",
+    "src": "assets/fig1.png",
+    "heading": "The Transformer",
+    "callouts": [
+     {
+      "x": 30,
+      "y": 40,
+      "text": "Multi-head attention",
+      "cue": "attention"
+     }
+    ],
+    "zooms": [
+     {
+      "rect": [
+       10,
+       20,
+       40,
+       40
+      ],
+      "cue": "encoder"
+     }
+    ],
+    "credit": "Vaswani et al., 2017"
+   }
+  },
+  {
+   "type": "page",
+   "use_for": "Show the source itself: a PDF/slide page with marker highlights and zoom (contract 6).",
+   "robust_for_local": true,
+   "fields": {
+    "source": {
+     "type": "string",
+     "required": true,
+     "desc": "source id from pack.json"
+    },
+    "page": {
+     "type": "number",
+     "required": true,
+     "desc": ""
+    },
+    "src": {
+     "type": "string",
+     "required": false,
+     "desc": "set by prebuild (default assets/pages/<source>-<page>.jpg)"
+    },
+    "zoom": {
+     "type": "array",
+     "required": false,
+     "desc": "[x,y,w,h] % or [{rect, cue}]"
+    },
+    "highlights": {
+     "type": "array",
+     "required": false,
+     "desc": "[{rect: [x,y,w,h] %, style: marker|box|underline, color, label, cue|at}]"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": "tag under the page"
+    }
+   },
+   "example": {
+    "type": "page",
+    "source": "lec07",
+    "page": 3,
+    "highlights": [
+     {
+      "rect": [
+       10,
+       32,
+       80,
+       6
+      ],
+      "cue": "definition",
+      "label": "the key definition"
+     }
+    ],
+    "zoom": [
+     {
+      "rect": [
+       5,
+       25,
+       90,
+       30
+      ],
+      "cue": "look closely"
+     }
+    ]
+   }
+  },
+  {
+   "type": "clip",
+   "use_for": "Frame sequences rendered by prebuild (Manim scenes) — contract 3. Authors normally write type 'manim' and prebuild converts it.",
+   "robust_for_local": true,
+   "fields": {
+    "frames": {
+     "type": "string",
+     "required": true,
+     "desc": "assets/clips/<id>/%05d.jpg"
+    },
+    "count": {
+     "type": "number",
+     "required": true,
+     "desc": ""
+    },
+    "fps": {
+     "type": "number",
+     "required": false,
+     "desc": "default 30"
+    },
+    "start": {
+     "type": "number",
+     "required": false,
+     "desc": "first frame number (default 1)"
+    },
+    "fit": {
+     "type": "string",
+     "required": false,
+     "desc": "contain | cover"
+    },
+    "heading": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "at": {
+     "type": "number",
+     "required": false,
+     "desc": "delay before playback"
+    },
+    "loop": {
+     "type": "boolean",
+     "required": false,
+     "desc": "repeat the frames for the whole scene (default: hold the last frame)"
+    },
+    "rate": {
+     "type": "number",
+     "required": false,
+     "desc": "playback speed (default 1)"
+    },
+    "cue": {
+     "type": "string",
+     "required": false,
+     "desc": "start playback when this phrase is spoken"
+    }
+   },
+   "example": {
+    "type": "clip",
+    "frames": "assets/clips/abc123/%05d.jpg",
+    "count": 120,
+    "fps": 30,
+    "fit": "contain"
+   }
+  },
+  {
+   "type": "image",
+   "use_for": "Photos of real places/objects/people (slow push-in).",
+   "robust_for_local": true,
+   "fields": {
+    "src": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "points": {
+     "type": "array",
+     "required": false,
+     "desc": ""
+    },
+    "credit": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "shade": {
+     "type": "string",
+     "required": false,
+     "desc": "bottom | left | full | none"
+    },
+    "from": {
+     "type": "[scale,x%,y%]",
+     "required": false,
+     "desc": ""
+    },
+    "to": {
+     "type": "[scale,x%,y%]",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "image",
+    "src": "assets/eniac.jpg",
+    "title": "ENIAC, 1946",
+    "credit": "US Army"
+   }
+  },
+  {
+   "type": "rank",
+   "use_for": "Top-N countdown entries.",
+   "robust_for_local": true,
+   "fields": {
+    "rank": {
+     "type": "number",
+     "required": true,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "text": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "rank",
+    "rank": 1,
+    "title": "Merge sort"
+   }
+  },
+  {
+   "type": "outro",
+   "use_for": "The ending.",
+   "robust_for_local": true,
+   "fields": {
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "cta": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    }
+   },
+   "example": {
+    "type": "outro",
+    "title": "Practice makes it stick",
+    "subtitle": "Problem set 4 is in the description"
+   }
+  },
+  {
+   "type": "html",
+   "use_for": "Signature custom animation nothing else covers (see visual-library.md).",
+   "robust_for_local": false,
+   "fields": {
+    "html": {
+     "type": "string",
+     "required": true,
+     "desc": ""
+    },
+    "css": {
+     "type": "string",
+     "required": false,
+     "desc": "scoped to the scene"
+    },
+    "js": {
+     "type": "string",
+     "required": false,
+     "desc": "body of function(el, t, d, ctx), pure function of t"
+    },
+    "static_after": {
+     "type": "number",
+     "required": false,
+     "desc": "seconds after which the scene no longer changes (lets the renderer skip frames)"
+    }
+   },
+   "example": {
+    "type": "html",
+    "html": "<h2 class='heading'>Custom</h2>",
+    "js": ""
+   }
+  }
+ ],
+ "themes": [
+  {
+   "name": "slate",
+   "mode": "dark",
+   "bg": "flat",
+   "look": "3Blue1Brown-inspired near-black with Computer Modern type and blue/yellow/teal math colours",
+   "good_for": "math, proofs, derivations, AI paper explainers",
+   "fonts": "KaTeX Main (Computer Modern)"
+  },
+  {
+   "name": "chalkboard",
+   "mode": "dark",
+   "bg": "board",
+   "look": "green-slate chalkboard with chalk-dust texture and hand-lettered headings",
+   "good_for": "lecture reviews, discrete math, worked examples",
+   "fonts": "Chalkboard SE + Avenir Next"
+  },
+  {
+   "name": "whiteboard",
+   "mode": "light",
+   "bg": "whiteboard",
+   "look": "bright whiteboard, marker blue/red/green, rounded panels",
+   "good_for": "intro CS, office-hours style walkthroughs",
+   "fonts": "Noteworthy + Avenir Next"
+  },
+  {
+   "name": "editorial",
+   "mode": "light",
+   "bg": "grain",
+   "look": "warm paper, serif typography, ink and vermilion",
+   "good_for": "essays, history of ideas, paper summaries, finance narratives",
+   "fonts": "Iowan Old Style + Charter"
+  },
+  {
+   "name": "swiss",
+   "mode": "light",
+   "bg": "flat",
+   "look": "international style: off-white, black, one red, strict left grid",
+   "good_for": "slides → video, crisp concept explainers, data stories",
+   "fonts": "Helvetica Neue"
+  },
+  {
+   "name": "terminal",
+   "mode": "dark",
+   "bg": "dots",
+   "look": "code-first dark with monospace everything, green prompt and amber",
+   "good_for": "programming (CIS 1200), systems, tooling",
+   "fonts": "SF Mono"
+  },
+  {
+   "name": "blueprint",
+   "mode": "dark",
+   "bg": "blueprint",
+   "look": "technical drawing: deep blue, drafting grid, condensed caps, white linework",
+   "good_for": "architectures, systems design, engineering",
+   "fonts": "DIN Condensed + Avenir Next"
+  },
+  {
+   "name": "lecture",
+   "mode": "dark",
+   "bg": "flat",
+   "look": "calm warm charcoal, soft contrast, amber + steel blue",
+   "good_for": "hour-long reviews and lectures (easy on the eyes)",
+   "fonts": "Avenir Next"
+  },
+  {
+   "name": "ledger",
+   "mode": "light",
+   "bg": "ledger",
+   "look": "cream ledger paper, green rules, red margin, serif heads, mono figures",
+   "good_for": "finance, accounting, valuation, economics",
+   "fonts": "Baskerville + Avenir Next + SF Mono"
+  },
+  {
+   "name": "poster",
+   "mode": "dark",
+   "bg": "flat",
+   "look": "bold high-contrast black/white with one loud yellow, heavy condensed caps",
+   "good_for": "shorts, hooks, punchy one-idea videos",
+   "fonts": "Avenir Next Condensed Heavy"
+  }
+ ],
+ "theme_aliases": {
+  "midnight": "slate",
+  "3b1b": "slate",
+  "math": "slate",
+  "finance": "ledger",
+  "paper": "editorial",
+  "chalk": "chalkboard",
+  "board": "chalkboard",
+  "neon": "poster",
+  "sport": "poster",
+  "shorts": "poster",
+  "clean": "swiss",
+  "space": "lecture",
+  "dark": "lecture",
+  "code": "terminal",
+  "mono": "terminal"
+ },
+ "backgrounds": [
+  "flat",
+  "grain",
+  "grid",
+  "dots",
+  "ruled",
+  "ledger",
+  "board",
+  "whiteboard",
+  "blueprint",
+  "scan"
+ ],
+ "bg_aliases": {
+  "mesh": "flat",
+  "solid": "flat",
+  "stars": "dots",
+  "stripes": "flat",
+  "paper": "grain"
+ },
+ "caption_styles": [
+  "subtle",
+  "karaoke",
+  "bold",
+  "minimal",
+  "none"
+ ],
+ "voices": [
+  {
+   "name": "am_michael",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "warm, confident",
+   "good_for": "default explainer, finance, tech"
+  },
+  {
+   "name": "af_heart",
+   "lang": "en-US",
+   "gender": "female",
+   "character": "warm, natural",
+   "good_for": "study, lectures, general"
+  },
+  {
+   "name": "bm_george",
+   "lang": "en-GB",
+   "gender": "male",
+   "character": "documentary narrator",
+   "good_for": "history, science, paper explainers"
+  },
+  {
+   "name": "bf_emma",
+   "lang": "en-GB",
+   "gender": "female",
+   "character": "calm, clear",
+   "good_for": "science, long lectures"
+  },
+  {
+   "name": "am_fenrir",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "deep, punchy",
+   "good_for": "hype shorts"
+  },
+  {
+   "name": "am_puck",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "bright, energetic",
+   "good_for": "fast shorts"
+  },
+  {
+   "name": "af_bella",
+   "lang": "en-US",
+   "gender": "female",
+   "character": "expressive",
+   "good_for": "storytelling"
+  },
+  {
+   "name": "af_nicole",
+   "lang": "en-US",
+   "gender": "female",
+   "character": "soft, intimate",
+   "good_for": "calm explainers"
+  },
+  {
+   "name": "af_sarah",
+   "lang": "en-US",
+   "gender": "female",
+   "character": "neutral, steady",
+   "good_for": "tutorials"
+  },
+  {
+   "name": "am_adam",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "neutral, steady",
+   "good_for": "tutorials, lectures"
+  },
+  {
+   "name": "am_eric",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "clear, professional",
+   "good_for": "finance, business"
+  },
+  {
+   "name": "am_liam",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "young, friendly",
+   "good_for": "student-style reviews"
+  },
+  {
+   "name": "am_onyx",
+   "lang": "en-US",
+   "gender": "male",
+   "character": "low, measured",
+   "good_for": "serious topics"
+  },
+  {
+   "name": "bm_daniel",
+   "lang": "en-GB",
+   "gender": "male",
+   "character": "measured British",
+   "good_for": "lectures"
+  },
+  {
+   "name": "bm_lewis",
+   "lang": "en-GB",
+   "gender": "male",
+   "character": "rich British",
+   "good_for": "documentary"
+  },
+  {
+   "name": "bf_isabella",
+   "lang": "en-GB",
+   "gender": "female",
+   "character": "bright British",
+   "good_for": "explainers"
+  }
+ ],
+ "voice_notes": "Kokoro v1.0 (local). Blend two voices with 'am_michael+bm_george'. speed 0.95–1.1 sounds natural; shorts 1.08–1.12; hour-long lectures 0.98–1.02."
+}

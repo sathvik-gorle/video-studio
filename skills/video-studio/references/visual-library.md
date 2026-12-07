@@ -1,40 +1,49 @@
 # Visual direction
 
-## Map the idea to a visual
+The goal is a lesson a good YouTube channel would publish: one idea at a time, built up in front of the viewer, in a calm frame that is comfortable to watch for an hour.
 
-| the narration says… | show… |
+## Pick the visual for the teaching moment
+
+| the narration… | show… |
 |---|---|
-| a single striking number | `stat` (add `ring` for a percentage) |
-| 2–3 numbers side by side | `stat` with `stats` |
-| change over time | `chart` line (labels = years) |
-| ranking or comparing amounts | `chart` hbar (vertical format) / bar (landscape); `highlight` the hero |
-| parts of a whole | `chart` donut, or the dot-matrix recipe for "X in 100" |
-| steps / a process | `flow` |
-| a system with parts that interact | `diagram` (lay nodes out like a sketch: inputs left, outputs right) |
-| A vs B, myth vs fact, before/after | `compare` (`tone`: good/bad) |
-| dates, eras, sequence | `timeline` |
-| one sentence that should hit hard | `statement` with `==payoff==` |
-| a formula | `equation` + `notes` cued to each symbol's explanation |
-| tips, options, categories | `cards` with emoji icons |
-| recap / action list | `checklist` |
-| a real place, object, artifact or person | `image` (Ken Burns), with title and credit |
-| something no template covers | an `html` signature scene |
+| opens the video or a chapter | `title`, then `agenda`; `chapter` card at each chapter start |
+| defines a word | `definition` (and `"term"` on the scene so the key-term card appears) |
+| states a result | `theorem` / `lemma`; then `proof` with a `why` for every step |
+| manipulates algebra | `derivation` (stack) with `\term{}` on the part that changes; `replace` mode when one expression turns into another |
+| explains one formula | `equation` + `notes` cued to each symbol |
+| talks about a function, a slope, an area, a parameter | `plot`: sliding `tangent`, `secant` with `h` shrinking, `riemann` with `n` growing, `sweep` a parameter |
+| works a problem | `example` (problem → steps → boxed answer) |
+| walks through an algorithm | `structure` with one `op` per sentence (pointers, compares, swaps, visits) |
+| walks through code | `trace` (vars view for loops, memory view for references/recursion); `code` when only the shape matters |
+| explains a model | `network` (mlp for neurons, blocks for architectures, attention for "what attends to what") |
+| refers to the reading | `page` (highlight the sentence), `figure` (zoom + numbered callouts) |
+| needs motion the templates can't do | `clip` from manim, or an `html` scene |
+| compares | `table` (many attributes), `compare` (two sides), `chart` (numbers) |
+| checks understanding | `quiz` with `countdown` and `pause` |
+| wraps a chapter | `recap`, then `agenda` pointing at the next chapter |
+
+## Compose like 3Blue1Brown
+- **Build, don't present.** Reveal each line, node or step on the word that introduces it (`cue`). Nothing appears before it is spoken about.
+- **Keep the object, change the view.** Show the same plot or structure across several scenes, with the same colours, adding one annotation per scene. Reuse a `\term{}` id across derivation lines so the part being transformed visibly travels.
+- **Colour is meaning.** Pick a colour per quantity (`\blue{x}`, `\yellow{\Delta x}`) and keep it for the whole video: plot curves, TeX and highlights share the palette.
+- **One question per scene.** Every scene answers exactly one "why" or "what happens next". If the narration has two, split the scene.
+- **Ask before telling.** A `quiz` or a `statement` that poses the question, then the scene that answers it.
+- **Breathe.** After 3–4 dense scenes, a `statement` or a `chapter` card. Leave the final state on screen for a beat (`pause: 0.6`).
+
+Typical sequences:
+- *Concept:* `statement` (the question) → `plot`/`structure` (intuition) → `definition` → `derivation` → `example` → `quiz` → `recap`.
+- *Proof:* `theorem` → `structure`/`plot` showing why it is plausible → `proof` → `statement` with the key insight.
+- *Algorithm:* `bullets` (the idea in 3 lines) → `structure` (run it) → `trace` (the code) → `table` (complexity) → `quiz`.
+- *Paper:* `page` (abstract, highlighted) → `figure` (zoom through the architecture) → `network` blocks → `equation` (the key formula, `notes`) → `recap`.
 
 ## Design rules
 - **One focal point per frame.** If two things compete, split the scene.
-- **Text budget:**
-  - headings ≤ 7 words
-  - items ≤ 12 words
-  - no paragraphs on screen
-  - the narration carries the detail; the screen carries the structure and the numbers
-- **Hierarchy:** big number or keyword in the accent color, then label, then muted context.
-- **Rhythm:** alternate dense and airy scenes. After 2 data scenes, give a `statement` or `image` breather.
-- **Variety:** never 3 of the same type in a row. Use 6+ distinct types in a 2-minute video.
-- **Sync:** every reveal is tied to the word that introduces it (`cue`). Stat count-ups land as the number is spoken.
-- **Color meaning:** accent = the hero or the good outcome; `tone: bad` / red = risk. Don't use color as decoration.
-- **Vertical:** stack layouts top to bottom, bigger type, fewer items (≤ 3 bullets / 4 cards). Keep content clear of the bottom 30% (captions).
-- **Transitions:** `fade` by default; `zoom` into a section opener or the big reveal; `cut` for punchy shorts; `slide` for sequences.
-- **Chapters:** label sections in videos longer than 2 min (`"chapter": "Part 2 · The math"`).
+- **Text budget:** headings ≤ 7 words, items ≤ 12 words, no paragraphs; the narration carries the detail.
+- **Variety:** avoid 3 of the same type in a row unless it is one continuing build (e.g. three `plot` scenes on the same curve).
+- **Vertical:** ≤ 3 bullets, ≤ 4 cards, short TeX lines; keep the bottom 30% for captions.
+- **Transitions:** `fade` by default, `cut` between scenes of the same object (so it doesn't flicker), `zoom` into a chapter card.
+- **Chapters:** every 3–8 minutes; titles a viewer would scan for.
+- **Layout is automatic:** text and whole scenes shrink to fit and nothing overflows. If something renders tiny, the scene has too much in it: split it.
 
 ## Signature `html` scenes
 `js` is the body of `function(el, t, d, ctx)`, called on every frame:
@@ -43,22 +52,24 @@
 - `el` = the scene container (a flex column with the safe-area padding)
 
 `ctx` gives you:
-- `E` (easings: `outCubic`, `inOutCubic`, `outBack`, `outExpo`)
+- `E` (easings: `outCubic`, `inOutCubic`, `inOutSine`, `outBack`, `outExpo`)
 - `P(t, start, dur)` → 0..1
 - `clamp`, `lerp`
 - `rng(seed)` → deterministic random
-- `W`, `H`, `VERT`
+- `W`, `H`, `VERT`, `tex(src, display)` (KaTeX → HTML), `rich(text)`
+- Set `"static_after": 3.5` on the visual when the animation stops early; frames after it render much faster.
 
 **Rules:**
 - Everything must be a pure function of `t`. No `Date`, no `Math.random`, no CSS transitions, no network.
 - Build the DOM once (check a flag on `el`), then update styles each frame.
 - Your `css` is automatically scoped to the scene, so short class names are fine. Use `.heading` / `.subtitle` to match the engine's type.
-- Use theme variables: `var(--acc)`, `var(--acc2)`, `var(--fg)`, `var(--muted)`, `var(--card)`, `var(--line)`, `var(--font-display)`, `var(--font-num)`, and `calc(var(--u)*N)` for sizes (1u = 1px at 1080p).
+- Use theme variables: `var(--acc)`, `var(--acc2)`, `var(--fg)`, `var(--muted)`, `var(--panel)`, `var(--line)`, the math palette `var(--m-blue|teal|green|yellow|red|purple|orange)`, `var(--font-display)`, `var(--font-num)`, and `calc(var(--u)*N)` for sizes (1u = 1px at 1080p).
+- Flat fills only: no `box-shadow` glows, no gradient backgrounds, no blur.
 
 ### Recipe: dot matrix ("37 in 100")
 ```json
 {"type":"html","html":"<h2 class='heading'>37 in 100 adults</h2><div class='dm'></div>",
- "css":".dm{display:grid;grid-template-columns:repeat(20,1fr);gap:calc(var(--u)*14);margin-top:calc(var(--u)*30)}.dm i{aspect-ratio:1;border-radius:50%;background:var(--line)}.dm i.on{background:var(--acc);box-shadow:0 0 calc(var(--u)*14) var(--acc)}",
+ "css":".dm{display:grid;grid-template-columns:repeat(20,1fr);gap:calc(var(--u)*14);margin-top:calc(var(--u)*30)}.dm i{aspect-ratio:1;border-radius:50%;background:var(--line)}.dm i.on{background:var(--acc)}",
  "js":"const g=el.querySelector('.dm');if(!g.children.length){for(let i=0;i<100;i++)g.appendChild(document.createElement('i'));}const N=37;[...g.children].forEach((c,i)=>{const p=ctx.P(t,0.2+i*0.012,0.3);c.style.opacity=p;c.style.transform='scale('+(0.4+0.6*ctx.E.outBack(p))+')';c.classList.toggle('on',i<N&&t>1.6+i*0.02);});"}
 ```
 
@@ -86,7 +97,7 @@
 ### Recipe: orbit / cycle (systems that loop)
 ```json
 {"type":"html","html":"<div class='orb'><div class='core'>Sun</div></div>",
- "css":".orb{position:relative;flex:1}.core{position:absolute;left:50%;top:50%;translate:-50% -50%;width:calc(var(--u)*170);height:calc(var(--u)*170);border-radius:50%;background:radial-gradient(circle,#ffd36b,#ff8a00);display:grid;place-items:center;font:800 calc(var(--u)*34) var(--font-display);color:#2a1500;box-shadow:0 0 calc(var(--u)*80) #ff9b2f}.orb-ring{position:absolute;left:50%;top:50%;border:2px dashed var(--line);border-radius:50%;translate:-50% -50%}.orb-pl{position:absolute;width:calc(var(--u)*40);height:calc(var(--u)*40);border-radius:50%;background:var(--acc2);translate:-50% -50%}",
+ "css":".orb{position:relative;flex:1}.core{position:absolute;left:50%;top:50%;translate:-50% -50%;width:calc(var(--u)*170);height:calc(var(--u)*170);border-radius:50%;background:var(--m-yellow);display:grid;place-items:center;font:800 calc(var(--u)*34) var(--font-display);color:var(--bg)}.orb-ring{position:absolute;left:50%;top:50%;border:2px dashed var(--line);border-radius:50%;translate:-50% -50%}.orb-pl{position:absolute;width:calc(var(--u)*40);height:calc(var(--u)*40);border-radius:50%;background:var(--acc2);translate:-50% -50%}",
  "js":"const o=el.querySelector('.orb');if(!o.dataset.b){o.dataset.b=1;[220,330,440].forEach(R=>{const r=document.createElement('div');r.className='orb-ring';r.style.width=r.style.height=2*R+'px';o.appendChild(r);const p=document.createElement('div');p.className='orb-pl';p.dataset.r=R;o.appendChild(p);});}o.querySelectorAll('.orb-pl').forEach((p,i)=>{const R=+p.dataset.r,a=t*(1.2/(i+1))+i*2;p.style.left='calc(50% + '+(Math.cos(a)*R)+'px)';p.style.top='calc(50% + '+(Math.sin(a)*R*0.45)+'px)';});"}
 ```
 
