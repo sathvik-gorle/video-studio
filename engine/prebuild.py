@@ -10,6 +10,11 @@ Mutates `spec` (CORE passes a copy) so the runtime can show things that need Pyt
   * {"type":"page", "source":"<id>", "page":N}  -> page image copied to render/assets/pages/, sets "src","img_w","img_h"
   * {"type":"figure", "id":"<figure|table|equation id>"} -> crop copied to render/assets/figures/, sets "src","w","h"
     (and "caption" from the pack when absent)
+  * {"type":"model3d", "model":"<Sculta-Pipe source>" | "src":"x.glb", ...} -> Sculta (external CLI, GPL, never vendored)
+      builds a GLB, cached by content hash under <project>/cache/models/; the visual gets
+      src:"assets/models/<key>.glb.js" (GLB as a base64 <script>, since file:// pages cannot fetch), poster (Sculta's
+      own iso render, shown when WebGL is unavailable), lib (three.js copied from engine/runtime/vendor/three/),
+      _unit (metres per model unit) and _parts. On failure: logs/models/<scene>.log + the "fallback" visual.
 Visuals nested inside other visuals (e.g. split layouts) are handled too.
 """
 import json, os, re, shutil, sys, time
@@ -28,7 +33,7 @@ def log(*a):
 
 def _walk(v, out, scene_idx):
     if isinstance(v, dict):
-        if v.get("type") in ("manim", "page", "figure"):
+        if v.get("type") in ("manim", "page", "figure", "model3d"):
             out.append((scene_idx, v))
         for k, x in v.items():
             if k in ("fallback",):
@@ -85,7 +90,7 @@ def _theme(spec):
 
 def _fallback(v, err):
     fb = v.get("fallback")
-    if isinstance(fb, dict) and fb.get("type") and fb.get("type") != "manim":
+    if isinstance(fb, dict) and fb.get("type") and fb.get("type") not in ("manim", "model3d"):
         new = dict(fb)
     else:
         text = v.get("heading") or v.get("caption") or v.get("title") or (v.get("args") or {}).get("title") or ""
@@ -114,7 +119,7 @@ def prebuild(spec, project_dir, render_dir):
     w, h = int(spec.get("_w", 1920)), int(spec.get("_h", 1080))
     fps = int(spec.get("_fps", spec.get("fps", 30)))
     pack = None
-    jobs = []
+    jobs, models = [], []
     for i, v in found:
         sc = scenes[i]
         st = tls[i] if i < len(tls) else next((x for x in tls if x.get("id") == sc.get("id")), {})
@@ -126,6 +131,8 @@ def prebuild(spec, project_dir, render_dir):
             elif kind == "figure":
                 pack = pack or _pack(pd)
                 _do_figure(v, pd, rd, pack, fps)
+            elif kind == "model3d":
+                models.append((i, v, sc))
             else:
                 jobs.append((i, v, sc, st))
         except Exception as e:
@@ -133,6 +140,7 @@ def prebuild(spec, project_dir, render_dir):
             v.clear(); v.update({"type": "statement", "text": sc.get("visual", {}).get("heading") or " ", "_error": str(e)[:200]})
     if jobs:
         _do_manim(jobs, spec, pd, rd, w, h, fps)
+    _do_models(models, pd, rd)
     log(f"prebuild: {len(found)} visual(s) prepared in {time.time() - t0:.1f}s")
     return spec
 
@@ -268,3 +276,175 @@ def _do_manim(jobs, spec, pd, rd, w, h, fps):
         for d in cdir.iterdir():
             if d.is_dir() and d.name not in made and re.search(r"-[0-9a-f]{8}$", d.name):
                 shutil.rmtree(d, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------------------------- model3d (Sculta)
+SCULTA_PIN = "0.4.6"
+THREE_LIB = ENGINE / "runtime" / "vendor" / "three" / "three-r187.min.js"
+_UNSAFE_PIPE = re.compile(r"\b(load|import|include|export|open|file|read|write)\s*\(", re.I)
+
+
+def sculta_cmd():
+    """argv prefix for the Sculta CLI (external tool, GPL-3.0: called, never vendored), or None when absent."""
+    env = os.environ.get("STUDIO_SCULTA")
+    cands = [Path(env).expanduser()] if env else []
+    cands.append(Path.home() / "VideoStudio" / "tools" / "sculta" / "node_modules" / ".bin" / "sculta")
+    w = shutil.which("sculta")
+    if w:
+        cands.append(Path(w))
+    for c in cands:
+        if c.exists():
+            return [str(c)]
+    return None
+
+
+def _glb_bounds(glb):
+    """(min, max) of all POSITION accessors in a GLB (metres, Y-up) — used to recover the model unit."""
+    import struct
+    b = Path(glb).read_bytes()
+    n = struct.unpack("<I", b[12:16])[0]
+    j = json.loads(b[20:20 + n])
+    lo, hi = [1e30] * 3, [-1e30] * 3
+    for m in j.get("meshes", []):
+        for pr in m.get("primitives", []):
+            a = j["accessors"][pr["attributes"]["POSITION"]]
+            if "min" in a and "max" in a:
+                lo = [min(x, y) for x, y in zip(lo, a["min"])]
+                hi = [max(x, y) for x, y in zip(hi, a["max"])]
+    return lo, hi, [nd.get("name", "") for nd in j.get("nodes", []) if "mesh" in nd]
+
+
+def _sculta_build(src_text, cache_root, timeout):
+    """Run Sculta on untrusted Pipe source (passed only as a file argument, argv list, no shell). Cached by hash."""
+    import hashlib, subprocess, tempfile
+    if len(src_text) > 60000:
+        raise ValueError("model source too long (> 60 000 chars)")
+    m = _UNSAFE_PIPE.search(src_text)
+    if m:
+        raise ValueError(f"model source may not use {m.group(1)}() (no file access from video specs)")
+    key = hashlib.sha256(f"sculta {SCULTA_PIN} scene glb+iso768\n{src_text}".encode()).hexdigest()[:16]
+    out = Path(cache_root) / key
+    if (out / "model.glb").exists() and (out / "info.json").exists():
+        return key, out, True, 0.0
+    cmd = sculta_cmd()
+    if not cmd:
+        raise FileNotFoundError("Sculta is not installed (expected ~/VideoStudio/tools/sculta/node_modules/.bin/sculta "
+                                "or STUDIO_SCULTA); install: npm i --prefix ~/VideoStudio/tools/sculta sculta-3d@" + SCULTA_PIN)
+    t0 = time.time()
+    with tempfile.TemporaryDirectory(prefix="sculta-") as td:
+        td = Path(td)
+        (td / "model.sculta").write_text(src_text)
+        argv = cmd + ["eval", "--scene", "--json", "--strict", "--out", str(td / "model.glb"),
+                      "--render", str(td / "poster.png"), "--view", "iso", "--size", "768", str(td / "model.sculta")]
+        env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "TMPDIR")}
+        r = subprocess.run(argv, cwd=td, capture_output=True, text=True, timeout=timeout, env=env)
+        info = None
+        try:
+            info = json.loads(r.stdout)
+        except Exception:
+            pass
+        if r.returncode != 0 or not (td / "model.glb").exists() or (info is not None and not info.get("ok", True)):
+            msg = (info or {}).get("error") or (info or {}).get("text") or r.stderr or r.stdout
+            err = RuntimeError(f"sculta exit {r.returncode}: {str(msg).strip()[:400]}")
+            err.log = f"$ {' '.join(argv)}\n--- stdout\n{r.stdout[-6000:]}\n--- stderr\n{r.stderr[-4000:]}"
+            raise err
+        parts = (info or {}).get("parts") or {}
+        lo, hi, names = _glb_bounds(td / "model.glb")
+        unit = 1.0   # metres per model unit: GLB x-extent / Sculta x-extent (units("mm") etc.)
+        if parts:
+            sx = max(q["bbox_max"][0] for q in parts.values()) - min(q["bbox_min"][0] for q in parts.values())
+            if sx > 0 and hi[0] > lo[0]:
+                unit = (hi[0] - lo[0]) / sx
+        tmp = out.with_name(out.name + ".part")
+        shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir(parents=True)
+        shutil.copy2(td / "model.glb", tmp / "model.glb")
+        if (td / "poster.png").exists():
+            shutil.copy2(td / "poster.png", tmp / "poster.png")
+        (tmp / "info.json").write_text(json.dumps({"parts": names or list(parts), "unit": unit, "warnings": (info or {}).get("warnings", []),
+                                                   "seconds": round(time.time() - t0, 3)}))
+        shutil.rmtree(out, ignore_errors=True); os.replace(tmp, out)
+    return key, out, False, time.time() - t0
+
+
+def _glb_file(v, pd, cache_root):
+    """A ready-made GLB given as src (project-relative or absolute)."""
+    import hashlib
+    p = Path(str(v["src"])).expanduser()
+    cands = [p] if p.is_absolute() else [pd / p, pd / "sources" / p, pd / "assets" / p]
+    f = next((c for c in cands if c.exists()), None)
+    if f is None:
+        raise FileNotFoundError(f"model file missing: {v['src']}")
+    if f.suffix.lower() != ".glb":
+        raise ValueError(f"model3d src must be a .glb (got {f.suffix})")
+    data = f.read_bytes()
+    if data[:4] != b"glTF":
+        raise ValueError(f"{f.name} is not a binary glTF file")
+    key = "g" + hashlib.sha256(data).hexdigest()[:15]
+    out = Path(cache_root) / key
+    if not (out / "info.json").exists():
+        out.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, out / "model.glb")
+        _, _, names = _glb_bounds(out / "model.glb")
+        (out / "info.json").write_text(json.dumps({"parts": names, "unit": 1.0}))
+        return key, out, False, 0.0
+    return key, out, True, 0.0
+
+
+def _do_models(models, pd, rd):
+    mdir = rd / "assets" / "models"
+    keep = set()
+    if models:
+        cache_root = pd / "cache" / "models"
+        logs = pd / "logs" / "models"
+        timeout = int(os.environ.get("STUDIO_SCULTA_TIMEOUT", 60))
+        lib = rd / "assets" / "vendor" / THREE_LIB.name
+        if THREE_LIB.exists() and (not lib.exists() or lib.stat().st_size != THREE_LIB.stat().st_size):
+            lib.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(THREE_LIB, lib)
+        for i, v, sc in models:
+            sid = sc.get("id") or f"s{i + 1}"
+            try:
+                if isinstance(v.get("model"), str) and v["model"].strip():
+                    key, out, cached, secs = _sculta_build(v["model"], cache_root, timeout)
+                elif isinstance(v.get("src"), str) and not v["src"].startswith("assets/models/"):
+                    key, out, cached, secs = _glb_file(v, pd, cache_root)
+                elif str(v.get("src", "")).startswith("assets/models/"):
+                    keep.add(Path(v["src"]).name); continue
+                else:
+                    raise ValueError('model3d needs "model" (Sculta-Pipe source) or "src" (a .glb file)')
+                if not THREE_LIB.exists():
+                    raise FileNotFoundError(f"three.js runtime missing: {THREE_LIB}")
+                info = json.loads((out / "info.json").read_text())
+                mdir.mkdir(parents=True, exist_ok=True)
+                js = mdir / f"{key}.glb.js"
+                if not js.exists():
+                    import base64
+                    b64 = base64.b64encode((out / "model.glb").read_bytes()).decode()
+                    js.write_text(f'(window.__GLB=window.__GLB||{{}})["{key}"]="{b64}";\n')
+                keep.add(js.name)
+                if (out / "poster.png").exists():
+                    _link(out / "poster.png", mdir / f"{key}.png"); keep.add(f"{key}.png")
+                    v["poster"] = f"assets/models/{key}.png"
+                v.pop("model", None)
+                v.update({"src": f"assets/models/{key}.glb.js", "lib": f"assets/vendor/{THREE_LIB.name}", "_unit": info.get("unit", 1.0), "_parts": info.get("parts", [])})
+                bad = sorted({str(n) for st in (v.get("steps") or []) + (v.get("labels") or []) if isinstance(st, dict)
+                              for n in ([st.get("part")] if isinstance(st.get("part"), str) else (st.get("parts") or []) if isinstance(st.get("parts"), list) else [])
+                              if n not in ("*", "all", "none") and n not in info.get("parts", [])})
+                if bad:
+                    log(f"  scene {i + 1} ({sid}): model3d steps name unknown part(s) {bad}; parts are {info.get('parts')}")
+                for w_ in info.get("warnings") or []:
+                    log(f"  scene {i + 1} ({sid}): sculta warning: {str(w_)[:160]}")
+                log(f"  scene {i + 1} ({sid}): model3d {len(info.get('parts', []))} part(s) -> {js.name}"
+                    f" ({'cached' if cached else f'built in {secs:.2f}s'})")
+            except Exception as e:
+                logs.mkdir(parents=True, exist_ok=True)
+                lf = logs / f"{re.sub(r'[^A-Za-z0-9_-]+', '-', sid)}.log"
+                lf.write_text(f"scene {i + 1} ({sid}) model3d\n{e}\n\n{getattr(e, 'log', '')}\n\n--- model source\n{v.get('model', '')}")
+                log(f"  MODEL3D ERROR scene {i + 1} ({sid}): {e}")
+                log(f"    full log: {lf} — using a fallback visual")
+                new = _fallback(v, e)
+                v.clear(); v.update(new)
+    if mdir.exists():   # drop stale model files from earlier builds
+        for f in mdir.iterdir():
+            if f.is_file() and f.name not in keep:
+                f.unlink()
