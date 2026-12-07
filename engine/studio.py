@@ -764,7 +764,7 @@ def align_words(cache, plan, dry=False):
 def _tl_key(spec, tts, plan):
     fmt = spec.get("format", "landscape")
     return H(tts.key(), [[p["h"] for p in row] for row in plan],
-             [[sc.get("min"), sc.get("dur"), sc.get("pause"), sorted(find_cues(sc.get("visual", {}), set())), sc.get("id"), sc.get("_ch")] for sc in spec["scenes"]],
+             [[sc.get("min"), sc.get("dur"), sc.get("pause") if sc.get("hold") is None else [sc.get("pause"), sc.get("hold")], sorted(find_cues(sc.get("visual", {}), set())), sc.get("id"), sc.get("_ch")] for sc in spec["scenes"]],
              float(spec.get("gapComma", 0.10)), float(spec.get("gapSentence", 0.24)), float(spec.get("sceneTail", 0.45)),
              float(spec.get("chapterPause", 0.6)) if spec.get("_paged") else 0.0, int(spec.get("fps", 30)),
              int(spec.get("captionWords", 4 if fmt == "vertical" else 7)), spec["_chapters"], spec.get("_paged"), spec.get("endTail"), word_timing_mode(spec), "tl-3",
@@ -820,7 +820,7 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
         if plan[si]:
             last_tail = 0.3 if fmt == "vertical" and si == len(spec["scenes"]) - 1 else tail
             cur = cur - (gap_sent if plan[si][-1]["end"] else gap_comma) + last_tail
-        dur = max(cur, float(sc.get("min", 0)), float(sc.get("dur", 0)) if not plan[si] else 0) + float(sc.get("pause", 0))
+        dur = max(cur, float(sc.get("min", 0)), float(sc.get("dur", 0)) if not plan[si] else 0) + float(sc.get("pause", 0)) + float(sc.get("hold", 0))
         if not plan[si] and not sc.get("dur"):
             dur = 3.0
         # per-word local times: whisper-aligned where available, else spread by word length
@@ -1979,8 +1979,18 @@ def _shift_inputs(fc, n):
     return re.sub(r"\[(\d+):a\]", lambda m: f"[{int(m.group(1)) + n}:a]", fc)
 
 
+SFX_VISUALS = ("rig2d", "chat", "scene3d")  # emit automatic SFX events from the built page
+
+
+def _has_character_visuals(spec):
+    return any(isinstance(sc.get("visual"), dict) and sc["visual"].get("type") in SFX_VISUALS for sc in spec.get("scenes", []))
+
+
 def _has_sfx(spec):
-    return bool(spec.get("sfx")) or any(sc.get("sfx") for sc in spec.get("scenes", []))
+    cfg = spec.get("sfx")
+    if isinstance(cfg, dict) and cfg.get("auto") is False and not cfg.get("bed") and not any(sc.get("sfx") for sc in spec.get("scenes", [])):
+        return False
+    return bool(cfg) or any(sc.get("sfx") for sc in spec.get("scenes", [])) or _has_character_visuals(spec)
 
 
 def sfx_track(pd, spec, tl):
@@ -1990,8 +2000,12 @@ def sfx_track(pd, spec, tl):
         return None
     out = pd / "audio" / "sfx.wav"
     kf = pd / "audio" / "sfx.key"
+    sf = pd / "audio" / "sfx.json"
     sfx_spec = {"sfx": spec.get("sfx"), "scenes": [sc.get("sfx") for sc in spec.get("scenes", [])]}
-    key = H("sfx-1", file_digest(mod_f), sfx_spec, tl.get("key"), tl.get("total"))
+    vis = [[sc.get("id"), sc.get("visual"), sc.get("lines"), sc.get("voice")] for sc in spec.get("scenes", [])]  # auto events derive from these
+    page = pd / "render" / "index.html"
+    key = H("sfx-2", file_digest(mod_f), sfx_spec, vis, spec.get("cast"), tl.get("key"), tl.get("total"),
+            file_digest(page) if page.exists() else None)
     if out.exists() and kf.exists() and kf.read_text() == key:
         return out
     try:
@@ -2005,8 +2019,10 @@ def sfx_track(pd, spec, tl):
         tmp = out.with_suffix(".part.wav")
         res = mod.render_track(spec, tl, str(tmp))
         if res is False or not tmp.exists():
+            safe_rm(pd, sf)
             return None
         os.replace(tmp, out)
+        write_json(sf, {k: v for k, v in (res if isinstance(res, dict) else {}).items() if k != "list"})
         kf.write_text(key)
         return out
     except Exception as e:  # SFX must never break a mix
@@ -2035,7 +2051,8 @@ def cmd_mix(pd, spec=None):
     vkey = (pd / "render" / "video.key").read_text() if (pd / "render" / "video.key").exists() else str(video.stat().st_mtime_ns)
     mkey = (pd / "audio" / "music.key").read_text() if use_music and (pd / "audio" / "music.key").exists() else None
     sfx = sfx_track(pd, spec, tl)
-    key = H("mix-3", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None, meta.read_text(), total)
+    key = H("mix-4", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
+            (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None, meta.read_text(), total)
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
         log("final: (cached)", final); progress("mix", 1, "mix cached"); return final
@@ -2043,9 +2060,15 @@ def cmd_mix(pd, spec=None):
     inputs = ["-i", str(voice)]
     fc = "[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120"
     beds = []
-    if use_music:  # music ducks under the voice (sidechain)
+    pt = (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None
+    if use_music:  # music ducks under the voice (sidechain), plus a short dip into a skit's punchline
         inputs += ["-i", str(music)]
-        fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}[m];"
+        dip = ""
+        if isinstance(pt, (int, float)) and pt > 0:
+            a, b, c, d = pt - 0.6, pt - 0.25, pt + 0.5, pt + 1.2  # ramp down, hold at 0.35x, ramp back
+            g = f"if(lt(t,{a:.3f}),1,if(lt(t,{b:.3f}),1-0.65*(t-{a:.3f})/{b - a:.3f},if(lt(t,{c:.3f}),0.35,if(lt(t,{d:.3f}),0.35+0.65*(t-{c:.3f})/{d - c:.3f},1))))"
+            dip = f",volume='{g}':eval=frame"
+        fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
                f"[m][sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md]")
         beds.append("[md]")
     else:
@@ -2142,6 +2165,10 @@ def cmd_qa(pd):
     if tl.get("captions"):
         gap = tl["total"] - tl["captions"][-1]["end"]
         lim = 0.9 if spec.get("format") == "vertical" else 2.5
+        last = spec["scenes"][-1] if spec.get("scenes") else {}
+        hold = float(spec.get("endHold") or 0) or float(last.get("hold") or 0) + float(last.get("pause") or 0)
+        if hold or _has_character_visuals(spec):  # deliberate beat after a punchline: allow the hold, capped
+            lim = max(lim, min(3.0, (hold or 1.0) + 0.9))
         checks.append(("ends after last word", f"{gap:.2f}s after the last word (≤{lim}s)", gap <= lim))
     # static stretches from the renderer (runtime __staticUntil); merged across render units
     plan = read_json(pd / "render" / "plan.json") or {}
