@@ -21,6 +21,8 @@ The machine-readable version of this page is `engine/runtime/catalog.json` (ever
 ```
 A flat `"scenes": [...]` list also works; chapters are better for anything over ~5 minutes.
 
+`"allowScripts": true` (video level, default off) lets `html` visuals run their `js`. Without it the html/css render and `js` is ignored with a warning. **Local-model directors, and any spec built from ingested PDFs or web pages, must never set it.**
+
 **Scene fields**
 - `say` — narration, 1–3 sentences.
 - `visual` — what is on screen (types below).
@@ -72,6 +74,8 @@ Un-cued items fall on sentence beats, or spread evenly between cued neighbours. 
 | `agenda` | `heading`, `items` (or none = chapter list), `current` | where we are in the lecture |
 | `recap` | `heading`, `items` [{`title`,`text`,`cue`}] | end-of-chapter summary |
 
+Plot `fn` strings are math, not code: they are parsed, never evaluated as JavaScript. Allowed: numbers, `x`, declared `params`, `+ - * / ^` (`^` is right-associative and `-x^2` is `-(x^2)`), implicit products like `2x`, parentheses, and the functions `sin cos tan asin acos atan atan2 sinh cosh tanh exp log ln log2 log10 sqrt cbrt abs floor ceil round sign min max pow` with constants `pi e tau`. Write `sin(x)`, not `Math.sin(x)`. Anything else draws nothing for that curve and logs an error.
+
 **General**
 
 | type | key fields | use for |
@@ -87,7 +91,7 @@ Un-cued items fall on sentence beats, or spread evenly between cued neighbours. 
 | `diagram` | `nodes` [{`id`,`label`,`x`,`y` %,`style`}], `edges` [{`from`,`to`,`label`,`curve`,`dashed`}] | systems |
 | `code` | `code`, `lang`, `highlight` [{`line`,`cue`}] | programs (highlighting dims the other lines) |
 | `cards`, `checklist`, `quote`, `rank`, `image`, `outro` | see catalog.json | breathers and endings |
-| `html` | `html`, `css`, `js` (body of `function(el, t, d, ctx)`), `static_after` | custom signature scenes |
+| `html` | `html`, `css`, `js` (body of `function(el, t, d, ctx)`; runs only with `"allowScripts": true`, which local-model directors must not use), `static_after` | custom signature scenes; markup is sanitized (no `<script>`, iframes, `on*` handlers or `javascript:` URLs) |
 
 ## Themes
 

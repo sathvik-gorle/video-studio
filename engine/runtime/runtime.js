@@ -105,7 +105,7 @@ function tex(src, display = false) {
   let out;
   if (window.katex) {
     try {
-      out = window.katex.renderToString(String(src), { displayMode: display, throwOnError: false, trust: true, strict: 'ignore', output: 'html', macros: { ...MACROS }, errorColor: 'var(--bad)' });
+      out = window.katex.renderToString(String(src), { displayMode: display, throwOnError: false, trust: c => c.command === '\\htmlClass', strict: 'ignore', output: 'html', macros: { ...MACROS }, errorColor: 'var(--bad)' });
     } catch (e) { out = `<span class="tex-err">${esc(src)}</span>`; }
   } else out = `<span class="tex-fallback">${esc(src)}</span>`;
   texCache.set(key, out);
@@ -712,11 +712,24 @@ function scopeCss(css, sel) {
   return out + buf;
 }
 const htmlCss = new Set();
+function safeFragment(html) {
+  const tpl = document.createElement('template'); tpl.innerHTML = String(html);   // template content is inert: nothing loads or runs
+  tpl.content.querySelectorAll('script,iframe,object,embed,frame,frameset,link,meta,base,form,foreignObject').forEach(e => e.remove());
+  tpl.content.querySelectorAll('*').forEach(e => [...e.attributes].forEach(a => {
+    const n = a.name.toLowerCase(), val = a.value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
+    if (n.startsWith('on') || n === 'srcdoc' || ((n === 'href' || n === 'src' || n === 'xlink:href' || n === 'action' || n === 'formaction') && /^(javascript|vbscript|data:text\/html)/.test(val))) e.removeAttribute(a.name);
+  }));
+  return document.importNode(tpl.content, true);
+}
 S.html = (root, v, sc, ctx) => {
   const scope = 'hx' + ctx.id; root.classList.add(scope);
   if (v.css && !htmlCss.has(scope)) { htmlCss.add(scope); h('style', null, document.head, scopeCss(v.css, '.' + scope)); }
-  root.innerHTML = v.html || '';
-  const fn = v.js ? new Function('el', 't', 'd', 'ctx', v.js) : null;
+  // Markup is parsed inert and scrubbed (no <script>/<iframe>/handlers/javascript: URLs). Author JS runs only when the
+  // spec opts in with "allowScripts": true at the top level — never for specs drafted from untrusted sources.
+  root.appendChild(safeFragment(v.html || ''));
+  let fn = null;
+  if (v.js && SPEC.allowScripts === true) fn = new Function('el', 't', 'd', 'ctx', v.js);
+  else if (v.js) (window.__errors || []).push(`scene ${ctx.id + 1} (html): js ignored — set "allowScripts": true on the video to run custom scripts`);
   const c = { E, P, clamp, lerp, rich, tex, h, sc, W, H, VERT, rng, step, live };
   return lt => {
     // custom code is opaque: assume it animates for the whole scene unless it declares "static_after"
@@ -1111,11 +1124,61 @@ function colVar(c, i = 0) {
   return c;
 }
 // author expressions: "x^2", "sin(x)", "a*exp(-x)" ... (params are plain identifiers)
-function compileFn(expr, params) {
-  const src = String(expr).replace(/\^/g, '**').replace(/\bln\(/g, 'log(');
-  try { return new Function('x', '__p', `with (Math) { with (__p) { return (${src}); } }`); }
-  catch (e) { console.error('bad plot expression', expr, e); return () => NaN; }
+// Plot expressions are DATA, not code (specs may be written from untrusted sources): a small recursive-descent
+// parser builds closures over an allowlist. Grammar: expr = term (('+'|'-') term)*; term = unary (('*'|'/'|implicit) unary)*;
+// unary = ('-'|'+') unary | power; power = call ('^' unary)?  (right-assoc, -x^2 = -(x^2)); call = num | ident | ident '(' args ')' | '(' expr ')'.
+const FN_OK = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  exp: Math.exp, log: Math.log, ln: Math.log, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
+  round: Math.round, sign: Math.sign, min: Math.min, max: Math.max, pow: Math.pow };
+const CONST_OK = { pi: Math.PI, PI: Math.PI, e: Math.E, E: Math.E, tau: 2 * Math.PI };
+function parseExpr(src, params) {
+  const s = String(src); let i = 0;
+  if (s.length > 500) throw new Error('expression too long');
+  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const peek = () => { ws(); return s[i]; };
+  const fail = m => { throw new Error(`${m} at ${i} in "${s.slice(0, 60)}"`); };
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function expr() { let a = term(); for (;;) { const c = peek(); if (c === '+' || c === '-') { i++; const l = a, r = term(); a = c === '+' ? (x, p) => l(x, p) + r(x, p) : (x, p) => l(x, p) - r(x, p); } else return a; } }
+  function term() {
+    let a = unary();
+    for (;;) {
+      const c = peek();
+      if (c === '*' || c === '/') { i++; const l = a, r = unary(); a = c === '*' ? (x, p) => l(x, p) * r(x, p) : (x, p) => l(x, p) / r(x, p); }
+      else if (c !== undefined && /[A-Za-z_(0-9.]/.test(c)) { const l = a, r = unary(); a = (x, p) => l(x, p) * r(x, p); } // implicit: 2x, 3(x+1), 2sin(x)
+      else return a;
+    }
+  }
+  function unary() { const c = peek(); if (c === '-') { i++; const a = unary(); return (x, p) => -a(x, p); } if (c === '+') { i++; return unary(); } return power(); }
+  function power() { const b = atom(); if (peek() === '^' || (s[i] === '*' && s[i + 1] === '*')) { i += s[i] === '^' ? 1 : 2; const e = unary(); return (x, p) => b(x, p) ** e(x, p); } return b; }
+  function atom() {
+    const c = peek();
+    if (c === '(') { i++; const a = expr(); if (peek() !== ')') fail('missing )'); i++; return a; }
+    const num = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(s.slice(i));
+    if (num) { i += num[0].length; const v = parseFloat(num[0]); return () => v; }
+    const id = /^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i));
+    if (!id) fail(c === undefined ? 'unexpected end' : `unexpected "${c}"`);
+    const name = id[0]; i += name.length;
+    if (peek() === '(') {
+      if (!own(FN_OK, name)) fail(`unknown function ${name}`);
+      i++; const args = [];
+      if (peek() !== ')') { args.push(expr()); while (peek() === ',') { i++; args.push(expr()); } }
+      if (peek() !== ')') fail('missing )'); i++;
+      const f = FN_OK[name];
+      return args.length === 1 ? (x, p) => f(args[0](x, p)) : (x, p) => f(...args.map(a => a(x, p)));
+    }
+    if (name === 'x') return x => x;
+    if (params.includes(name)) return (x, p) => +p[name];
+    if (own(CONST_OK, name)) { const v = CONST_OK[name]; return () => v; }
+    fail(`unknown name ${name}`);
+  }
+  const f = expr(); ws(); if (i < s.length) fail(`unexpected "${s[i]}"`);
+  return f;
 }
+function compileFn(expr, params) {
+  try { return parseExpr(expr, params || []); }
+  catch (e) { (window.__errors || []).push('plot: bad expression: ' + e.message); return () => NaN; }
+}
+window.__parseExpr = (src, params) => { const f = parseExpr(src, Object.keys(params || {})); return (x) => f(x, params || {}); }; // for tests
 function niceTicks(a, b, target = 6) {
   const span = Math.abs(b - a) || 1, raw = span / target, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const st = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= target + 1) || mag * 10;

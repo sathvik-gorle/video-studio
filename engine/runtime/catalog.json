@@ -79,6 +79,10 @@
   "density": {
    "type": "string",
    "desc": "Optional global hint: compact."
+  },
+  "allowScripts": {
+   "type": "boolean",
+   "desc": "Default false. When true, html visuals run their `js` field. Off: html/css render, js is ignored with a warning in window.__errors. Local-model directors and specs built from ingested sources must never set it."
   }
  },
  "types": [
@@ -353,7 +357,7 @@
     "curves": {
      "type": "array",
      "required": true,
-     "desc": "[{fn: 'x^2' | points: [[x,y]...], color, label (TeX ok: '$f(x)=x^2$'), cue|at, draw (secs), dashed, domain:[a,b]}]. fn uses x, Math functions (sin, exp, log, sqrt, abs, PI) and params."
+     "desc": "[{fn: 'x^2' | points: [[x,y]...], color, label (TeX ok: '$f(x)=x^2$'), cue|at, draw (secs), dashed, domain:[a,b]}]. fn is a math expression, parsed (never eval'd): numbers, x, declared params, + - * / ^ (right-assoc; -x^2 = -(x^2)), implicit 2x, parentheses, and only sin cos tan asin acos atan atan2 sinh cosh tanh exp log ln log2 log10 sqrt cbrt abs floor ceil round sign min max pow, constants pi e tau. No Math. prefix; anything else draws nothing and logs an error."
     },
     "params": {
      "type": "object",
@@ -1869,7 +1873,7 @@
   },
   {
    "type": "html",
-   "use_for": "Signature custom animation nothing else covers (see visual-library.md).",
+   "use_for": "Signature custom animation nothing else covers (see visual-library.md). Markup is sanitized (no script/iframe/on* handlers/javascript: URLs); `js` runs only with the video-level \"allowScripts\": true, which local-model directors must not use.",
    "robust_for_local": false,
    "fields": {
     "html": {
@@ -1885,7 +1889,7 @@
     "js": {
      "type": "string",
      "required": false,
-     "desc": "body of function(el, t, d, ctx), pure function of t"
+     "desc": "body of function(el, t, d, ctx), pure function of t. Ignored unless the video sets \"allowScripts\": true (hand-written specs only; never from a local model or ingested source)."
     },
     "static_after": {
      "type": "number",

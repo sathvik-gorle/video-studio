@@ -97,7 +97,7 @@ function tex(src, display = false) {
   let out;
   if (window.katex) {
     try {
-      out = window.katex.renderToString(String(src), { displayMode: display, throwOnError: false, trust: true, strict: 'ignore', output: 'html', macros: { ...MACROS }, errorColor: 'var(--bad)' });
+      out = window.katex.renderToString(String(src), { displayMode: display, throwOnError: false, trust: c => c.command === '\\htmlClass', strict: 'ignore', output: 'html', macros: { ...MACROS }, errorColor: 'var(--bad)' });
     } catch (e) { out = `<span class="tex-err">${esc(src)}</span>`; }
   } else out = `<span class="tex-fallback">${esc(src)}</span>`;
   texCache.set(key, out);

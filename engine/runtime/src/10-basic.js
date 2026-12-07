@@ -446,11 +446,24 @@ function scopeCss(css, sel) {
   return out + buf;
 }
 const htmlCss = new Set();
+function safeFragment(html) {
+  const tpl = document.createElement('template'); tpl.innerHTML = String(html);   // template content is inert: nothing loads or runs
+  tpl.content.querySelectorAll('script,iframe,object,embed,frame,frameset,link,meta,base,form,foreignObject').forEach(e => e.remove());
+  tpl.content.querySelectorAll('*').forEach(e => [...e.attributes].forEach(a => {
+    const n = a.name.toLowerCase(), val = a.value.replace(/[\s\u0000-\u001f]/g, '').toLowerCase();
+    if (n.startsWith('on') || n === 'srcdoc' || ((n === 'href' || n === 'src' || n === 'xlink:href' || n === 'action' || n === 'formaction') && /^(javascript|vbscript|data:text\/html)/.test(val))) e.removeAttribute(a.name);
+  }));
+  return document.importNode(tpl.content, true);
+}
 S.html = (root, v, sc, ctx) => {
   const scope = 'hx' + ctx.id; root.classList.add(scope);
   if (v.css && !htmlCss.has(scope)) { htmlCss.add(scope); h('style', null, document.head, scopeCss(v.css, '.' + scope)); }
-  root.innerHTML = v.html || '';
-  const fn = v.js ? new Function('el', 't', 'd', 'ctx', v.js) : null;
+  // Markup is parsed inert and scrubbed (no <script>/<iframe>/handlers/javascript: URLs). Author JS runs only when the
+  // spec opts in with "allowScripts": true at the top level — never for specs drafted from untrusted sources.
+  root.appendChild(safeFragment(v.html || ''));
+  let fn = null;
+  if (v.js && SPEC.allowScripts === true) fn = new Function('el', 't', 'd', 'ctx', v.js);
+  else if (v.js) (window.__errors || []).push(`scene ${ctx.id + 1} (html): js ignored — set "allowScripts": true on the video to run custom scripts`);
   const c = { E, P, clamp, lerp, rich, tex, h, sc, W, H, VERT, rng, step, live };
   return lt => {
     // custom code is opaque: assume it animates for the whole scene unless it declares "static_after"

@@ -7,11 +7,61 @@ function colVar(c, i = 0) {
   return c;
 }
 // author expressions: "x^2", "sin(x)", "a*exp(-x)" ... (params are plain identifiers)
-function compileFn(expr, params) {
-  const src = String(expr).replace(/\^/g, '**').replace(/\bln\(/g, 'log(');
-  try { return new Function('x', '__p', `with (Math) { with (__p) { return (${src}); } }`); }
-  catch (e) { console.error('bad plot expression', expr, e); return () => NaN; }
+// Plot expressions are DATA, not code (specs may be written from untrusted sources): a small recursive-descent
+// parser builds closures over an allowlist. Grammar: expr = term (('+'|'-') term)*; term = unary (('*'|'/'|implicit) unary)*;
+// unary = ('-'|'+') unary | power; power = call ('^' unary)?  (right-assoc, -x^2 = -(x^2)); call = num | ident | ident '(' args ')' | '(' expr ')'.
+const FN_OK = { sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin, acos: Math.acos, atan: Math.atan, atan2: Math.atan2, sinh: Math.sinh, cosh: Math.cosh, tanh: Math.tanh,
+  exp: Math.exp, log: Math.log, ln: Math.log, log2: Math.log2, log10: Math.log10, sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs, floor: Math.floor, ceil: Math.ceil,
+  round: Math.round, sign: Math.sign, min: Math.min, max: Math.max, pow: Math.pow };
+const CONST_OK = { pi: Math.PI, PI: Math.PI, e: Math.E, E: Math.E, tau: 2 * Math.PI };
+function parseExpr(src, params) {
+  const s = String(src); let i = 0;
+  if (s.length > 500) throw new Error('expression too long');
+  const ws = () => { while (i < s.length && /\s/.test(s[i])) i++; };
+  const peek = () => { ws(); return s[i]; };
+  const fail = m => { throw new Error(`${m} at ${i} in "${s.slice(0, 60)}"`); };
+  const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  function expr() { let a = term(); for (;;) { const c = peek(); if (c === '+' || c === '-') { i++; const l = a, r = term(); a = c === '+' ? (x, p) => l(x, p) + r(x, p) : (x, p) => l(x, p) - r(x, p); } else return a; } }
+  function term() {
+    let a = unary();
+    for (;;) {
+      const c = peek();
+      if (c === '*' || c === '/') { i++; const l = a, r = unary(); a = c === '*' ? (x, p) => l(x, p) * r(x, p) : (x, p) => l(x, p) / r(x, p); }
+      else if (c !== undefined && /[A-Za-z_(0-9.]/.test(c)) { const l = a, r = unary(); a = (x, p) => l(x, p) * r(x, p); } // implicit: 2x, 3(x+1), 2sin(x)
+      else return a;
+    }
+  }
+  function unary() { const c = peek(); if (c === '-') { i++; const a = unary(); return (x, p) => -a(x, p); } if (c === '+') { i++; return unary(); } return power(); }
+  function power() { const b = atom(); if (peek() === '^' || (s[i] === '*' && s[i + 1] === '*')) { i += s[i] === '^' ? 1 : 2; const e = unary(); return (x, p) => b(x, p) ** e(x, p); } return b; }
+  function atom() {
+    const c = peek();
+    if (c === '(') { i++; const a = expr(); if (peek() !== ')') fail('missing )'); i++; return a; }
+    const num = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(s.slice(i));
+    if (num) { i += num[0].length; const v = parseFloat(num[0]); return () => v; }
+    const id = /^[A-Za-z_][A-Za-z_0-9]*/.exec(s.slice(i));
+    if (!id) fail(c === undefined ? 'unexpected end' : `unexpected "${c}"`);
+    const name = id[0]; i += name.length;
+    if (peek() === '(') {
+      if (!own(FN_OK, name)) fail(`unknown function ${name}`);
+      i++; const args = [];
+      if (peek() !== ')') { args.push(expr()); while (peek() === ',') { i++; args.push(expr()); } }
+      if (peek() !== ')') fail('missing )'); i++;
+      const f = FN_OK[name];
+      return args.length === 1 ? (x, p) => f(args[0](x, p)) : (x, p) => f(...args.map(a => a(x, p)));
+    }
+    if (name === 'x') return x => x;
+    if (params.includes(name)) return (x, p) => +p[name];
+    if (own(CONST_OK, name)) { const v = CONST_OK[name]; return () => v; }
+    fail(`unknown name ${name}`);
+  }
+  const f = expr(); ws(); if (i < s.length) fail(`unexpected "${s[i]}"`);
+  return f;
 }
+function compileFn(expr, params) {
+  try { return parseExpr(expr, params || []); }
+  catch (e) { (window.__errors || []).push('plot: bad expression: ' + e.message); return () => NaN; }
+}
+window.__parseExpr = (src, params) => { const f = parseExpr(src, Object.keys(params || {})); return (x) => f(x, params || {}); }; // for tests
 function niceTicks(a, b, target = 6) {
   const span = Math.abs(b - a) || 1, raw = span / target, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const st = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => span / s <= target + 1) || mag * 10;
