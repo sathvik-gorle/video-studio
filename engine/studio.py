@@ -157,8 +157,61 @@ def _load_chapter_file(pd, c, k):
 # Whether a spec may run code (html `js` in the runtime, raw Manim `code` in prebuild) is NEVER read from the spec.
 # It comes only from the CLI (`--allow-scripts`) or a `.studio-trust` marker written by `studio trust`, which holds
 # the sha256 of video.json + its chapter files and is void as soon as any of them changes.
-TRUST_FILE = ".studio-trust"
+TRUST_FILE = ".studio-trust"  # legacy in-project marker: forgeable, so always ignored (warned about)
 _TRUST = {"flag": False, "unsandboxed": False}  # set only by main() from CLI flags
+
+
+def _trust_dir():
+    return Path(os.path.abspath(HOME / ".trust")).resolve()
+
+
+def _trust_store_ok(pd):
+    """The store must not live inside the project (e.g. via a STUDIO_HOME pointing into it)."""
+    d, pdr = _trust_dir(), Path(pd).resolve()
+    return not (d == pdr or pdr in d.parents)
+
+
+def _private_ok(f):
+    st = os.lstat(f)
+    import stat as _st
+    return _st.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and not (st.st_mode & 0o077)
+
+
+def _trust_key(create=False):
+    d = _trust_dir()
+    kf = d / "key"
+    if not kf.exists() and not kf.is_symlink():
+        if not create:
+            return None
+        d.mkdir(parents=True, exist_ok=True, mode=0o700); os.chmod(d, 0o700)
+        fd = os.open(kf, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(os.urandom(32).hex())
+    if not _private_ok(kf):
+        log(f"warning: {kf} is not a private regular file owned by you — trust disabled")
+        return None
+    return bytes.fromhex(kf.read_text().strip())
+
+
+def _trust_db():
+    f = _trust_dir() / "trust.json"
+    if not f.exists() or not _private_ok(f):
+        return {}
+    return read_json(f, {}) or {}
+
+
+def _trust_db_write(db):
+    d = _trust_dir(); d.mkdir(parents=True, exist_ok=True, mode=0o700); os.chmod(d, 0o700)
+    tmp = d / f"trust.{os.getpid()}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump(db, fh, indent=1)
+    os.replace(tmp, d / "trust.json")
+
+
+def _trust_mac(key, pd):
+    import hmac
+    return hmac.new(key, f"{Path(pd).resolve()}\0{spec_digest(pd)}".encode(), hashlib.sha256).hexdigest()
 
 
 def spec_digest(pd):
@@ -194,10 +247,20 @@ def spec_scripts(spec):
 
 
 def trust_state(pd):
-    f = Path(pd) / TRUST_FILE
-    if not f.exists():
+    """Trust lives outside every project: ~/VideoStudio/.trust/trust.json maps the resolved project path to an
+    HMAC (per-user secret in .trust/key) of the spec digest. Files inside the project can't forge it."""
+    import hmac
+    pd = Path(pd)
+    if (pd / TRUST_FILE).exists() or (pd / TRUST_FILE).is_symlink():
+        log(f"warning: ignoring {pd / TRUST_FILE} — trust is never read from inside a project (use `studio trust`)")
+    if not _trust_store_ok(pd):
+        log("warning: trust store would be inside the project (STUDIO_HOME?) — treating project as untrusted")
         return {"trusted": False, "marker": False, "stale": False}
-    ok = f.read_text().split()[:1] == [spec_digest(pd)]
+    ent = _trust_db().get(str(pd.resolve()))
+    if not ent:
+        return {"trusted": False, "marker": False, "stale": False}
+    key = _trust_key()
+    ok = bool(key) and hmac.compare_digest(str(ent), _trust_mac(key, pd))
     return {"trusted": ok, "marker": True, "stale": not ok}
 
 
@@ -216,15 +279,26 @@ def sandbox_available():
         return sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").exists()
 
 
-def cmd_trust(pd, on=True):
-    f = pd / TRUST_FILE
+def cmd_trust(pd, on=True, yes=False):
+    """Never call this from automation (`studio auto`, the app): it is the user's decision."""
+    if not _trust_store_ok(pd):
+        die("refusing: the trust store would be inside the project (check STUDIO_HOME)")
+    db, k = _trust_db(), str(Path(pd).resolve())
     if not on:
-        f.unlink(missing_ok=True); log("untrusted:", pd.name, "(scripts will not run)"); return
+        if db.pop(k, None) is not None:
+            _trust_db_write(db)
+        log("untrusted:", pd.name, "(scripts will not run)"); return
     n = spec_scripts(resolve_spec(pd))
     print(f"{pd.name}: {n['js']} html scene(s) with custom js, {n['code']} manim scene(s) with raw Python code")
     if n["code"] and not sandbox_available():
         print("  note: no OS sandbox here — raw manim code still needs --allow-scripts-unsandboxed at build time")
-    f.write_text(spec_digest(pd) + "\n")
+    if not yes:
+        if not sys.stdin.isatty():
+            die("refusing to trust without a terminal: run it yourself, or pass --yes")
+        if input("Let this spec run its scripts? [y/N] ").strip().lower() not in ("y", "yes"):
+            log("not trusted"); return
+    db[k] = _trust_mac(_trust_key(create=True), pd)
+    _trust_db_write(db)
     log(f"trusted {pd.name}: scripts run until video.json or a chapter file changes")
 
 
@@ -1240,7 +1314,7 @@ def cmd_preview(pd, scenes=None, quiet=False, chapters=None):
     if not plan or plan.get("tl_key") != tl.get("key"):
         cmd_build(pd, spec, quiet=True); plan = read_json(pd / "render" / "plan.json")
     w, h = plan["w"], plan["h"]
-    qd = pd / "qa"; shutil.rmtree(qd, ignore_errors=True); qd.mkdir(parents=True)
+    qd = pd / "qa"; safe_rm(pd, qd); qd.mkdir(parents=True, exist_ok=True)
     if scenes:
         picks = [int(x) - 1 for x in str(scenes).split(",") if x.strip()]
     else:
@@ -1545,8 +1619,9 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
     if not plan or plan.get("tl_key") != tl.get("key"):
         die("render plan missing or stale — run `studio build` (or `studio make`)")
     ud = rd / "units"; ud.mkdir(parents=True, exist_ok=True)
-    for p in ud.glob("*.part.mp4"):  # leftovers from a killed run
-        p.unlink()
+    for p in _safe_listdir(pd, ud):  # leftovers from a killed run
+        if p.name.endswith(".part.mp4"):
+            safe_rm(pd, p)
     fps, units = plan["fps"], plan["units"]
     sel = _chapter_list(chapters, tl)
     if sel or force:
@@ -1554,7 +1629,7 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
             hit = force or any(int(round(tl["chapters"][c - 1]["start"] * fps)) < u["g1"] and
                                int(round((tl["chapters"][c - 1]["start"] + tl["chapters"][c - 1]["dur"]) * fps)) > u["g0"] for c in sel)
             if hit and (ud / f"{u['key']}.mp4").exists():
-                (ud / f"{u['key']}.mp4").unlink()
+                safe_rm(pd, ud / f"{u['key']}.mp4")
     todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, enc=plan["encoder"]["args"], cap=plan["encoder"].get("capture", "jpeg")) for k, u in enumerate(units)
             if not (ud / f"{u['key']}.mp4").exists()]
     nframes = plan["frames"]
@@ -1634,9 +1709,9 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
         os.replace(tmp, video)
         vk.write_text(plan["video_key"])
     live = {f"{u['key']}{x}" for u in units for x in (".mp4", ".json")}
-    for p in [*ud.glob("*.mp4"), *ud.glob("*.json")]:  # keep the cache bounded to the current plan
-        if p.name not in live:
-            p.unlink()
+    for p in _safe_listdir(pd, ud):  # keep the cache bounded to the current plan
+        if p.suffix in (".mp4", ".json") and p.name not in live:
+            safe_rm(pd, p)
     progress("render", 1, "video assembled")
     log(f"video rendered in {time.time() - t0:.0f}s -> {video} ({nframes} frames, {nframes / fps:.1f}s)")
     return video
@@ -1794,7 +1869,7 @@ def cmd_music(pd, spec=None):
     m = spec.get("music", {"mood": "focus"})
     if _music_off(m):
         for p in (dst, key_f, ad / "music.wav"):
-            p.unlink(missing_ok=True)
+            safe_rm(pd, p)
         log("music: none"); progress("music", 1, "no music"); return None
     m = m if isinstance(m, dict) else {"mood": m}
     tl = load_timeline(pd, spec, check=False)
@@ -1818,7 +1893,7 @@ def cmd_music(pd, spec=None):
     key = H("synth-2", mood, seed, total, secs)
     if dst.exists() and key_f.exists() and key_f.read_text() == key:
         log(f"music: cached '{mood}' bed ({len(secs)} sections)"); progress("music", 1, "music cached"); return dst
-    shutil.rmtree(ad / "music_cache", ignore_errors=True)  # old raw-sample cache: regenerating in parallel is cheaper than 140 MB of .npy
+    safe_rm(pd, ad / "music_cache")  # old raw-sample cache: regenerating in parallel is cheaper than 140 MB of .npy
     xf = 3.0  # crossfade between sections
     tmp = ad / "music.part.flac"
     end_s = int(round(total * MSR))
@@ -1856,7 +1931,7 @@ def cmd_music(pd, spec=None):
         die("music encode failed")
     os.replace(tmp, dst)
     key_f.write_text(key)
-    (ad / "music.wav").unlink(missing_ok=True)
+    safe_rm(pd, ad / "music.wav")
     log(f"music: synthesized '{mood}' bed, {len(secs)} varied sections")
     return dst
 
@@ -1875,7 +1950,7 @@ def write_chapters(pd, spec, tl, out):
         if len(chs) < 3 or short:
             log("  note: YouTube needs ≥3 chapters of ≥10 s each to show chapters" + (f" (short: {', '.join(short)})" if short else ""))
     else:
-        txt.unlink(missing_ok=True); txt = None
+        safe_rm(pd, txt); txt = None
     meta = pd / "render" / "chapters.ffmeta"
     esc = lambda s: re.sub(r"([=;#\\\n])", r"\\\1", str(s))
     m = [";FFMETADATA1", f"title={esc(spec.get('title', pd.name))}"]
@@ -2081,8 +2156,9 @@ def cmd_qa(pd):
                    (", ".join(f"{fmt_ts(a_)}–{fmt_ts(b_)} ({b_ - a_:.0f}s)" for a_, b_ in long_static[:6]) or "none")), not long_static))
     checks.append(("unexpected silences ≥6s", ", ".join(f"{fmt_ts(s)}–{fmt_ts(e)}" for s, e in odd[:6]) or "none", not odd))
     qd = pd / "qa"; qd.mkdir(exist_ok=True)
-    for p in qd.glob("final_*.jpg"):
-        p.unlink()
+    for p in _safe_listdir(pd, qd):
+        if p.name.startswith("final_") and p.suffix == ".jpg":
+            safe_rm(pd, p)
     # sampled frames from the FINAL file: ≤12 scenes per chapter (always first + last of each chapter)
     picks = []
     for c in tl.get("chapters") or [{"scenes": [0, len(tl["scenes"])]}]:
@@ -2208,6 +2284,68 @@ def cmd_status(pd, as_json=False):
     return st
 
 
+# ----------------------------------------------------------------------------- safe deletion
+def _contained(pd, p):
+    """p (as written, under pd) -> its real path if it is inside the resolved project and no directory between
+    the project and p is a symlink; else None. p itself may be a symlink (only the link is ever removed)."""
+    pd_abs, p_abs = os.path.abspath(pd), os.path.abspath(p)
+    rel = os.path.relpath(p_abs, pd_abs)
+    if rel == "." or rel.startswith(".." + os.sep) or rel == ".." or os.path.isabs(rel):
+        return None
+    pdr = Path(pd_abs).resolve()
+    cur = pdr
+    parts = Path(rel).parts
+    for part in parts[:-1]:
+        cur = cur / part
+        if cur.is_symlink():
+            return None
+    q = cur / parts[-1]
+    if not q.is_symlink():
+        try:
+            q.resolve().relative_to(pdr)
+        except ValueError:
+            return None
+    return q
+
+
+def safe_rm(pd, p):
+    """Delete p (file, symlink or directory tree) only if contained in project pd; never follows symlinks.
+    Returns True if something was removed."""
+    q = _contained(pd, p)
+    if q is None:
+        if os.path.lexists(p):
+            log(f"warning: not deleting {p}: outside the project or behind a symlink")
+        return False
+    if q.is_symlink() or q.is_file():
+        q.unlink(missing_ok=True); return True
+    if not q.is_dir():
+        return False
+    for root, dirs, files in os.walk(q, topdown=False, followlinks=False):
+        for f in files:
+            os.unlink(os.path.join(root, f))
+        for d in dirs:
+            dp = os.path.join(root, d)
+            os.unlink(dp) if os.path.islink(dp) else os.rmdir(dp)
+    os.rmdir(q)
+    return True
+
+
+def _walk_files(pd):
+    """All files under pd without following symlinked directories."""
+    for root, dirs, files in os.walk(pd, followlinks=False):
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        for f in files:
+            yield Path(root) / f
+
+
+def _safe_listdir(pd, d):
+    """Entries of directory d (under project pd) — empty if d is missing, a symlink, or behind one."""
+    q = _contained(pd, d)
+    if q is None or q.is_symlink() or not q.is_dir():
+        return []
+    return list(q.iterdir())
+
+
 # ----------------------------------------------------------------------------- clean
 def _size(p):
     p = Path(p)
@@ -2235,8 +2373,8 @@ def clean_plan(pd, idle_days=None):
     pd = Path(pd)
     out = []
     add = lambda p, why: out.append((p, why)) if p.exists() or p.is_symlink() else None
-    for f in pd.rglob("*.part.*"):
-        if "out" not in f.relative_to(pd).parts[:1]:
+    for f in _walk_files(pd):
+        if ".part." in f.name and "out" not in f.relative_to(pd).parts[:1]:
             add(f, "interrupted temp file")
     add(pd / "audio" / "music_cache", "legacy raw music cache")
     rd, ud = pd / "render", pd / "render" / "units"
@@ -2244,7 +2382,7 @@ def clean_plan(pd, idle_days=None):
     live = {u["key"] for u in plan.get("units", [])}
     idle = idle_days is not None and (time.time() - _last_activity(pd)) >= idle_days * 86400
     if ud.exists():
-        for f in ud.iterdir():
+        for f in _safe_listdir(pd, ud):
             if f.suffix in (".mp4", ".json") and (idle or not plan or f.stem not in live):
                 add(f, "render unit" + ("" if idle else " not in the current plan"))
         add(ud / "list.txt", "concat list")
@@ -2256,8 +2394,8 @@ def clean_plan(pd, idle_days=None):
         spec = resolve_spec(pd)
         _, ph = tts_plan(spec)
         want = {p["h"] for row in ph for p in row}
-        for f in cache.glob("*.wav"):
-            if f.stem not in want:
+        for f in _safe_listdir(pd, cache):
+            if f.suffix == ".wav" and f.stem not in want:
                 add(f, "narration phrase no longer in the script")
     except SystemExit:
         pass
@@ -2273,7 +2411,7 @@ def clean_plan(pd, idle_days=None):
         add(rd / "pages", "render pages"); add(rd / "assets", "render asset copies")
     seen, res = set(), []
     for p, why in out:
-        if p not in seen:
+        if p not in seen and _contained(pd, p) is not None:
             seen.add(p); res.append((p, why))
     return res
 
@@ -2303,10 +2441,7 @@ def cmd_clean(project=None, older_than=None, dry=False):
             print(f"    {_human(sz):>9}  {n:>4} × {why}")
         if not dry:
             for p, _ in items:
-                if p.is_dir() and not p.is_symlink():
-                    shutil.rmtree(p, ignore_errors=True)
-                else:
-                    p.unlink(missing_ok=True)
+                safe_rm(pd, p)
     print(f"total: {_human(grand)} {'would be freed' if dry else 'freed'} across {len(projects)} project(s); finals, specs and sources untouched")
     return grand
 
@@ -2595,6 +2730,7 @@ def main(argv=None):
         a = sp.add_parser(c, parents=[pj]); a.add_argument("project")
     a = sp.add_parser("build", parents=[pj, ps]); a.add_argument("project")
     a = sp.add_parser("trust", help="let this project's current spec run its scripts (void once video.json/chapters change)"); a.add_argument("project")
+    a.add_argument("--yes", action="store_true", help="skip the confirmation (required when stdin is not a terminal)")
     a = sp.add_parser("untrust", help="remove the trust marker"); a.add_argument("project")
     a = sp.add_parser("preview", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--scenes"); a.add_argument("--chapters")
     a = sp.add_parser("render", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--chapters", help="force re-render of these chapters, e.g. 3,4"); a.add_argument("--force", action="store_true", help="ignore the render cache")
@@ -2637,7 +2773,7 @@ def main(argv=None):
     if x.cmd == "status":
         return cmd_status(pd, x.json)
     if x.cmd in ("trust", "untrust"):
-        return cmd_trust(pd, x.cmd == "trust")
+        return cmd_trust(pd, x.cmd == "trust", getattr(x, "yes", False))
     if x.cmd == "images":
         return cmd_images(pd, x.query, x.n)
     if x.cmd == "tts":
