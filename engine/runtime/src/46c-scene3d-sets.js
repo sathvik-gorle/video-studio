@@ -4,7 +4,8 @@
 function s3Reg(Wd, grp, o = {}) {
   grp.updateMatrixWorld(true);
   const b = new Wd.T3.Box3().setFromObject(grp);
-  if (o.solid !== false) Wd.solids.push(b);
+  // solids (camera keep-out) use the building core when given; the occluder box (hidden when in the way) is the whole group
+  if (o.solid !== false) Wd.solids.push(o.core ? new Wd.T3.Box3(new Wd.T3.Vector3(o.core.cx - o.core.hx, 0, o.core.cz - o.core.hz), new Wd.T3.Vector3(o.core.cx + o.core.hx, b.max.y, o.core.cz + o.core.hz)) : b);
   if (o.occ !== false) Wd.occ.push({ box: b, obj: grp });
   return b;
 }
@@ -183,7 +184,7 @@ function s3SetTown(K, set) {
       if (name == null) kind = 'house';
       else {
         const w = 6.4, d = 6, o = s3Shop(K, { name, w, d, wall: pick2(pal.walls, x * 3 + side), awn: pal.awn[+kind.slice(4) % pal.awn.length], door: pick2(pal.doors, x + 1), seed: x * 7 + side });
-        o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g);
+        o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + d / 2), hx: w / 2, hz: d / 2 } });
         const at = (lx, lz) => s3L2W(x, side * (front + d / 2), ry, lx, lz);
         const keeper = at(0, d / 2 + .42), cust = at(0, d / 2 + 2.25);
         const pl = s3Place(Wd, name, { kind: 'shop', p: cust, face: ry + Math.PI, view: side > 0 ? Math.PI : 0, r: 4, aliases: [o.kind, o.kind === 'bakery' ? 'bread' : o.kind, 'shop', 'store', 'counter'],
@@ -193,7 +194,7 @@ function s3SetTown(K, set) {
     }
     if (kind === 'hall') {
       const o = s3Hall(K, { wall: pal.wall2 || pal.walls[0], roof: pal.roofs[1], door: pal.doors[0], clock: set.clock, name: set.hall });
-      o.g.position.set(x, 0, side * (front + 3.25)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g);
+      o.g.position.set(x, 0, side * (front + 3.25)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + 3.25), hx: 4.2, hz: 3.25 } });
       const flag = K.box(sc, pal.awn[0], 1.2, .7, .04, 0, 0, 0, { cast: false }); flag.userData.live = 1;
       const fp = o.flagPole.getWorldPosition(new K.T3.Vector3());
       Wd.anims.push(t => { flag.position.set(fp.x + .62 * Math.cos(.25 * Math.sin(t * TAU / Wd.per(1.7))), fp.y + 2.6, fp.z + .62 * Math.sin(.25 * Math.sin(t * TAU / Wd.per(1.7)))); flag.rotation.y = -.25 * Math.sin(t * TAU / Wd.per(1.7)); });
@@ -203,7 +204,7 @@ function s3SetTown(K, set) {
     }
     const fl = rr() < .55 ? 2 : 1, w = 5.2 + rr() * 1.4, d = 4.8 + rr() * .8;
     const o = s3House(K, { w, d, floors: fl, wall: pick2(pal.walls, Math.floor(rr() * 97)), roof: pick2(pal.roofs, Math.floor(rr() * 89)), door: pick2(pal.doors, Math.floor(rr() * 83)), seed: s3hash(`${x}h${side}`), number: kind === 'home' ? 12 : (num++ % 9 === 0 ? null : num) });
-    o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g);
+    o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + d / 2), hx: w / 2, hz: d / 2 } });
     if (kind === 'home') { const p = s3L2W(x, side * (front + d / 2), ry, o.door[0], o.door[1] + .6); s3Place(Wd, 'home', { kind: 'home', p, face: ry + Math.PI, view: side > 0 ? Math.PI : 0, r: 3.5, aliases: ['house', 'myhouse', 'door', 'homes'] }); }
   };
   north.forEach(([x, k]) => lot(x, 1, k)); south.forEach(([x, k]) => lot(x, -1, k));
@@ -272,7 +273,8 @@ function s3Steam(K, p, x, y, z) {
 }
 function s3SetRoom(K, set) {
   const Wd = K.Wd, pal = K.pal, sc = Wd.scene, kind = s3n(set.room || set.kind), dio = /diorama|iso|cozy|loop/.test(s3n(set.kind)) || set.diorama;
-  const w = s3num(set.w, kind === 'classroom' || kind === 'office' ? 10 : 8), d = s3num(set.d, kind === 'classroom' || kind === 'office' ? 9 : 7), h = 3.2;
+  const small = dio && VERT && !(kind === 'classroom' || kind === 'office');   // vertical dioramas: a compact room fills the narrow frame
+  const w = s3num(set.w, kind === 'classroom' || kind === 'office' ? 10 : small ? 6 : 8), d = s3num(set.d, kind === 'classroom' || kind === 'office' ? 9 : small ? 5.4 : 7), h = 3.2;
   const floorC = s3color(set.floor, pal, pal.floor), wallC = s3color(set.wall, pal, pal.wall2 || pal.walls[0]), wallC2 = s3dark(wallC, .07);
   const room = K.grp(sc);
   if (dio) { K.box(room, s3dark(floorC, .45), w + .5, .7, d + .5, 0, -.38, 0); K.box(room, pal.grass, w + .52, .08, d + .52, 0, -.06, 0, { cast: false }); K.box(room, s3dark(pal.trunk, .2), w + .5, .4, d + .5, 0, -.55, 0, { cast: false }); }
@@ -328,7 +330,7 @@ function s3Weather(Wd, kind) {
   const r = rng(Wd.seed * 17 + 5), D = Wd.room && Wd.room.dio ? null : 24, Hh = 14, drops = [];
   for (let i = 0; i < n; i++) {
     let x = (r() - .5) * (D || 26), z = (r() - .5) * (D || 26);
-    if (!D) { const R = Wd.room, mx = R.w / 2 + .6, mz = R.d / 2 + .6; if (Math.abs(x) < mx && Math.abs(z) < mz) { if (r() < .5) x = Math.sign(x || 1) * (mx + r() * 6); else z = Math.sign(z || 1) * (mz + r() * 6); } }
+    if (!D) { const R = Wd.room, mx = R.w / 2 + .6, mz = R.d / 2 + .6; if (R.dio) { if (r() < .5) { x = -(mx + r() * 7); z = (r() - .5) * (R.d + 8); } else { z = -(mz + r() * 7); x = (r() - .5) * (R.w + 8); } } else if (Math.abs(x) < mx && Math.abs(z) < mz) { if (r() < .5) x = Math.sign(x || 1) * (mx + r() * 6); else z = Math.sign(z || 1) * (mz + r() * 6); } }
     drops.push([x, z, r(), .8 + r() * .4]);
   }
   const mx = new T3.Matrix4(), sp = snow ? 1.2 : 11;

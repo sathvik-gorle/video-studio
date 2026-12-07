@@ -214,3 +214,74 @@ Structure: a hook message, rising exchanges, a typing pause, then the twist with
              {"from":"me","text":"the intro is a slide, theo","zoom":true,"sfx":"record_scratch"}],
  "notifications":[{"title":"Calendar","text":"Presentation in 10 minutes","icon":"31","color":"#e4572e","after":3}]}
 ```
+
+## Shorts in 3D: rule-town stories and cozy loops (`scene3d`)
+Low-poly 3D worlds made in code (original blocky characters, never a game's or brand's look, names or catchphrases). Two formats work best:
+
+- **"In this town…" rule-world story.** A town with one absurd rule that every extra obeys (`crowd.rule`) and one exception — the narrator (`crowd.except`, the `role: hero`). Shape: setup (the rule, shown on 2–3 people) → why it matters → the exception → attempt 1 → attempt 2 (escalate) → the turn → a tag line. 30–40 s, 12+ shots of ~2 s each, one scene per sentence or beat. The first scene has `set`, `cast`, `crowd`; later scenes only add `shots`/`actions`/`stickers` and stay in the same world.
+- **Cozy diorama loop.** A cut-away room at night with rain, one character doing one calm thing (`type`, `read`, `phone`), a sleeping pet, steam, a ticking clock; `iso` shot with a slow `orbit`; `loop: true`. 10–15 s, no voice or music.
+- **Directing.** Give each shot a `subject` and let one action happen in it. Put the punch word last in its line and cut to a `close` + `snap` on that word with `"cue"`. Use `over_shoulder` for an exchange, `tracking` for a walk, `wide` with subject `everyone` to show the crowd obeying the rule, `teleport` to put characters where the next beat happens (a cut hides it). Stickers (`TRY 1`, `TUESDAY`) carry the beats.
+- **Local models.** Robust verbs: `walk`, `run`, `teleport`, `turn`, `look`, `wave`, `point`, `show`, `shrug`, `nod`, `laugh`, `cheer`, `clap`, `facepalm`, `talk`, `react` (+`expr`), `sit`, `sleep`, `fall`, `jump`, `dance`, `carry`, `drop`, `wear`, `phone`, `read`, `type`, `fly`. Strings work (`"Nana shows her fish"`), unknown verbs become a gesture, a script with no `shots` still gets a camera plan. Keep 2–4 named characters.
+- **Pace.** Walks cover ~1.3 m/s: keep walks under ~5 m in a 2 s shot (places in the town are 8–30 m apart — `teleport` across town).
+
+### Example 1: "The Fish Is Your ID" (rule town, ~33 s, verified in `test-scene3d-town`)
+```json
+{"title":"The Fish Is Your ID","format":"vertical","voice":{"voice":"am_puck","speed":1.12},"music":{"mood":"upbeat","volume":0.08},
+ "captionStyle":"pop","captionWords":3,"transition":"cut","end":"cut","progress":false,"chrome":{"chapter":false},
+ "scenes":[
+  {"say":"In this town, everybody carries a fish.",
+   "visual":{"type":"scene3d","set":{"kind":"town","time":"golden","world":"seaside","shops":["Bakery","Fish Market","Hat Shop","Café"]},
+    "cast":[{"name":"Milo","role":"hero","hair":"short","top":"#3c8db3","accessory":["scarf"],"at":[-11.5,4.9]},
+            {"name":"Nana","body":"elder","hair":"bun","hair_color":"#e8e4dc","glasses":true,"top":"#c9567a","holds":"fish","at":"bus stop"},
+            {"name":"Baker","body":"round","hat":"chef","accessory":["apron","mustache"],"at":"behind the bakery counter"},
+            {"name":"Gull","kind":"seagull","at":[-9,5.8]}],
+    "crowd":{"count":24,"rule":"everyone carries a fish","except":"Milo"},
+    "shots":[{"shot":"medium","subject":"Nana","camera":"pull"},
+             {"shot":"full","subject":"bus stop","camera":"glide","cue":"carries","actions":[{"who":"Nana","do":"show","to":"camera"}]}]}},
+  {"say":"The fish is your ID. Your bus pass. Your library card.",
+   "visual":{"type":"scene3d","shots":[{"shot":"close","subject":"Nana","camera":"push","actions":[{"who":"Nana","do":"react","expr":"proud"}]},
+    {"shot":"medium","subject":"Baker","camera":"push","cue":"library","actions":[{"who":"Baker","do":"nod"}]}]}},
+  {"say":"My grandma's fish is called Doris. Forty-one years. Never once expired.",
+   "visual":{"type":"scene3d","shots":[{"shot":"medium","subject":"Nana","camera":"orbit","actions":[{"who":"Nana","do":"show","to":"camera"}]},
+    {"shot":"close","subject":"Nana","camera":"push","cue":"forty"}],"stickers":[{"text":"DORIS · EST. 1985","cue":"doris","dur":2.2}]}},
+  {"say":"Except me. A seagull stole mine on Tuesday.",
+   "visual":{"type":"scene3d","actions":[{"who":"Gull","do":"carry","item":"fish","at":0}],
+    "shots":[{"shot":"close","subject":"Milo","camera":"snap","actions":[{"who":"Milo","do":"shrug","expr":"deadpan"}]},
+             {"shot":"wide","subject":"Gull","cue":"seagull","actions":[{"who":"Gull","do":"fly","to":[-19,6],"dur":2}]}],
+    "stickers":[{"text":"TUESDAY","cue":"tuesday","dur":1.2}]}},
+  {"say":"Try one. I showed the baker my library card. He laughed so hard he dropped a baguette.",
+   "visual":{"type":"scene3d","actions":[{"who":"Baker","do":"carry","item":"baguette","at":0}],"stickers":[{"text":"TRY 1","at":0.1,"dur":1.1}],
+    "shots":[{"shot":"tracking","subject":"Milo","actions":[{"who":"Milo","do":"walk","to":"bakery"}]},
+             {"shot":"over_shoulder","subject":["Milo","Baker"],"cue":"showed","actions":[{"who":"Milo","do":"show","item":"card","to":"Baker"}]},
+             {"shot":"medium","subject":"Baker","camera":"push","cue":"laughed","actions":[{"who":"Baker","do":"laugh","dur":2.4},{"who":"Baker","do":"drop"}]}]}},
+  {"say":"Try two. I drew a fish on my hand. He called my grandma.",
+   "visual":{"type":"scene3d","stickers":[{"text":"TRY 2","at":0.1,"dur":1.1}],
+    "shots":[{"shot":"close","subject":"Milo","actions":[{"who":"Milo","do":"show","to":"Baker","expr":"smug"}]},
+             {"shot":"medium","subject":"Baker","camera":"static","cue":"called","actions":[{"who":"Baker","do":"phone","dur":2}]},
+             {"shot":"close","subject":"Nana","camera":"snap","cue":"grandma","actions":[{"who":"Nana","do":"react","expr":"angry"}]}]}},
+  {"say":"Try three. A fish hat. The whole square went silent.",
+   "visual":{"type":"scene3d","stickers":[{"text":"TRY 3","at":0.1,"dur":1.1}],
+    "shots":[{"shot":"tracking","subject":"Milo","actions":[{"who":"Milo","do":"teleport","to":[3.5,-6.2]},{"who":"Milo","do":"wear","item":"fish"},{"who":"Milo","do":"walk","to":"plaza","expr":"proud"}]},
+             {"shot":"wide","subject":"everyone","camera":"static","cue":"whole","actions":[{"who":"everyone","do":"look","at":"Milo"},{"who":"everyone","do":"react","expr":"deadpan"}]}]}},
+  {"say":"Then the seagull walked in, showed my fish, and bought a baguette.",
+   "visual":{"type":"scene3d","shots":[{"shot":"full","subject":"Gull","camera":"glide","actions":[{"who":"Gull","do":"walk","to":"bakery"}]},
+    {"shot":"medium","subject":["Gull","Baker"],"camera":"push","cue":"showed","actions":[{"who":"Gull","do":"show","to":"Baker"},{"who":"Baker","do":"nod"}]},
+    {"shot":"close","subject":"Milo","camera":"snap","cue":"bought","actions":[{"who":"Milo","do":"react","expr":"shock"}]}]}},
+  {"say":"He's on the town council now.",
+   "visual":{"type":"scene3d","stickers":[{"text":"COUNCILLOR GULL","cue":"council","dur":2}],
+    "shots":[{"shot":"full","subject":"Gull","camera":"orbit","actions":[
+      {"who":"Gull","do":"teleport","to":[0.3,4.6]},{"who":"Nana","do":"teleport","to":[-1.1,5]},{"who":"Baker","do":"teleport","to":[1.6,4.9]},
+      {"who":"Gull","do":"carry","item":"baguette"},{"who":"Gull","do":"turn","to":"camera"},
+      {"who":"Nana","do":"cheer","cue":"council"},{"who":"Baker","do":"clap","cue":"council"}]}]}}]}
+```
+
+### Example 2: "Rainy Night Desk" (seamless diorama loop, 12 s, verified in `test-scene3d-loop`)
+```json
+{"title":"Rainy Night Desk","format":"vertical","loop":true,"endTail":0,"captionStyle":"none","music":"none",
+ "transition":"cut","end":"cut","progress":false,"chrome":{"chapter":false},
+ "scenes":[{"dur":12,"visual":{"type":"scene3d","loop":true,
+   "set":{"kind":"room","room":"bedroom","diorama":true,"time":"night","weather":"rain"},
+   "cast":[{"name":"Ren","hair":"bob","top":"#e0a33a","accessory":["glasses"],"at":"desk"},{"name":"Mochi","kind":"cat","color":"#f2f0ea","at":"bed"}],
+   "actions":[{"who":"Ren","do":"sit","to":"desk","at":0},{"who":"Ren","do":"type","dur":"loop","at":0},{"who":"Mochi","do":"sleep","to":"bed","at":0}],
+   "shots":[{"shot":"iso","camera":"orbit"}]}}]}
+```

@@ -2026,6 +2026,24 @@
    }
   },
   {
+   "type": "scene3d",
+   "use_for": "Shorts: low-poly 3D animated scenes — 'In this town…' rule-world stories with blocky original characters, a gliding camera and ~2 s shots, plus cozy seamless diorama loops. Procedural only (no assets). Consecutive scene3d scenes share one world; a scene with `set` starts a new one. See spec.md 'scene3d'.",
+   "robust_for_local": true,
+   "robust_verbs": ["walk", "run", "teleport", "turn", "look", "wave", "point", "show", "shrug", "nod", "shake_head", "laugh", "cheer", "clap", "facepalm", "talk", "react", "sit", "sleep", "get_up", "fall", "jump", "dance", "carry", "drop", "wear", "phone", "read", "type", "fly"],
+   "fields": {
+    "set": {"type": "any", "required": false, "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world."},
+    "cast": {"type": "array", "required": false, "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video."},
+    "crowd": {"type": "any", "required": false, "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s)}. The rule applies to extras and cast; the exception (default: the hero) breaks it."},
+    "shots": {"type": "array", "required": false, "desc": "[{shot: wide|full|medium|close|over_shoulder|top_down|tracking|insert|iso, subject: name|place|[names], camera: glide|push|pull|orbit|drone|rise|static|handheld|snap, angle: front|side|back|low|high, cue: 'word' | at: seconds, actions: [...]}]. Omit for the planner: one shot per sentence, framing from what the sentence mentions."},
+    "actions": {"type": "array", "required": false, "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture."},
+    "stickers": {"type": "array", "required": false, "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]."},
+    "loop": {"type": "any", "required": false, "desc": "true: seamless loop — every cycle snaps to the scene length so the last frame equals frame 0 (use with top-level loop:true, endTail:0)."},
+    "caption": {"type": "string", "required": false, "desc": "Top caption bar text."},
+    "style": {"type": "string", "required": false, "desc": "toon (default, 3-step shading + outlines) | flat."}
+   },
+   "example": {"type": "scene3d", "set": {"kind": "town", "time": "golden", "shops": ["Bakery", "Fish Market"]}, "cast": [{"name": "Milo", "role": "hero", "accessory": ["scarf"]}, {"name": "Nana", "body": "elder", "hair": "bun", "glasses": true, "holds": "fish", "at": "bus stop"}], "crowd": {"count": 20, "rule": "everyone carries a fish", "except": "Milo"}, "shots": [{"shot": "medium", "subject": "Nana", "camera": "pull"}, {"shot": "close", "subject": "Milo", "camera": "snap", "cue": "except", "actions": [{"who": "Milo", "do": "shrug", "expr": "deadpan"}]}]}
+  },
+  {
    "type": "rig2d",
    "use_for": "Shorts: hand-drawn 2D character skits (stick figures, bean/shape people, objects with faces). A set, a cast and a list of verb actions; timing comes from the voice. See spec.md 'rig2d'.",
    "robust_for_local": true,

@@ -33,7 +33,7 @@ def log(*a):
 
 def _walk(v, out, scene_idx):
     if isinstance(v, dict):
-        if v.get("type") in ("manim", "page", "figure", "image", "model3d"):
+        if v.get("type") in ("manim", "page", "figure", "image", "model3d", "scene3d"):
             out.append((scene_idx, v))
         for k, x in v.items():
             if k in ("fallback",):
@@ -154,6 +154,8 @@ def prebuild(spec, project_dir, render_dir):
                 _do_image(v, pd, rd)
             elif kind == "model3d":
                 models.append((i, v, sc))
+            elif kind == "scene3d":
+                _do_scene3d(v, rd, i)
             else:
                 jobs.append((i, v, sc, st))
         except Exception as e:
@@ -388,6 +390,34 @@ def _do_manim(jobs, spec, pd, rd, w, h, fps):
         for d in cdir.iterdir():
             if d.is_dir() and d.name not in made and re.search(r"-[0-9a-f]{8}$", d.name):
                 shutil.rmtree(d, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------------------------- scene3d
+def _scrub_urls(x, path=""):
+    """scene3d is fully procedural: drop every script/asset URL field (lib, src, url, href, script) anywhere in it."""
+    dropped = []
+    if isinstance(x, dict):
+        for k in [k for k in x if k in ("lib", "src", "url", "href", "script", "poster")]:
+            dropped.append(f"{path}.{k}={str(x.pop(k))[:60]!r}")
+        for k, y in x.items():
+            dropped += _scrub_urls(y, f"{path}.{k}")
+    elif isinstance(x, list):
+        for j, y in enumerate(x):
+            dropped += _scrub_urls(y, f"{path}[{j}]")
+    return dropped
+
+
+def _do_scene3d(v, rd, i):
+    """scene3d (46*-scene3d*.js): procedural low-poly world; needs only the vendored three.js (same file model3d uses)."""
+    bad = _scrub_urls(v)
+    if bad:
+        log(f"  scene {i + 1}: scene3d ignores asset/script fields (procedural only): {', '.join(bad[:4])}")
+    lib = rd / "assets" / "vendor" / THREE_LIB.name
+    if not THREE_LIB.exists():
+        raise FileNotFoundError(f"three.js runtime missing: {THREE_LIB}")
+    if not lib.exists() or lib.stat().st_size != THREE_LIB.stat().st_size:
+        lib.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(THREE_LIB, lib)
 
 
 # ---------------------------------------------------------------------------------------------- model3d (Sculta)

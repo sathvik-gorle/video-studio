@@ -3338,7 +3338,8 @@ function s3Creature(K, def, kind) {
 function s3Reg(Wd, grp, o = {}) {
   grp.updateMatrixWorld(true);
   const b = new Wd.T3.Box3().setFromObject(grp);
-  if (o.solid !== false) Wd.solids.push(b);
+  // solids (camera keep-out) use the building core when given; the occluder box (hidden when in the way) is the whole group
+  if (o.solid !== false) Wd.solids.push(o.core ? new Wd.T3.Box3(new Wd.T3.Vector3(o.core.cx - o.core.hx, 0, o.core.cz - o.core.hz), new Wd.T3.Vector3(o.core.cx + o.core.hx, b.max.y, o.core.cz + o.core.hz)) : b);
   if (o.occ !== false) Wd.occ.push({ box: b, obj: grp });
   return b;
 }
@@ -3517,7 +3518,7 @@ function s3SetTown(K, set) {
       if (name == null) kind = 'house';
       else {
         const w = 6.4, d = 6, o = s3Shop(K, { name, w, d, wall: pick2(pal.walls, x * 3 + side), awn: pal.awn[+kind.slice(4) % pal.awn.length], door: pick2(pal.doors, x + 1), seed: x * 7 + side });
-        o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g);
+        o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + d / 2), hx: w / 2, hz: d / 2 } });
         const at = (lx, lz) => s3L2W(x, side * (front + d / 2), ry, lx, lz);
         const keeper = at(0, d / 2 + .42), cust = at(0, d / 2 + 2.25);
         const pl = s3Place(Wd, name, { kind: 'shop', p: cust, face: ry + Math.PI, view: side > 0 ? Math.PI : 0, r: 4, aliases: [o.kind, o.kind === 'bakery' ? 'bread' : o.kind, 'shop', 'store', 'counter'],
@@ -3527,7 +3528,7 @@ function s3SetTown(K, set) {
     }
     if (kind === 'hall') {
       const o = s3Hall(K, { wall: pal.wall2 || pal.walls[0], roof: pal.roofs[1], door: pal.doors[0], clock: set.clock, name: set.hall });
-      o.g.position.set(x, 0, side * (front + 3.25)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g);
+      o.g.position.set(x, 0, side * (front + 3.25)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + 3.25), hx: 4.2, hz: 3.25 } });
       const flag = K.box(sc, pal.awn[0], 1.2, .7, .04, 0, 0, 0, { cast: false }); flag.userData.live = 1;
       const fp = o.flagPole.getWorldPosition(new K.T3.Vector3());
       Wd.anims.push(t => { flag.position.set(fp.x + .62 * Math.cos(.25 * Math.sin(t * TAU / Wd.per(1.7))), fp.y + 2.6, fp.z + .62 * Math.sin(.25 * Math.sin(t * TAU / Wd.per(1.7)))); flag.rotation.y = -.25 * Math.sin(t * TAU / Wd.per(1.7)); });
@@ -3537,7 +3538,7 @@ function s3SetTown(K, set) {
     }
     const fl = rr() < .55 ? 2 : 1, w = 5.2 + rr() * 1.4, d = 4.8 + rr() * .8;
     const o = s3House(K, { w, d, floors: fl, wall: pick2(pal.walls, Math.floor(rr() * 97)), roof: pick2(pal.roofs, Math.floor(rr() * 89)), door: pick2(pal.doors, Math.floor(rr() * 83)), seed: s3hash(`${x}h${side}`), number: kind === 'home' ? 12 : (num++ % 9 === 0 ? null : num) });
-    o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g);
+    o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + d / 2), hx: w / 2, hz: d / 2 } });
     if (kind === 'home') { const p = s3L2W(x, side * (front + d / 2), ry, o.door[0], o.door[1] + .6); s3Place(Wd, 'home', { kind: 'home', p, face: ry + Math.PI, view: side > 0 ? Math.PI : 0, r: 3.5, aliases: ['house', 'myhouse', 'door', 'homes'] }); }
   };
   north.forEach(([x, k]) => lot(x, 1, k)); south.forEach(([x, k]) => lot(x, -1, k));
@@ -3606,7 +3607,8 @@ function s3Steam(K, p, x, y, z) {
 }
 function s3SetRoom(K, set) {
   const Wd = K.Wd, pal = K.pal, sc = Wd.scene, kind = s3n(set.room || set.kind), dio = /diorama|iso|cozy|loop/.test(s3n(set.kind)) || set.diorama;
-  const w = s3num(set.w, kind === 'classroom' || kind === 'office' ? 10 : 8), d = s3num(set.d, kind === 'classroom' || kind === 'office' ? 9 : 7), h = 3.2;
+  const small = dio && VERT && !(kind === 'classroom' || kind === 'office');   // vertical dioramas: a compact room fills the narrow frame
+  const w = s3num(set.w, kind === 'classroom' || kind === 'office' ? 10 : small ? 6 : 8), d = s3num(set.d, kind === 'classroom' || kind === 'office' ? 9 : small ? 5.4 : 7), h = 3.2;
   const floorC = s3color(set.floor, pal, pal.floor), wallC = s3color(set.wall, pal, pal.wall2 || pal.walls[0]), wallC2 = s3dark(wallC, .07);
   const room = K.grp(sc);
   if (dio) { K.box(room, s3dark(floorC, .45), w + .5, .7, d + .5, 0, -.38, 0); K.box(room, pal.grass, w + .52, .08, d + .52, 0, -.06, 0, { cast: false }); K.box(room, s3dark(pal.trunk, .2), w + .5, .4, d + .5, 0, -.55, 0, { cast: false }); }
@@ -3662,7 +3664,7 @@ function s3Weather(Wd, kind) {
   const r = rng(Wd.seed * 17 + 5), D = Wd.room && Wd.room.dio ? null : 24, Hh = 14, drops = [];
   for (let i = 0; i < n; i++) {
     let x = (r() - .5) * (D || 26), z = (r() - .5) * (D || 26);
-    if (!D) { const R = Wd.room, mx = R.w / 2 + .6, mz = R.d / 2 + .6; if (Math.abs(x) < mx && Math.abs(z) < mz) { if (r() < .5) x = Math.sign(x || 1) * (mx + r() * 6); else z = Math.sign(z || 1) * (mz + r() * 6); } }
+    if (!D) { const R = Wd.room, mx = R.w / 2 + .6, mz = R.d / 2 + .6; if (R.dio) { if (r() < .5) { x = -(mx + r() * 7); z = (r() - .5) * (R.d + 8); } else { z = -(mz + r() * 7); x = (r() - .5) * (R.w + 8); } } else if (Math.abs(x) < mx && Math.abs(z) < mz) { if (r() < .5) x = Math.sign(x || 1) * (mx + r() * 6); else z = Math.sign(z || 1) * (mz + r() * 6); } }
     drops.push([x, z, r(), .8 + r() * .4]);
   }
   const mx = new T3.Matrix4(), sp = snow ? 1.2 : 11;
@@ -3804,7 +3806,9 @@ function s3World(chain) {
   Wd.keyDir = new T3.Vector3(Math.sin(tod.az * D2R) * Math.cos(tod.el * D2R), Math.sin(tod.el * D2R), Math.cos(tod.az * D2R) * Math.cos(tod.el * D2R));
   const K = s3Kit(Wd); Wd.K = K;
   if (kind === 'town') { s3SetTown(K, set); Wd.home = [0, 4.3]; Wd.homeYaw = Math.PI; }
-  else { if (set.diorama) sc.background = new T3.Color(tod.stars ? '#1c2540' : s3mix(tod.sky, '#ffffff', .1)); s3SetRoom(K, set); Wd.homeYaw = 0; }
+  else { if (set.diorama) sc.background = new T3.Color(tod.stars ? '#1c2540' : s3mix(tod.sky, '#ffffff', .1)); s3SetRoom(K, set); Wd.homeYaw = 0;
+    // night interiors: cool moonlight through the window, warm lamp-lit room (cozy, not grey-blue)
+    if (tod.stars) { hemi.color.set('#9a8fb8'); hemi.groundColor.set('#4a3a3a'); hemi.intensity = .85; key.intensity = .55; } }
   if (weather === 'rain' || weather === 'snow') Wd.weather = s3Weather(Wd, weather);
   // props placed in the world
   chain.scenes.forEach(s => asArr(s.spec.visual.props).forEach((p, i) => {
@@ -3924,7 +3928,7 @@ function s3Crowd(Wd, cv) {
       const c = mkExtra(k++), lp = loops[i % 2], m = Math.ceil(nWalk / 2), j = Math.floor(i / 2);
       let v = (.95 + (i % 2) * .12) * (c.rig.B ? (c.rig.B.legT + c.rig.B.legS) / .58 * c.rig.sc : 1);
       if (Wd.loopP) v = lp.len * Math.max(1, Math.round(Wd.loopP * v / lp.len)) / Wd.loopP;
-      c.walker = { cv: lp, v, off: lp.len * (j + .5 + (r() - .5) * .4) / m };
+      c.walker = { cv: lp, v, off: lp.len * (j + .5 + (r() - .5) * .4) / m, avoid: Wd.chars.filter(o => !o.extra) };
     }
   } else if (n) {
     // interiors: extras take free seats (classroom/office/café) or stand around the room
@@ -3997,7 +4001,10 @@ const S3_GAIT = {   // cycle length C (per leg-length unit), speed v, stance fra
   fly: { C: 2, v: 3.2, sf: .5, lift: 0, arm: 0, lean: 0, el: 0 },
 };
 function s3PosAt(c, t) {
-  if (c.walker) { const w = c.walker, d = frac((w.off + w.v * t) / w.cv.len) * w.cv.len, q = s3CurveAt(w.cv, d); return { x: q.x, z: q.z, yaw: s3CurveYaw(w.cv, d) + (c.gait === 'backwards' ? Math.PI : 0), mv: 1, d: w.off + w.v * t, m: null, gait: c.gait || 'walk', y: 0 }; }
+  if (c.walker) { const w = c.walker, d = frac((w.off + w.v * t) / w.cv.len) * w.cv.len, q = s3CurveAt(w.cv, d);
+    // step around the named cast (they never walk through a scene's actors): smooth sideways bulge, away from the actor
+    if (w.avoid) { let ox = 0, oz = 0; const nx = Math.cos(q.yaw), nz = -Math.sin(q.yaw); for (const o of w.avoid) { if (o === c) continue; const p = s3PosAt(o, t), dx = q.x - p.x, dz = q.z - p.z, dd = Math.hypot(dx, dz); if (dd < 1.6) { const side = (dx * nx + dz * nz) >= 0 ? 1 : -1, k = (1 - dd / 1.6); ox += nx * side * 1.1 * k * k * (3 - 2 * k); oz += nz * side * 1.1 * k * k * (3 - 2 * k); } } q.x += ox; q.z += oz; }
+    return { x: q.x, z: q.z, yaw: s3CurveYaw(w.cv, d) + (c.gait === 'backwards' ? Math.PI : 0), mv: 1, d: w.off + w.v * t, m: null, gait: c.gait || 'walk', y: 0 }; }
   let x = c.x0, z = c.z0, y = c.y0, yaw = null, mv = 0, d = 0, cur = null;
   for (const m of c.moves) {
     if (t < m.t0) break;
@@ -4146,14 +4153,19 @@ function s3Apply(Wd, c, verb, a, t0) {
     case 'turn': { const q = s3PosAt(c, t0); let y = typeof a.to === 'number' ? a.to * D2R : tg ? Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z) : q.yaw + Math.PI; if (tg && tg.camera) y = null; if (y != null) c.yawK.push({ t: t0, yaw: y, d: .45 }); else c.looks.push({ t0, t1: t0 + 1e9, camera: true, body: true }); return t0 + .5; }
     case 'look': { if (tg && tg.camera) c.looks.push({ t0, t1: a.dur === 0 ? 1e9 : t0 + dur, camera: true }); else if (tg) { c.looks.push({ t0, t1: a.dur === 0 ? 1e9 : t0 + dur, tg }); const q = s3PosAt(c, t0); const y = Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z); if (Math.abs(wrapA(y - q.yaw)) > 1.2) c.yawK.push({ t: t0, yaw: y, d: .5 }); } return t0 + .4; }
     case 'sit': case 'lie': case 'sleep': {
+      // at the very start of a chain (or a loop), the character is already in place: no walk-in
+      const instant = a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05;
       const near = tg ? tg.p : (() => { const q = s3PosAt(c, t0); return [q.x, q.z]; })();
       const want = verb !== 'sit';
       let best = null, bd = want ? 8 : 5;
       Wd.seats.forEach(s => { if (!!s.lie !== want || (s.taken && s.taken !== c)) return; const dd = Math.hypot(s.p[0] - near[0], s.p[1] - near[1]); if (dd < bd) { bd = dd; best = s; } });
       let t = t0;
+      if (best && instant && c.kind !== 'person') { best.taken = c; c.x0 = best.p[0] + (best.lie ? Math.sin(best.yaw) * .35 : 0); c.z0 = best.p[1] + (best.lie ? Math.cos(best.yaw) * .35 : 0); c.y0 = (best.h ?? .5) + .02; c.yaw0 = best.yaw + 2.2; c.post.push({ t: -1e9, kind: verb === 'sit' ? 'sit' : 'lie', d: 0 }); return t0; }
+      if (best && instant) { best.taken = c; c.x0 = best.p[0] + Math.sin(best.yaw) * .55; c.z0 = best.p[1] + Math.cos(best.yaw) * .55; c.yaw0 = best.yaw; c.post.push({ t: -1e9, kind: verb === 'sit' ? 'sit' : 'lie', seat: best, d: 0 }); if (verb === 'sleep') c.expr.push({ t: -1e9, name: 'asleep', d: 1e12 }); return t0; }
       if (best) { best.taken = c; t = s3Move(Wd, c, {}, t0, 'walk', { p: [best.p[0] + Math.sin(best.yaw) * .55, best.p[1] + Math.cos(best.yaw) * .55] }); c.yawK.push({ t, yaw: best.yaw, d: .35 }); t += .3; }
+      else if (instant && c.kind !== 'person' && tg) { c.x0 = tg.p[0]; c.z0 = tg.p[1]; c.post.push({ t: -1e9, kind: verb === 'sit' ? 'sit' : 'lie', d: 0 }); return t0; }
       c.post.push({ t, kind: verb === 'sit' ? 'sit' : 'lie', seat: best, d: .6 });
-      if (verb === 'sleep') { c.expr.push({ t: t + .4, name: 'asleep', d: a.dur ? dur : 1e9 }); Wd.stickers.push({ t0: t + .8, dur: 1.6, text: 'ZZZ', who: c, style: 'pop' }); }
+      if (verb === 'sleep') { c.expr.push({ t: t + .4, name: 'asleep', d: a.dur ? dur : 1e9 }); if (!Wd.loopP) Wd.stickers.push({ t0: t + .8, dur: 1.6, text: 'ZZZ', who: c, style: 'pop' }); }
       if (a.dur != null && +a.dur > 0) c.post.push({ t: t + dur, kind: 'stand', d: .6 });
       return t + .7;
     }
@@ -4173,7 +4185,7 @@ function s3Apply(Wd, c, verb, a, t0) {
     case 'idle': return t0 + dur;
     case 'vanish': c.post.push({ t: t0, kind: 'gone', d: .25 }); return t0 + .3;
     case 'appear': c.post.push({ t: t0, kind: 'stand', d: .25 }); if (c.post.length === 1) c.post.unshift({ t: -1e9, kind: 'gone', d: 0 }); return t0 + .3;
-    case 'dance': case 'type': case 'phone': case 'read': case 'crouch': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: verb, tg }); if (verb === 'phone') c.props.push({ t: t0, slot: 'R', item: 'phone', tmp: t1 }); if (verb === 'read') c.props.push({ t: t0, slot: 'both', item: 'book', tmp: t1 }); return t1; }
+    case 'dance': case 'type': case 'phone': case 'read': case 'crouch': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: verb, tg, pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (verb === 'phone') c.props.push({ t: t0, slot: 'R', item: 'phone', tmp: t1 }); if (verb === 'read') c.props.push({ t: t0, slot: 'both', item: 'book', tmp: t1 }); return t1; }
     default: { s3Face(c, t0, tg); return L(verb); }
   }
 }
@@ -4220,7 +4232,7 @@ function s3IK(a, b, fx, fy) {
 const S3_ENV = (t, t0, t1, fi = .25, fo = .3) => Math.min(sst((t - t0) / fi), 1 - sst((t - t1) / fo));
 // one gesture layer: writes its pose into q (caller blends by envelope). u = seconds since start.
 function s3GestPose(q, c, l, u, t, Wd, look) {
-  const k = l.kind, osc = (hz, ph = 0) => Math.sin(TAU * hz * u + ph);
+  const k = l.kind, osc = (hz, ph = 0) => Math.sin(TAU * (Wd && Wd.loopP ? 1 / Wd.per(1 / hz) : hz) * u + ph);   // loops: every gesture rate divides the loop
   switch (k) {
     case 'wave': armP(q, -1, 15, 150, 15, 0, 35 + 28 * osc(2.4)); q[Q.nkz] += 6; q[Q.spz] -= 3; break;
     case 'point': case 'show': {
@@ -4312,7 +4324,7 @@ function s3PersonPose(Wd, c, t) {
   // gesture layers
   for (const l of c.layers) {
     if (t < l.t0 - .3 || t > l.t1 + .4) continue;
-    const e = S3_ENV(t, l.t0, l.t1, l.kind === 'jump' || l.kind === 'spin' ? .01 : .22, l.kind === 'jump' || l.kind === 'spin' ? .01 : .3);
+    const e = l.pre && t >= l.t0 && t <= l.t1 - .3 ? 1 : S3_ENV(t, l.t0, l.t1, l.kind === 'jump' || l.kind === 'spin' ? .01 : .22, l.kind === 'jump' || l.kind === 'spin' ? .01 : .3);
     if (e <= 0) continue;
     S3_TMP.set(q); s3GestPose(S3_TMP, c, l, t - l.t0, t, Wd);
     const ew = l.pri < 0 && (ps.mv > .1) ? e * .0 : e;
@@ -4356,7 +4368,7 @@ function s3ApplyPerson(Wd, c, t, cam) {
     const key = slot + ':' + (item || ''); let cur = R.held[slot];
     if (cur && cur.key !== key) { cur.g.visible = false; cur = null; }
     if (!item) { R.held[slot] = null; return; }
-    if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: s3hash(c.name), alt: s3hash(c.name) % 2, scale: c.extra && item === 'fish' ? .85 : (item === 'fish' ? 1 : 1) }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
+    if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1 }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
   };
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
   show('both', R.spine, held.both, g => { g.position.set(0, R.B.torH * .45, R.B.torD / 2 + .1); g.rotation.set(0, 0, 0); });
@@ -4503,7 +4515,7 @@ function s3PlanShots(Wd, s) {
     const side = sh.side != null ? (s3n(sh.side) === 'left' || +sh.side < 0 ? -1 : 1) : ((s.i + i) % 2 ? 1 : -1);
     let ang = null; const an = s3n(sh.angle);
     if (an) ang = { front: 0, frontal: 0, side: 75, profile: 80, left: 70, right: -70, back: 180, behind: 180, threequarter: 35, low: 0, high: 0 }[an] ?? (Number.isFinite(+sh.angle) ? +sh.angle : null);
-    out.push({ t0, t1, type, move, subs, side, ang, low: an === 'low', high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt });
+    out.push({ t0, t1, type, move, subs, explicitSubj: subj != null, side, ang, low: an === 'low', high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt });
   });
   return out;
 }
@@ -4542,7 +4554,7 @@ function s3CamPose(Wd, sh, t, aspect) {
   const persons = pts.filter(q => q.c);
   if (persons.length && sh.type !== 'wide' && sh.type !== 'top_down' && sh.type !== 'iso') fh *= clamp(hh / 1.87, .45, 1.3);
   if (pts.some(q => q.place) && (sh.type === 'wide' || sh.type === 'iso')) fh = Math.max(fh, pts.find(q => q.place).place.r * 1.7);
-  if (sh.type === 'iso' && Wd.room) fh = Math.max(Wd.room.w, Wd.room.d) * 1.05;
+  if (sh.type === 'iso' && Wd.room) { const pw = Wd.room.w * Math.cos(.62) + Wd.room.d * Math.sin(.62); fh = Math.max(Math.max(Wd.room.w, Wd.room.d) * 1.05, pw * 1.12 / aspect); }
   // groups: the frame must hold everyone across its (narrow, in vertical) width
   if (pts.length > 1) fh = Math.max(fh, (2 * spread + 1.3) / aspect * 1.05, sh.type === 'close' ? 1.6 : 0);
   // vertical frames are narrow: chunky characters need a minimum frame WIDTH, not just height
@@ -4552,10 +4564,11 @@ function s3CamPose(Wd, sh, t, aspect) {
   let ty = hh * P_.ty;
   if (persons.length && P_.mw && aspect < 1) ty = Math.min(hh * .9 - .12 * fh, hh * P_.ty + (fh - P_.fh) * .25);
   if (P_.up && aspect < 1) ty += P_.up * fh;
+  if (sh.type === 'iso' && Wd.room && !sh.explicitSubj) { cx = 0; cz = 0; cy = aspect < 1 ? .9 : 0; }
   tgt.set(cx, cy + (sh.type === 'iso' ? .6 : sh.type === 'insert' ? .9 : ty), cz);
   // facing used for the azimuth: the main person's yaw at the start of the shot (stable through the shot)
   const main = persons[0] ? persons[0].c : null;
-  if (main) { const q0 = s3PosAt(main, sh.t0 + .3), qm = s3PosAt(main, (sh.t0 + sh.t1) / 2); anchorYaw = q0.yaw; if (qm.mv > .2 || q0.mv > .2) { const q1 = s3PosAt(main, Math.max(sh.t0, sh.t1 - .3)); const dx = q1.x - q0.x, dz = q1.z - q0.z; if (Math.hypot(dx, dz) > .5) anchorYaw = Math.atan2(dx, dz) + sh.side * 12 * D2R; } if (persons.length > 1) { const o = persons[1]; anchorYaw = Math.atan2(o.x - persons[0].x, o.z - persons[0].z) + Math.PI / 2 * (sh.side > 0 ? 1 : -1); } }
+  if (main) { const q0 = s3PosAt(main, sh.t0 + .3), qm = s3PosAt(main, (sh.t0 + sh.t1) / 2); anchorYaw = q0.yaw; if (qm.mv > .2 || q0.mv > .2) { const q1 = s3PosAt(main, Math.max(sh.t0, sh.t1 - .3)); const dx = q1.x - q0.x, dz = q1.z - q0.z; if (Math.hypot(dx, dz) > .5) anchorYaw = Math.atan2(dx, dz) + sh.side * 12 * D2R; } if (persons.length > 1) { const o = persons[1]; anchorYaw = Math.atan2(o.x - persons[0].x, o.z - persons[0].z) + Math.PI / 2 * (sh.side > 0 ? 1 : -1); let fx = 0, fz = 0; persons.forEach(pp => { const y = s3PosAt(pp.c, sh.t0 + .3).yaw; fx += Math.sin(y); fz += Math.cos(y); }); if (Math.hypot(fx, fz) > .3 && fx * Math.sin(anchorYaw) + fz * Math.cos(anchorYaw) < 0) anchorYaw += Math.PI; } }
   const pl = pts.find(q => q.place);
   if (sh.ang != null && main) az = anchorYaw + sh.ang * D2R * (sh.ang === 0 || sh.ang === 180 ? 1 : 1);
   else if (pl && (!main || sh.type === 'wide')) az = (pl.place.view ?? 0) + sh.side * 18 * D2R;
@@ -4583,7 +4596,7 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (sh.type === 'over_shoulder' && persons.length) {
     const A = persons[0], Bp = persons[1] || (sh.lookAt ? (() => { const tg2 = s3Target(Wd, sh.lookAt, A.c, t); return tg2 ? { x: tg2.p[0], z: tg2.p[1], y: 0, h: 1.8 } : null; })() : null);
     const fy = Bp ? Math.atan2(Bp.x - A.x, Bp.z - A.z) : s3PosAt(A.c, t).yaw, rgt = [Math.cos(fy), -Math.sin(fy)];
-    pos.set(A.x - Math.sin(fy) * 1.25 + rgt[0] * .5 * sh.side * -1, A.y + A.h * 1.02, A.z - Math.cos(fy) * 1.25 + rgt[1] * .5 * sh.side * -1);
+    pos.set(A.x - Math.sin(fy) * 1.6 + rgt[0] * .78 * sh.side * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * 1.6 + rgt[1] * .78 * sh.side * -1);
     tgt.set(Bp ? Bp.x : A.x + Math.sin(fy) * 3, (Bp ? Bp.y + Bp.h * .82 : A.h * .8), Bp ? Bp.z : A.z + Math.cos(fy) * 3);
   }
   return { pos, tgt, fov, fh };
@@ -4596,9 +4609,7 @@ function s3Collide(Wd, pos, tgt) {
       const m = .35;
       if (pos.x > b.min.x - m && pos.x < b.max.x + m && pos.y > b.min.y - m && pos.y < b.max.y + m && pos.z > b.min.z - m && pos.z < b.max.z + m) {
         if (pos.y > b.max.y - 1 && pos.y < b.max.y + m + 1.5) { pos.y = b.max.y + m + .05; hit = true; continue; }
-        const d = tgt.clone().sub(pos), L = d.length(); if (L < 1e-3) break; d.divideScalar(L);
-        let tx = 0; for (let k = 0; k < 60 && tx < L; k++) { tx += .15; const q = pos.clone().addScaledVector(d, tx); if (!(q.x > b.min.x - m && q.x < b.max.x + m && q.y > b.min.y - m && q.y < b.max.y + m && q.z > b.min.z - m && q.z < b.max.z + m)) break; }
-        pos.addScaledVector(d, Math.min(tx, L - .8)); hit = true;
+        // otherwise leave it: the building is an occluder and is hidden while the lens is inside it (sliding in made giant close-ups)
       }
     }
     if (!hit) break;
@@ -4641,7 +4652,8 @@ S.scene3d = (root, v, sc, ctx) => {
   // per shot (once, so the camera never jumps mid-shot): swing the azimuth until the lens is outside buildings with a clear view
   function pickAz(sh) {
     if (sh._azOff != null) return;
-    const cands = [0, 30, -30, 60, -60, 95, -95, 135, -135, 180].map(d => d * D2R * (sh.side || 1));
+    const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
+    const cands = (person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
     let best = 0, bs = 1e9;
     for (const off of cands) {
       sh._azOff = off; let sc = Math.abs(off) * .02;
@@ -4649,9 +4661,11 @@ S.scene3d = (root, v, sc, ctx) => {
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         for (const b of Wd.solids) {
           const m = .3;
-          if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m) sc += 10;
+          if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m) sc += 6;
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
+        // named cast who are not in this shot standing between the lens and the subject
+        Wd.chars.forEach(c => { if (c.extra || sh.subs.some(x => x.c === c)) return; const q = s3PosAt(c, tt); const ax = cp.tgt.x - cp.pos.x, az_ = cp.tgt.z - cp.pos.z, L2 = ax * ax + az_ * az_ || 1, u = ((q.x - cp.pos.x) * ax + (q.z - cp.pos.z) * az_) / L2; if (u > .05 && u < .92 && Math.hypot(cp.pos.x + ax * u - q.x, cp.pos.z + az_ * u - q.z) < .75) sc += 2; });
       }
       if (sc < bs - 1e-9) { bs = sc; best = off; }
       if (sc < .7) break;
@@ -4682,7 +4696,13 @@ S.scene3d = (root, v, sc, ctx) => {
     if (cp.sh && cp.sh.subs.some(sb => !sb.c)) Wd.chars.forEach(c => { if (c.extra || !c.rig.root.visible) return; const r = c.rig.root.position; if (Math.hypot(r.x - cp.tgt.x, r.z - cp.tgt.z) < cp.fh) segs.push(new T3.Vector3(r.x, r.y + c.rig.height * .8, r.z)); });
     Wd.occ.forEach(o => { let hide = o.box.containsPoint(cam.position); if (!hide) for (const q of segs) { const L = q.distanceTo(cam.position); const tt = s3SegBox(cam.position, q, o.box); if (tt != null && tt * L < L - .4) { hide = true; break; } } o.obj.visible = !hide; });
     const subjC = new Set((cp.sh ? cp.sh.subs : []).filter(x => x.c).map(x => x.c));
-    Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position; const dc = Math.hypot(r.x - cam.position.x, r.z - cam.position.z); let hide = dc < 1.1; if (!hide && subjC.size) for (const q of segs) { const ab = q.clone().sub(cam.position), L = ab.length(); const u = clamp(vtmp.set(r.x, q.y, r.z).sub(cam.position).dot(ab) / (L * L)); if (u > .02 && u * L < L - 1.0) { const pt = cam.position.clone().addScaledVector(ab, u); if (Math.hypot(pt.x - r.x, pt.z - r.z) < .42 && pt.y < r.y + c.rig.height + .1) { hide = true; break; } } } if (hide) c.rig.root.visible = false; });
+    Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position; const dc = Math.hypot(r.x - cam.position.x, r.z - cam.position.z); let hide = dc < 1.1; if (!hide && subjC.size) for (const q of segs) { const ab = q.clone().sub(cam.position), L = ab.length(); const u = clamp(vtmp.set(r.x, q.y, r.z).sub(cam.position).dot(ab) / (L * L)); if (u > .02 && u * L < L - (cp.sh && cp.sh.type !== 'wide' ? .55 : 1.0)) { const pt = cam.position.clone().addScaledVector(ab, u); if (Math.hypot(pt.x - r.x, pt.z - r.z) < (cp.sh && cp.sh.type !== 'wide' ? .8 : .42) && pt.y < r.y + c.rig.height + .1) { hide = true; break; } } } if (hide) c.rig.root.visible = false; });
+    // screen-space test: an extra nearer than a subject whose silhouette covers the subject's face/chest is hidden
+    if (subjC.size && cp.sh.type !== 'wide') {
+      const th = Math.tan(cam.fov * D2R / 2), sub = [...subjC].map(c => { const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .7, r.z).project(cam); return { x: vtmp.x * aspect, y: vtmp.y, d, rr: (c.rig.height * .3) / (d * th) }; });
+      Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .55, r.z).project(cam); const ex = vtmp.x * aspect, ey = vtmp.y, er = (c.rig.height * .42) / (d * th);
+        if (sub.some(q => d < q.d - .3 && Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr)) c.rig.root.visible = false; });
+    }
     // shadows follow the framing (texel-snapped so they never shimmer)
     const key = Wd.key, sr = clamp(cp.fh * 1.25 + 4, 6, 34), tg = cp.tgt;
     const snap = 2 * sr / 2048, sx = Math.round(tg.x / snap) * snap, sz = Math.round(tg.z / snap) * snap;
