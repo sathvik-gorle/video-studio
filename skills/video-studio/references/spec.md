@@ -130,6 +130,62 @@ Plot `fn` strings are math, not code: they are parsed, never evaluated as JavaSc
 | `cards`, `checklist`, `quote`, `rank`, `image`, `outro` | see catalog.json | breathers and endings |
 | `html` | `html`, `css`, `js` (body of `function(el, t, d, ctx)`; runs only with `"allowScripts": true`, which local-model directors must not use), `static_after` | custom signature scenes; markup is sanitized (no `<script>`, iframes, `on*` handlers or `javascript:` URLs) |
 
+**Shorts (for-fun Reels/Shorts/TikTok)**
+
+| type | key fields | use for |
+|---|---|---|
+| `rig2d` | `set`, `cast` [{`id`,`style`,`color`,`x`,`hat`,`hair`,`glasses`,`expression`}], `props` [{`id`,`kind`,`x`,`y`\|`held_by`}], `actions` [{`who`,`do`,…}], `continue` | stick-figure skits, "in my X era" vignettes, POV skits, objects with faces |
+| `chat` | `contact`, `messages` [{`from`,`text`,`reaction`,`read`,`unsend`,`zoom`}], `group`, `notifications`, `mode` | text-message stories |
+
+### `rig2d`: hand-drawn character skits
+
+Everything is drawn in code each frame: wobbly ink lines that boil at 12 fps, characters animated on twos (`fps`: 15, or 30 for smooth), a skeleton with two-bone IK (planted feet do not slide), blended poses with anticipation, overshoot and settle, squash and stretch, smears on fast moves, impact frames (one inverted frame, one white flash), hit-stop, and camera kick. Timing comes from the voice: each `say` is matched to the narration words, and the next action starts when the line ends.
+
+- **Cast `style`:** `stick` (default), `flat` (filled clothes and skin), `bean`, `shape` (+ `shape`: square|circle|triangle|pill), or an object with a face: `toaster` `mug` `phone` `plant` `egg` `toast` `box` `clock` `sock` `lamp`. Extras: `hat` cap|beanie|top|party|bow|headband|crown, `hair` spiky|bun|curly|swoop|bob|long|ponytail|mohawk|tuft, `glasses` round|square|shades, `mustache`, `tie`, `scarf`, `walk` bouncy|sluggish|stiff, `scale`, `expression`.
+- **Sets:** `void` `room` `bedroom` `classroom` `office` `street` `park` `kitchen` `stage`. Seats (couch, bed, chair, bench) are found automatically by `sit`/`lie_down`.
+- **Props** (held or thrown): phone mug ball sign book bag umbrella stick laptop sandwich pizza banana peel cake flower gift pillow paper balloon coffee crust remote key.
+- **Positions:** x from about −300 to 300 (0 = centre), or `left` `center` `right` `far_left` `far_right` `off_left` `off_right`.
+- **Timing:** an action starts after the previous one (or right after the line it follows). `"cue": "word"` pins it to a spoken word; `"at": 2.4` to scene seconds; `"wait": 0.5` adds a beat.
+- **Writing actions:** `{"who":"pip","do":"walk_to","x":120}` or the string `"pip.walk_to(120)"`. Synonyms are accepted (`go`, `run`, `smack`, `thumbs`…); an emotion name as a verb (`"do":"shock"`) means `react`. An unknown verb plays a small hop and logs a warning: the scene still renders.
+- **Multi-voice:** give each speaker a voice with top-level `"cast": {"pip": "am_puck", "dot": "af_bella"}` and write the scene's narration as `"lines": [{"who":"pip","say":"…"}]` (same text as the `say` actions). `"turnGap"` sets the breath between speakers.
+- **`continue: true`** carries the set, cast, props and everyone's final position, posture and expression into the next scene, so a skit can be cut into beats with their own `pause`.
+
+| verb | args | notes |
+|---|---|---|
+| **`say`** / `think` / `shout` | `text` | speech / thought / loud bubble, word-by-word, lip-flap; listeners turn to the speaker |
+| **`enter`** / **`exit`** | `from`/`to`: left\|right, `x` | walks in or out of frame |
+| **`walk_to`** / `run_to` / `sneak_to` | `x` or `to`: actor/prop/position | run adds speed lines and dust |
+| **`turn`** / `look_at` | `to` / `target` | squash-turn; eyes and head follow |
+| **`react`** / **`emote`** | `emotion` (below), `strength` 1–3 | react = body take + face; emote = face only |
+| **`point`** **`wave`** **`shrug`** **`facepalm`** **`cheer`** **`nod`** `shake_head` `cross_arms` `think` `cry` `stomp` `dance` `use_phone` `type` `thumbs_up` `clap` `salute` `arms_out` | `target` (point), `dur`, `stay` | gestures |
+| **`jump`** / `jump_to` | `height`, `x` | anticipation, stretch, squash on landing |
+| **`fall`** | `dir`: back\|forward | slip, impact frame, hit-stop, dizzy stars; the actor stays down |
+| **`get_up`** / `stand` | | |
+| **`sit`** / `lie_down` / `sleep` | `on`: couch\|bed\|chair… | sleep adds zzz |
+| **`pick_up`** / `drop` / `hold` | `prop` | |
+| **`throw`** | `prop`, `target` | wind-up, arc, bonk on the target |
+| **`hit`** / `push` | `target`, `kind`: punch\|kick\|slap\|bonk, `strength` (≥2 knocks down) | walks into range first; POW/SLAP sticker, impact frame |
+| `get_hit` / `dodge` / `shake` / `vanish` / `appear` | | |
+| **`sticker`** | `kind`: ! ? zzz heart anger sweat stars impact poof haha rain squiggle later arrow speed text, `text` | `later` = "Later…" card with a whoosh |
+| `text` | `text`, `y` | a hand-lettered caption card |
+| **camera:** **`cut`** **`push_in`** **`pull_out`** `pan_to` `follow` `whip_to` `snap_zoom` `zoom` `kick` `tilt` `flash` | `shot`: wide\|medium\|close\|extreme\|two, `on`: actor | `{"who":"camera","do":"push_in","on":"dot","cue":"saved"}` |
+
+**Bold verbs are robust for local-model directors** (also listed as `robust_verbs` in catalog.json); the rest work but need more care. Emotions: neutral happy smug bored deadpan confused shock panic angry sad determined sleepy in_love disgusted dizzy pain laugh sus.
+
+### `chat`: text-message stories
+
+`{"type":"chat","contact":"Group Project","group":true,"messages":[{"from":"Maya","text":"who finished the slides??"},{"from":"me","text":"me!! i did all twelve","reaction":"🙌","read":true},{"from":"Theo","text":"we had to make slides?","zoom":true}]}`
+
+`from: "me"` lines are coral and typed in the input bar; others show typing dots first. A message appears when its text is spoken (voice it with `lines` and per-person voices), else at `at`/`cue`, else after a typing delay. `reaction`, `read`, `unsend` (seconds), `notifications` [{`title`,`text`,`icon`,`color`,`after`}], `mode`: dark, `accent`. Captions are off for chat scenes unless `"captions": true`.
+
+### Shorts options (video level)
+
+- `captionStyle`: `pop` (each word pops in as spoken), `speaker` (whole line; spoken words lit in the speaker's colour), `word` (one big word). While a rig2d/chat character talks, captions take that character's colour (`"speakerCaptions": false` turns this off). `captionY` moves the caption band (fraction of the height, or px of 1080×1920).
+- `"safeZone": true | "reels" | "shorts" | "tiktok"`: preview overlay of the platform UI zones. Turn it off for the final render.
+- `"loop": true`: no fade in or out; the end dissolves into frame 0. `"end": "cut"` (default after rig2d/chat) ends on the frame.
+- Vertical videos never start on a blank frame: scene 1 is fully drawn at t = 0.
+- `"sfx": {"auto": true}` adds the synthesized effects bed (`engine/sfx.py`): every rig2d/chat event (steps, thuds, bonks, whooshes, blips, dings) is placed so its transient hits the frame. Add more per scene: `"sfx": [{"name": "boing", "cue": "Gerald", "gain": 0.8}]` (`cue` = spoken word or `at` seconds; optional `pitch` in semitones, `dur`). Sounds: whoosh swish_small zip footstep_soft footstep_hard run_patter jump land pop thud punch slap crash splat boing bonk record_scratch slide_whistle_up slide_whistle_down sad_trombone rimshot deep_boom glitch cricket tada blip_send blip_receive typing typing_tick notification_ding buzzer_wrong ding_right camera_shutter counter_tick room_tone rain wind clock_tick crowd_murmur snore gasp. Beds: `"sfx": {"auto": true, "bed": "room_tone", "bedGain": 0.3}`. Rules applied automatically: one sound per event, the same whoosh at most twice, a dip before the punchline (the last line, or `"punchline": "<word>"`), nothing after the cut. Run `python engine/sfx.py <project>` to render and inspect the bed on its own.
+
 ## Themes
 
 | theme | look | best for |
