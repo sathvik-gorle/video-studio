@@ -163,8 +163,17 @@ def build_file(code, duration, cues, palette, args, phrases, w, h, fps):
     return header + code
 
 
+def tex_bin_dirs():
+    """TeX bin dirs to expose to the render (TinyTeX first; it is usually not on PATH)."""
+    home = Path.home()
+    c = sorted((home / "Library" / "TinyTeX" / "bin").glob("*")) + sorted((home / ".TinyTeX" / "bin").glob("*")) + \
+        [Path("/Library/TeX/texbin"), Path("/opt/homebrew/bin"), Path("/usr/local/bin")]
+    return [p for p in c if (p / "latex").exists() and (p / "dvisvgm").exists()]
+
+
 def clip_key(src, w, h, fps, duration):
-    return hashlib.sha1(f"{src}|{w}x{h}@{fps}|{duration:.2f}|{lib_hash()}|{manim_version()}".encode()).hexdigest()[:16]
+    tex = "tex" if tex_bin_dirs() else "notex"   # a LaTeX install changes M() output
+    return hashlib.sha1(f"{src}|{w}x{h}@{fps}|{duration:.2f}|{lib_hash()}|{manim_version()}|{tex}".encode()).hexdigest()[:16]
 
 
 def _last_error(text):
@@ -240,6 +249,8 @@ def validate_visual(visual, allow_code=False):
         if not allow_code:
             raise ScriptsDisabled('raw manim `code` is disabled: the spec needs top-level "allowScripts": true '
                                   '(use a "template" with "args" instead)')
+        if not sandbox_available():   # fail closed: arbitrary Python only ever runs sandboxed
+            raise ScriptsDisabled("raw manim `code` needs sandbox-exec (macOS), which is not available here — use a template")
         if not isinstance(visual["code"], str):
             raise ManimError("manim code must be a string")
         if visual.get("scene") and not re.fullmatch(r"[A-Za-z_]\w{0,63}", str(visual["scene"])):
@@ -248,22 +259,39 @@ def validate_visual(visual, allow_code=False):
     raise ManimError("manim visual has neither 'template' nor 'code'")
 
 
-def _sandbox_argv(cmd, workdir):
+SANDBOX_EXEC = Path("/usr/bin/sandbox-exec")
+
+
+def sandbox_available():
+    """True when renders can be sandboxed (macOS sandbox-exec). Raw manim `code` is refused when this is False."""
+    return sys.platform == "darwin" and SANDBOX_EXEC.exists() and os.access(SANDBOX_EXEC, os.X_OK)
+
+
+def _sandbox_argv(cmd, workdir, required=False):
     """Wrap cmd in macOS sandbox-exec: no network, no writes outside workdir, no reads of home-directory files
-    except the Python install, this engine, user fonts and workdir. Returns cmd unchanged elsewhere."""
-    sb = Path("/usr/bin/sandbox-exec")
-    if sys.platform != "darwin" or not sb.exists() or os.environ.get("STUDIO_MANIM_NO_SANDBOX"):
+    except the Python install, this engine, user fonts, the TeX install and workdir. Without sandbox-exec: returns
+    cmd unchanged, or raises when required (raw code fails closed)."""
+    if not sandbox_available():
+        if required:
+            raise ScriptsDisabled("raw manim `code` needs sandbox-exec (macOS); not available here — use a template")
         return cmd
+    sb = SANDBOX_EXEC
     q = lambda p: '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
     home = Path.home().resolve()
     reads = {Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), Path(PY).resolve().parent.parent,
              ENGINE.resolve(), Path(workdir).resolve(), home / "Library" / "Fonts"}
+    for b in tex_bin_dirs():   # the whole TeX tree (TinyTeX lives in ~/Library/TinyTeX)
+        b = b.resolve()
+        reads.add(b.parent.parent if b.parent.name == "bin" else b)
     allow = " ".join(f"(subpath {q(p)})" for p in sorted(map(str, reads)))
     prof = ("(version 1)(allow default)(deny network*)"
             f"(deny file-write* (require-all (require-not (subpath {q(Path(workdir).resolve())}))"
             " (require-not (subpath \"/dev\"))))"
-            f"(deny file-read-data (subpath {q(home)}))"
-            f"(allow file-read-data {allow})")
+            # file contents: nothing under /Users, /Volumes or /etc (TeX's paranoid mode does not stop \\input of an
+            # absolute path), except the allow-list (Python, engine, fonts, TeX tree, workdir)
+            f"(deny file-read-data (subpath {q(home)}) (subpath \"/Users\") (subpath \"/Volumes\")"
+            " (subpath \"/private/etc\") (subpath \"/private/var/root\"))"
+            f"(allow file-read-data {allow} (literal \"/private/etc/localtime\"))")
     return [str(sb), "-p", prof] + list(cmd)
 
 
@@ -298,14 +326,16 @@ def render_clip(visual, cache_root, w, h, fps, duration, cues=None, palette=None
     t0 = time.time()
     # minimal environment (no inherited secrets), cwd + HOME + caches inside the clip's cache dir, sandboxed
     (d / "tmp").mkdir()
-    env = {"PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Library/TeX/texbin", "HOME": str(d),
+    env = {"PATH": os.pathsep.join([str(p) for p in tex_bin_dirs()] + ["/usr/bin", "/bin", "/opt/homebrew/bin", "/usr/local/bin"]),
+           "HOME": str(d), "openin_any": "p", "openout_any": "p", "shell_escape": "f", "TEXMFOUTPUT": str(d),
            "TMPDIR": str(d / "tmp"), "XDG_CACHE_HOME": str(d / "tmp"), "MPLCONFIGDIR": str(d / "tmp"),
            "LANG": os.environ.get("LANG", "en_US.UTF-8"), "PYTHONPATH": str(ENGINE), "PYTHONWARNINGS": "ignore",
            "PYTHONDONTWRITEBYTECODE": "1"}
     cmd = [PY, "-m", "manim", "render", "scene.py", scene, "-r", f"{rw},{rh}", "--fps", str(fps), "--format", "mp4",
            "--media_dir", "media", "-o", "clip", "--disable_caching", "-v", "WARNING", "--progress_bar", "none"]
     try:
-        r = subprocess.run(_sandbox_argv(cmd, d), cwd=d, capture_output=True, text=True, timeout=timeout, env=env)
+        argv = _sandbox_argv(cmd, d, required=bool(visual.get("code")) and not visual.get("template"))
+        r = subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         raise ManimError(f"manim timed out after {timeout}s", "")
     out = (r.stdout or "") + "\n" + (r.stderr or "")

@@ -18,8 +18,10 @@ Write scenes as `class MyScene(StudioScene)` and use:
     T(text, size)     theme text;  M(latex, size)  math (MathTex when LaTeX exists, else Unicode text)
 """
 import math
+import os
 import re
 import shutil
+import sys
 
 from manim import (Scene, Text, MathTex, VGroup, config, Write, FadeIn, FadeOut, Create, UP, DOWN, LEFT,
                    RIGHT, ORIGIN, ManimColor, interpolate_color)
@@ -46,6 +48,24 @@ def setup(duration=8.0, cues=None, palette=None, args=None, phrases=None):
     ARGS = dict(args or {})
     PHRASES = list(phrases or [])
     config.background_color = PALETTE["bg"]
+    tex_paranoid()
+
+
+def tex_paranoid():
+    """TeX in paranoid mode for this process and its children: no reads of dotfiles/absolute/parent paths, no writes
+    outside the output dir, no shell escape; and manim's compile command gets -no-shell-escape."""
+    os.environ.update({"openin_any": "p", "openout_any": "p", "shell_escape": "f"})
+    try:
+        from manim.utils import tex_file_writing as tfw
+        orig = getattr(tfw, "_studio_orig_cmd", None) or tfw.make_tex_compilation_command
+
+        def cmd(tex_compiler, *a, **k):
+            c = orig(tex_compiler, *a, **k)
+            return c[:1] + ["-no-shell-escape"] + c[1:] if c and "-no-shell-escape" not in c else c
+        tfw._studio_orig_cmd = orig
+        tfw.make_tex_compilation_command = cmd
+    except Exception as e:   # pragma: no cover — manim layout changed; env vars above still apply
+        print(f"[studio] warning: could not add -no-shell-escape to manim's TeX command: {e}", file=sys.stderr)
 
 
 def _norm(s):
@@ -132,30 +152,89 @@ def CODE(text, size=26, color="fg"):
     return Text(str(text), font=MONO, font_size=size, color=C(color))
 
 
-_TEX_BAD = re.compile(r"\\(input|include|InputIfFileExists|write|openout|openin|read|immediate|csname|catcode|"
-                      r"def|edef|gdef|xdef|let|newcommand|renewcommand|providecommand|usepackage|special|directlua|"
-                      r"lowercase|uppercase|scantokens|endinput|jobname|shipout|everyjob|pdf\w*|tex\w*|"
-                      r"verbatiminput|lstinputlisting|includegraphics)(?![A-Za-z])|\^\^", re.I)
+# ------------------------------------------------------------------ LaTeX allowlist (template args are untrusted)
+_TEX_WORDS = set("""
+alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho
+sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
+frac dfrac tfrac binom dbinom tbinom sqrt sum prod coprod int iint iiint oint lim limsup liminf sup inf max min
+arg det dim exp ker gcd lcm log ln lg sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh Pr deg hom mod
+bmod pmod
+cdot times div pm mp ast star circ bullet oplus ominus otimes oslash odot cap cup sqcap sqcup vee wedge setminus
+wr amalg land lor lnot neg
+le leq ge geq ne neq lt gt equiv approx cong sim simeq propto prec succ preceq succeq ll gg subset supset subseteq
+supseteq sqsubseteq sqsupseteq in ni notin mid nmid parallel perp vdash dashv models asymp doteq bowtie
+leftarrow rightarrow Leftarrow Rightarrow leftrightarrow Leftrightarrow longleftarrow longrightarrow
+Longleftarrow Longrightarrow longleftrightarrow Longleftrightarrow mapsto longmapsto to gets uparrow downarrow
+Uparrow Downarrow updownarrow nearrow searrow swarrow nwarrow implies iff hookrightarrow hookleftarrow
+rightleftharpoons
+infty partial nabla forall exists nexists emptyset varnothing aleph hbar ell Re Im wp angle triangle top bot
+prime backslash ldots cdots vdots ddots dots dotsb dotsc colon
+hat check tilde acute grave dot ddot breve bar vec widehat widetilde overline underline overbrace underbrace
+overrightarrow overleftarrow
+mathbb mathcal mathbf mathrm mathit mathsf mathtt mathfrak boldsymbol text textbf textit textrm operatorname
+displaystyle textstyle scriptstyle
+left right big Big bigg Bigg bigl bigr Bigl Bigr biggl biggr
+langle rangle lfloor rfloor lceil rceil lbrace rbrace vert Vert lvert rvert lVert rVert
+quad qquad hspace phantom
+begin end substack stackrel overset underset cancel boxed color
+""".split())
+_TEX_SYMBOLS = set(",;:! {}|\\&_#$%")            # control symbols: \, \; \: \! \  \{ \} \| \\ \& \_ \# \$ \%
+_TEX_ENVS = {"aligned", "align*", "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "cases", "array",
+             "smallmatrix", "gathered"}
+_TEX_CS = re.compile(r"\\([A-Za-z]+|.)", re.S)
+
+
+class LatexRejected(ValueError):
+    pass
 
 
 def safe_latex(latex):
-    """Refuse TeX primitives that read/write files or build commands from text (template args are untrusted)."""
+    """Allowlist check for TeX from untrusted args: only known math control sequences, \\begin/\\end only for a fixed
+    set of environments, no `@`, no `^^` escapes, no raw `#`/`%`, bounded length. Raises LatexRejected naming the
+    offending token. (TeX also runs in paranoid mode — openin/openout_any=p, no shell escape — see setup().)"""
     s = str(latex)
-    if len(s) > 2000 or _TEX_BAD.search(s):
-        raise ValueError(f"LaTeX not allowed in a template arg: {s[:60]!r}")
+    if len(s) > 2000:
+        raise LatexRejected("LaTeX longer than 2000 chars")
+    if "@" in s:
+        raise LatexRejected("'@' is not allowed in LaTeX")
+    if "^^" in s:
+        raise LatexRejected("'^^' character escapes are not allowed in LaTeX")
+    bare = _TEX_CS.sub(" ", s)
+    for ch in "#%":
+        if ch in bare:
+            raise LatexRejected(f"raw '{ch}' is not allowed in LaTeX")
+    if any(ord(c) < 32 and c not in "\n\t" for c in s):
+        raise LatexRejected("control characters are not allowed in LaTeX")
+    for m in _TEX_CS.finditer(s):
+        name = m.group(1)
+        if name.isalpha():
+            if name not in _TEX_WORDS:
+                raise LatexRejected(f"\\{name} is not an allowed math command")
+            if name in ("begin", "end"):
+                env = re.match(r"\s*\{([A-Za-z*]+)\}", s[m.end():])
+                if not env or env.group(1) not in _TEX_ENVS:
+                    raise LatexRejected(f"\\{name} only for environments: {', '.join(sorted(_TEX_ENVS))}")
+        elif name not in _TEX_SYMBOLS:
+            raise LatexRejected(f"control symbol \\{name!s} is not allowed")
     return s
 
 
 def M(latex, size=48, color="fg", **kw):
-    """Math: MathTex when LaTeX is installed, else a Unicode rendering in italic serif.
-    The LaTeX string is checked by safe_latex() first (no \\input, \\write, \\catcode, ^^ escapes …)."""
-    latex = safe_latex(latex)
-    if has_latex():
+    """Math: MathTex when LaTeX is installed and the string passes safe_latex(); otherwise (or if TeX fails) a
+    Unicode rendering in italic serif, so a rejected formula never fails the scene."""
+    ok = True
+    try:
+        safe_latex(latex)
+    except LatexRejected as e:
+        ok = False
+        print(f"[studio] LaTeX rejected, using text: {e}", file=sys.stderr, flush=True)
+    if ok and has_latex():
         try:
             return MathTex(latex, font_size=size, color=C(color), **kw)
         except Exception:
             pass
-    return Text(latex_to_unicode(latex), font="Times New Roman", slant="ITALIC", font_size=size * 1.05, color=C(color))
+    return Text(latex_to_unicode(str(latex)[:2000]), font="Times New Roman", slant="ITALIC", font_size=size * 1.05,
+                color=C(color))
 
 
 def fit(mob, max_w=None, max_h=None):

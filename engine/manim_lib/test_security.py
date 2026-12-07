@@ -101,13 +101,82 @@ def test_template_injection():
     src = mc.build_file("", 1, {"x\"); import os #": 1}, {"bg": "#000"}, {"t": "\"\"\")\nimport os\n"}, [], 64, 64, 30)
     check("\nimport os" not in src.replace("import os\\n", ""), "args/cues cannot break out of the generated header")
     import manim_lib
-    for tex in [r"\input{/etc/passwd}", r"\immediate\write18{ls}", r"\catcode`\^=7", "^^5cinput", r"\csname input\endcsname"]:
+    bad_tex = [r"\input{/etc/passwd}", r"\immediate\write18{ls}", r"\catcode`\^=7", "^^5cinput", r"\csname input\endcsname",
+               r"\makeatletter\@@input /etc/passwd \makeatother", r"\begin{filecontents}{x.tex}\end{filecontents}",
+               r"\expandafter\input\string", r"\ExplSyntaxOn", r"\begin{verbatim}x\end{verbatim}", r"\def\x{1}",
+               r"\csname@input\endcsname", r"\text{\@input{a}}", r"\lowercase{\INPUT}", r"\^^5c", "x # y", "a % b"]
+    for tex in bad_tex:
         try:
             manim_lib.safe_latex(tex)
             check(False, f"LaTeX rejected: {tex}")
-        except ValueError:
-            check(True, f"LaTeX rejected: {tex}")
-    check(manim_lib.safe_latex(r"\frac{a}{b} + \sum_i x_i") is not None, "ordinary LaTeX accepted")
+        except manim_lib.LatexRejected as e:
+            check(True, f"LaTeX rejected: {tex}  ({e})")
+    for tex in [r"\frac{a}{b} + \sum_{i=1}^{n} x_i", r"\begin{pmatrix} a & b \\ c & d \end{pmatrix}",
+                r"\left( \mathbb{R}^n \right) \to \operatorname{softmax}(x)", r"\begin{cases} 1 & x>0 \\ 0 & \text{else} \end{cases}",
+                r"\hat{y} = \sigma(W\,x + b)", r"\lim_{n \to \infty} \left(1+\frac{1}{n}\right)^n = e"]:
+        try:
+            manim_lib.safe_latex(tex); check(True, f"math LaTeX accepted: {tex}")
+        except manim_lib.LatexRejected as e:
+            check(False, f"math LaTeX accepted: {tex} ({e})")
+    from manim import Text
+    check(isinstance(manim_lib.M(r"\makeatletter\@@input /etc/passwd"), Text), "rejected LaTeX falls back to text (scene keeps going)")
+
+
+def test_tex_paranoid():
+    """TeX runs with openin_any/openout_any=p, shell_escape=f, -no-shell-escape. Checked against the real TeX install
+    *without* the sandbox, so paranoid mode is the only defence; then the absolute-path read is retried in the sandbox."""
+    import subprocess
+    bins = mc.tex_bin_dirs()
+    if not bins:
+        print("skip  TeX paranoid-mode tests (no LaTeX install)")
+        return
+    base = Path.home() / "VideoStudio" / "projects" / "test-ingest-sec"   # under /Users, like real secrets
+    base.mkdir(parents=True, exist_ok=True)
+    td = Path(tempfile.mkdtemp(prefix="tex-", dir=base))
+    sub = td / "w"; sub.mkdir()
+    out_abs = td / "OUT.tex"
+    secret = td / "secret.tex"                       # absolute path outside the TeX working dir
+    secret.write_text("\\message{SECRET-WAS-READ}\n")
+    (sub / "t.tex").write_text("\\documentclass{article}\\begin{document}"
+                               f"\\input{{{secret}}}\\input{{/etc/passwd}}"
+                               f"\\immediate\\openout5={out_abs}\\immediate\\write5{{x}}\\immediate\\closeout5"
+                               "\\immediate\\write18{touch W18}x\\end{document}\n")
+    env = {"PATH": f"{bins[0]}:/usr/bin:/bin", "HOME": str(sub), "openin_any": "p", "openout_any": "p",
+           "shell_escape": "f", "TEXMFOUTPUT": str(sub)}
+    cmd = [str(bins[0] / "latex"), "-no-shell-escape", "-interaction=nonstopmode", "t.tex"]
+    subprocess.run(cmd, cwd=sub, env=env, capture_output=True, timeout=120)
+    logt = (sub / "t.log").read_text(errors="ignore")
+    check(not out_abs.exists() and "can't write on file" in logt, "paranoid only: \\openout to an absolute path refused")
+    check(not (sub / "W18").exists() and "write18 enabled" not in logt, "paranoid only: shell escape disabled")
+    leaked = "SECRET-WAS-READ" in logt
+    print(f"info  paranoid only: \\input of an absolute path {'IS STILL READ (TeX Live p mode allows absolute reads)' if leaked else 'refused'}"
+          " -> the allowlist (no \\input) and the sandbox are the defences")
+    if mc.sandbox_available():
+        (sub / "t.log").unlink()
+        subprocess.run(mc._sandbox_argv(cmd, sub), cwd=sub, env=env, capture_output=True, timeout=120)
+        logt = (sub / "t.log").read_text(errors="ignore") if (sub / "t.log").exists() else ""
+        check("SECRET-WAS-READ" not in logt and "(/etc/passwd" not in logt,
+              "sandboxed: absolute \\input of a home-dir file and /etc/passwd not readable")
+    shutil.rmtree(td)
+    # manim's own compile command gets -no-shell-escape
+    import manim_lib
+    manim_lib.tex_paranoid()
+    from manim.utils import tex_file_writing as tfw
+    cmd = tfw.make_tex_compilation_command("latex", ".dvi", Path("a.tex"), Path("."))
+    check("-no-shell-escape" in cmd, f"manim TeX command has -no-shell-escape ({cmd[:2]})")
+
+
+def test_fail_closed():
+    real = mc.sandbox_available
+    mc.sandbox_available = lambda: False
+    try:
+        mc.validate_visual({"code": "class X(Scene): pass"}, allow_code=True)
+        check(False, "raw code refused when sandbox-exec is unavailable (even with allowScripts)")
+    except mc.ScriptsDisabled:
+        check(True, "raw code refused when sandbox-exec is unavailable (even with allowScripts)")
+    finally:
+        mc.sandbox_available = real
+    check(isinstance(mc.sandbox_available(), bool), f"sandbox_available() helper exposed ({mc.sandbox_available()})")
 
 
 def test_remote_and_paths():
@@ -148,6 +217,8 @@ def test_remote_and_paths():
 if __name__ == "__main__":
     test_code_gate()
     test_template_injection()
+    test_tex_paranoid()
+    test_fail_closed()
     test_remote_and_paths()
     print(f"\n{'ALL OK' if not FAILS else f'{len(FAILS)} FAILED'}")
     sys.exit(1 if FAILS else 0)

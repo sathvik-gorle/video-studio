@@ -22,12 +22,13 @@ A spec visual of type `manim` is rendered at build time by `engine/prebuild.py`.
 Every render, template or code, runs with:
 - a minimal environment;
 - cwd and HOME set to the clip's cache dir;
-- on macOS, `sandbox-exec`, which denies network, writes outside that dir, and reads of home-directory files other than the Python install, the engine and fonts.
+- on macOS, `sandbox-exec`, which denies network, writes outside that dir, and reads of files under `/Users`, `/Volumes` and `/etc` other than the Python install, the engine, fonts and the TeX tree. Raw `code` is refused when `sandbox_available()` is false.
+- TeX in paranoid mode (`openin_any=p`, `openout_any=p`, `shell_escape=f`, `-no-shell-escape`). Paranoid mode blocks absolute writes and shell escape, but TeX Live still allows `\input` of absolute paths; the allowlist and the sandbox cover that.
 
 Template input is checked:
 - `args` must be plain JSON;
 - `fn` expressions go through `safemath.py`, an AST whitelist interpreter with no `eval`;
-- `M()` LaTeX refuses file and command primitives (`\input`, `\write`, `\catcode`, `^^`, …).
+- `M()` LaTeX is allowlisted: only known math commands, `\begin`/`\end` only for aligned, align\*, gathered, matrix variants, cases and array, and no `@`, `^^`, raw `#` or `%`. Rejected formulas render as Unicode text instead of failing the scene.
 
 `test_security.py` covers all of this.
 
