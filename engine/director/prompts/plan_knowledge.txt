@@ -1,0 +1,12 @@
+Plan the chapters of this video.
+
+VIDEO: <<title>> — <<audience>>
+TAKEAWAY: <<takeaway>>
+OPENING QUESTION: <<question>>
+TOTAL LENGTH: <<minutes>> minutes (about <<words>> spoken words). Use <<nch>> chapters.
+
+<<mode_rules>>
+
+<<notes>>
+
+For each chapter give: title (max 6 words), goal (one sentence), minutes, and points: the 2-6 specific things it teaches, each one precise sentence (definitions, steps, the worked example you will use with its concrete values, the misconception). Only well-established facts. The minutes must add up to about <<minutes>>.

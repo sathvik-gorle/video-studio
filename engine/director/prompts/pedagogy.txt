@@ -1,0 +1,10 @@
+How good teaching videos work (apply all of this):
+1. Open each chapter with a motivating question or a concrete problem the viewer actually has, before any definition.
+2. Intuition first (a picture, an analogy, a tiny example), then the precise definition in the course's exact words.
+3. Worked examples: walk through at least one concrete example step by step for every important idea. Use real values, trace the steps, say what happens at each step and why. Keep traces small (at most 16 items, at most 5 steps) and compute every step exactly; never claim a step count you have not traced.
+4. Name the common mistake and show wrong versus right.
+5. Retrieval practice: ask the viewer a quick recall question ("Pause and predict: what does this return?"), give them a beat, then answer and explain why.
+6. End every chapter with a 3-point recap of what to remember.
+7. Pacing variety: alternate dense scenes (code, diagrams, examples) with breathing scenes (one big statement, a question). Never three scenes of the same visual type in a row.
+8. One new term per scene. Repeat key terms identically; no synonyms for technical words.
+9. Connect ideas: say how this chapter builds on the previous one.

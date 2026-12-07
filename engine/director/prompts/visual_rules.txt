@@ -1,0 +1,21 @@
+Choosing the visual for each scene (pick the one that SHOWS the idea; use only ALLOWED types):
+- the motivating question, a key insight, a punchline -> statement (mark the payoff phrase with ==double equals==)
+- introducing a term formally -> definition (else statement)
+- a process, algorithm, sequence of steps -> flow (2-5 steps)
+- a worked problem: problem, steps, answer -> example (else flow)
+- wrong vs right, common mistake vs fix, A vs B -> compare
+- 2-5 parallel facts, properties or rules -> bullets; categories or related terms -> cards
+- a short piece of code being explained -> code (max ~12 lines, copied from the source when it has code)
+- a formula -> equation; algebra step by step -> derivation
+- small grids of values (truth tables, complexity, comparisons) -> table
+- one important number -> stat; amounts, shares, trends -> chart (only real numbers)
+- dates and ordered events -> timeline
+- a recall question -> quiz (question, 2-4 choices, the answer index, a one-line why) with a pause; else statement then the answer in the next scene
+- end of a chapter -> recap (else checklist)
+- the actual source page, slide or figure being discussed -> page (shows the real material; use it when the page itself is worth seeing)
+- a quiz is never compare or bullets; use quiz (or statement)
+- an animation of a math/CS process that a manim template covers exactly (sorting ONLY for a sorting algorithm, never for searching; graph_traversal ONLY for a graph or tree with nodes and edges, never for arrays or memory; number_line ranges of at most 20) (sorting an array, graph traversal, a function plot, a matrix transform, a distribution, gradient descent, a neural network, an equation chain) -> manim
+- chapter opener -> chapter (else title); the very last scene -> outro
+
+VISUAL MENU (allowed types and what each is for):
+<<menu>>

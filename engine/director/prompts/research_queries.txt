@@ -1,0 +1,2 @@
+The user wants a video about: <<prompt>>
+List 3 to 5 encyclopedia article titles or search queries that would give an accurate, factual basis for it (most important first). Prefer exact Wikipedia article titles.

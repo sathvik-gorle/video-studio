@@ -1,0 +1,15 @@
+Outline the teaching beats of one chapter.
+
+VIDEO: <<title>> — <<audience>>
+CHAPTER <<n>> of <<nch>>: <<chapter>> (about <<seconds>> seconds, about <<words>> words of narration)
+CHAPTER GOAL: <<goal>>
+PREVIOUS CHAPTER: <<prev>>
+NEXT CHAPTER: <<next>>
+
+POINTS TO TEACH (id: text):
+<<points>>
+
+<<pedagogy>>
+
+Return at most <<max_beats>> beats in teaching order (about 9-15 seconds each; merge small ideas). Each beat: kind (hook | question | intuition | definition | explain | example | trace | mistake | quiz | answer | show_source | connect | recap | outro), idea (one precise sentence of what this beat says or shows, with concrete values for examples), point_ids (which points it teaches), seconds (its share of the <<seconds>> seconds).
+Requirements: start with a question or hook; at least one worked example or trace with concrete values per core point; <<quiz_rule>>; finish with a recap beat<<outro_rule>>. Every point id must be used by at least one beat.

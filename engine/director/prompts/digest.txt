@@ -1,0 +1,15 @@
+Extract the teachable content from this part of the source material so a later step can plan a video that leaves nothing important out.
+
+VIDEO: <<title>> — <<audience>>
+
+SOURCE MATERIAL (part <<part>> of <<parts>>):
+<<text>>
+
+For each distinct concept, definition, rule, code pattern, example, formula, warning or exam tip in this text, return one point. Rules:
+- text: the point in one or two precise sentences, using the source's exact terms (and its code identifiers, numbers and definitions verbatim where they matter). Self-contained: a reader without the source must understand it.
+- importance: 3 = core idea the viewer must learn (anything the material frames as a topic, rule, definition or likely exam question); 2 = supporting detail or example; 1 = minor aside.
+- kind: concept | definition | rule | example | code | formula | warning | tip | fact
+- page: the page number where it appears (pages are marked like [page 4])
+- section: the section id it belongs to (marked like {sec: id})
+Also return figures: pages whose picture is worth showing on screen (a diagram, table, code listing, figure), each with page and why.
+Return between 3 and <<maxp>> points, in source order: if there are more, keep the most important (merge small related details). Do not invent anything.

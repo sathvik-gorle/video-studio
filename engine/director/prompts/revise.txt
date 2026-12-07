@@ -1,0 +1,10 @@
+The viewer asked for a change to this video. Decide exactly which scenes must change.
+
+CHANGE REQUEST: "<<request>>"
+
+SCENES (id | chapter | visual | narration):
+<<scenes>>
+
+Return:
+- edits: list of {id: scene id, action: rewrite | delete | insert_after, instruction: what this scene should now say/show}. Touch as few scenes as possible. Use insert_after to add new scenes after a given id.
+- settings: changes to whole-video settings only if requested (theme, voice, speed, music mood); empty strings otherwise.

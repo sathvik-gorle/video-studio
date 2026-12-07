@@ -1,0 +1,8 @@
+Rewrite the narration of these scenes so the chapter is about <<target>> words in total (now <<current>>). <<direction>>
+Keep the meaning, the facts, the order and the teaching beats; keep each scene's narration short and spoken. Keep every phrase that a visual cue relies on (listed per scene) word for word.
+
+CHAPTER: <<chapter>>
+SCENES:
+<<scenes>>
+
+Return scenes: [{"n": scene number, "say": new narration}] for every scene listed.

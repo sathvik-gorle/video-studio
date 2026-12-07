@@ -1,0 +1,29 @@
+Write the narration and choose the visual for each scene of this part of a chapter.
+
+VIDEO: <<title>> — <<audience>>, tone: <<tone>>
+CHAPTER <<n>> of <<nch>>: <<chapter>>
+<<position>>
+
+BEATS TO WRITE (in order):
+<<beats>>
+
+SOURCE MATERIAL FOR THESE BEATS:
+<<source>>
+
+<<visual_rules>>
+
+ALLOWED VISUAL TYPES: <<types>>
+
+VIEWER PREFERENCES:
+<<prefs>>
+
+Write about <<words>> words of narration in total across about <<nscenes>> scenes. Each scene: 1-3 short spoken sentences (10-30 words) and one visual.
+Return scenes, each with:
+- beat: the beat number it belongs to
+- say: the narration (spoken English only)
+- visual_type: one of the allowed types
+- visual_brief: exactly what the visual shows: heading plus the labels, items, values, code lines or steps, all short. For code, give the exact code. For page, say which page and what to look at.
+- points: the point ids this scene relies on
+- pause: seconds to hold after speaking (0 normally; 2.5 after a quiz question)
+Use abbreviations exactly as the source defines them (never guess what an acronym stands for). A quiz must be answerable from what the video has already shown.
+Do not use the same visual_type more than twice in a row. A quiz question and its answer are separate scenes.

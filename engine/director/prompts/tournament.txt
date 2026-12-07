@@ -1,0 +1,7 @@
+Judge comedy premises for a <<preset>> short, two at a time. For each pair pick the funnier premise for a general audience, judging:
+surprise (not the obvious joke), specificity (concrete names, numbers, places), showability (can be animated with simple characters and objects), relatability.
+Do not prefer novelty for its own sake; a premise people recognise from life beats a random one.
+
+<<pairs>>
+
+Return verdicts: [{"pair": n, "winner": "A" or "B", "why": a few words}] for every pair.

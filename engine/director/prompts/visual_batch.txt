@@ -1,0 +1,19 @@
+Fill in the on-screen visuals for these consecutive scenes of one chapter. Each scene already has its visual type; return one visual per scene with that exact type and its scene number n.
+
+VIDEO: <<title>>   CHAPTER: <<chapter>>
+
+<<scenes>>
+
+TYPE NOTES:
+<<type_notes>>
+
+SOURCE FACTS (only use numbers, code and terms from here or the narration):
+<<source>>
+
+Rules:
+- Use only facts stated in the narration or SOURCE FACTS. Never add complexity classes, numbers, names or claims that are not there.
+- Heading: at most 7 words. Items: at most 12 words each. Distil the narration to keywords; never paste whole sentences.
+- Accent the key word with **double asterisks** where it helps (at most once per item).
+- cue fields are optional: if used, 1-4 words copied EXACTLY from that scene's narration; the item appears when that phrase is spoken.
+- Every visual must show what its own scene says, not the neighbouring scenes.
+- Return {"visuals": [...]} with one entry for every scene listed.

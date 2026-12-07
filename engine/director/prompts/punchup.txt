@@ -1,0 +1,11 @@
+Punch up this comedy short script (premise: <<premise>>), then score it honestly.
+
+SCRIPT (numbered lines, one per scene):
+<<script>>
+
+Punch-up rules:
+- put the funny word last in its sentence; cut every word before a punchline that is not needed
+- replace vague words with names and numbers; one idea per line
+- plant 2 details early and pay them off; never explain the joke; the tag must reference something earlier
+- keep about <<words>> words in total and the same number of lines
+Return lines: [{"n": line number, "say": new line}] for every line, and scores 1-5 for: hook_by_1_5s, every_line_showable, escalation_escalates, turn_surprising_but_fair, length_within_preset, no_cloned_meme, not_mean_spirited.

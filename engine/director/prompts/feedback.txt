@@ -1,0 +1,13 @@
+A viewer reacted to a video made by this studio. Turn the reaction into concrete, reusable lessons for future videos, and decide whether they also want this specific video changed.
+
+VIDEO: <<title>> (mode: <<mode>>, <<minutes>> min, theme <<theme>>, voice <<voice>>)
+RATING: <<rating>>
+REACTION: "<<feedback>>"
+
+LESSONS ALREADY STORED (do not repeat these):
+<<existing>>
+
+Return:
+- lessons: 0-4 lessons. Each: note (specific and actionable, e.g. "lecture videos: put a code trace after every new Java construct", not "user liked it"), scope: global (applies to all videos) | mode (applies to <<mode>> videos) | engine (a rendering/visual production lesson). Skip anything already stored or too vague to act on.
+- about_this_video: true if the reaction asks for changes to this particular video
+- change_request: if about_this_video, a precise instruction of what to change in this video; else empty

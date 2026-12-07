@@ -1,0 +1,19 @@
+Fill in the on-screen visual for one scene.
+
+VIDEO: <<title>>   CHAPTER: <<chapter>>
+NARRATION OF THIS SCENE (spoken while the visual is on screen):
+"<<say>>"
+
+WHAT THE VISUAL SHOULD SHOW: <<brief>>
+VISUAL TYPE: <<type>> — <<use_for>>
+<<type_notes>>
+<<example>>
+SOURCE FACTS (only use numbers, code and terms from here or the narration):
+<<source>>
+
+Rules:
+- Use only facts stated in the narration or SOURCE FACTS. Never add complexity classes, numbers, names or claims that are not there.
+- Heading: at most 7 words. Items: at most 12 words each. No sentences copied whole from the narration; distil them to keywords.
+- Accent the key word with **double asterisks** where it helps (at most once per item).
+- cue fields are optional: if you use one, it must be 1-4 words copied EXACTLY from the narration above, and the item appears when that phrase is spoken. Prefer cueing items to the words that introduce them.
+- Use only the fields of the schema.

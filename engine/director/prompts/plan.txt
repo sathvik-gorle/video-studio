@@ -1,0 +1,17 @@
+Plan the chapters of this video so that every important point of the material is covered, with length budgeted by importance.
+
+VIDEO: <<title>> — <<audience>>
+TAKEAWAY: <<takeaway>>
+TOTAL LENGTH: <<minutes>> minutes (about <<words>> spoken words). Aim for <<nch>> chapters.
+
+ALL POINTS (id [importance] kind (page): text):
+<<points>>
+
+<<mode_rules>>
+
+Rules:
+- Group points into chapters that follow a sensible teaching order (usually the source order; prerequisites first).
+- <<budget_rule>> Include importance-2 points only where they help teach a core point. Importance-1 points are optional.
+- minutes per chapter proportional to how much there is to teach (core concepts with examples need more time). The minutes must add up to about <<minutes>>.
+- Chapter titles: max 6 words, concrete ("Recursion on lists", not "Part 2").
+- goal: what the viewer can do after the chapter, one sentence.

@@ -1,0 +1,1 @@
+MODE: narrated version of a slide deck. Follow the deck's order slide by slide. For every slide, first show the slide itself (page visual) while giving the gist, then, if the slide has real content, one or two scenes that explain it with a clean visual (diagram, flow, bullets, code). Never skip a content slide; title-only or "Questions?" slides get one short line or are merged.

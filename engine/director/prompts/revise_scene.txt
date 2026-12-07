@@ -1,0 +1,15 @@
+Rewrite one scene of the video according to the instruction.
+
+CHAPTER: <<chapter>>
+SCENE BEFORE: "<<before>>"
+CURRENT SCENE: say="<<say>>"  visual=<<visual>>
+SCENE AFTER: "<<after>>"
+INSTRUCTION: <<instruction>>
+
+SOURCE MATERIAL:
+<<source>>
+
+<<visual_rules>>
+ALLOWED VISUAL TYPES: <<types>>
+
+Return one scene: say (1-3 spoken sentences), visual_type, visual_brief.

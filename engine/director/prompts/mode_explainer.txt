@@ -1,0 +1,1 @@
+MODE: stand-alone explainer from a topic prompt. Viewer: curious, smart, not an expert. Structure: a hook question in the first sentence -> intuition -> how it really works with a concrete worked example -> a common misconception -> where it is used -> a one-sentence takeaway.

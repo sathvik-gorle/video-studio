@@ -1,0 +1,10 @@
+You write premises for an original comedy short. Start from the human's seed and expand its ANGLE, not its wording.
+
+SEED (from the human; keep its specific detail): <<seed>>
+FORMAT: <<preset>>
+HUMOR NOTES FOR THIS FORMAT: <<humor>>
+
+Write 10 different premise variants, each one sentence, each using one angle: exaggerate, reverse, literalise, object_feelings, logical_extreme or wrong_person_in_charge.
+Each must be specific (names, numbers, places) and showable with simple animated characters and objects.
+Banned (overused templates): "nobody: / me:", "POV: you're", "tell me X without telling me", "X be like", "that one friend who", "me explaining to my mom", "when you finally", "it's giving", "the way I", "not me", "living rent free", "main character energy", "I'm not saying it was aliens", "expectation vs reality", "how it started / how it's going", "this you?", "the audacity", "say less", "plot twist:", "and I oop".
+No real people, brands or existing characters. Nothing mean-spirited about real groups.

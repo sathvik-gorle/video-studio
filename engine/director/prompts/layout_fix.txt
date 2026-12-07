@@ -1,0 +1,5 @@
+This on-screen visual overflows or collides with the captions. Make its text shorter so it fits: headings at most 5 words, items at most 7 words, at most 4 items. Keep the same type, meaning and cues (cue values must stay exact phrases from the narration). Return the full visual object.
+
+NARRATION: "<<say>>"
+PROBLEMS: <<problems>>
+VISUAL: <<visual>>

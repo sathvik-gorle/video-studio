@@ -1,0 +1,19 @@
+Write the creative brief for this video.
+
+REQUEST FROM THE USER: <<prompt>>
+MODE: <<mode>>
+TARGET LENGTH: <<minutes>> minutes
+SOURCE MATERIAL OVERVIEW:
+<<overview>>
+
+VIEWER PREFERENCES:
+<<prefs>>
+
+Return JSON:
+- title: the video title (max 8 words, specific, no clickbait punctuation)
+- audience: who this is for, one line (e.g. "CIS 1200 students reviewing for midterm 2")
+- level: beginner | intermediate | advanced
+- takeaway: the one sentence the viewer should remember
+- motivating_question: the question that opens the video
+- tone: one line on voice and energy
+- assumptions: list of assumptions you made about what the user wants
