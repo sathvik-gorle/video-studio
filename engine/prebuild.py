@@ -33,7 +33,7 @@ def log(*a):
 
 def _walk(v, out, scene_idx):
     if isinstance(v, dict):
-        if v.get("type") in ("manim", "page", "figure", "model3d"):
+        if v.get("type") in ("manim", "page", "figure", "image", "model3d"):
             out.append((scene_idx, v))
         for k, x in v.items():
             if k in ("fallback",):
@@ -127,6 +127,7 @@ def prebuild(spec, project_dir, render_dir):
     for i, sc in enumerate(scenes):
         _walk(sc.get("visual"), found, i)
     if not found:
+        _sweep_static(scenes, pd, rd)
         return spec
     tl = {}
     try:
@@ -149,6 +150,8 @@ def prebuild(spec, project_dir, render_dir):
             elif kind == "figure":
                 pack = pack or _pack(pd)
                 _do_figure(v, pd, rd, pack, fps)
+            elif kind == "image":
+                _do_image(v, pd, rd)
             elif kind == "model3d":
                 models.append((i, v, sc))
             else:
@@ -159,6 +162,7 @@ def prebuild(spec, project_dir, render_dir):
     if jobs:
         _do_manim(jobs, spec, pd, rd, w, h, fps)
     _do_models(models, pd, rd)
+    _sweep_static(scenes, pd, rd)   # fallbacks (never walked above) + final src rule for figure/page/image
     log(f"prebuild: {len(found)} visual(s) prepared in {time.time() - t0:.1f}s")
     return spec
 
@@ -190,6 +194,7 @@ def _do_page(v, pd, rd, pack):
         pg.get_pixmap(matrix=pymupdf.Matrix(z, z), alpha=False).save(str(src), jpg_quality=84)
     dst = rd / "assets" / "pages" / src.name
     _link(src, dst)
+    v.pop("image", None)   # the runtime prefers src, but never keep a spec-supplied image URL around
     v["src"] = f"assets/pages/{src.name}"
     try:
         from PIL import Image
@@ -222,16 +227,15 @@ def _do_figure(v, pd, rd, pack, fps):
     rel = rel or v.get("path") or v.get("src")
     if not rel:
         raise FileNotFoundError(f"figure '{fid}' not in sources/pack.json")
-    if str(rel).startswith(("http:", "https:", "data:", "assets/")):
-        if str(rel).startswith("assets/") and ".." in str(rel):
+    if _ASSET_RE.match(str(rel)) and not from_spec:
+        return
+    _refuse_remote(rel, "figure")
+    if str(rel).startswith("assets/"):
+        if not _ASSET_RE.match(str(rel)):
             raise ValueError(f"figure path leaves the render assets: {str(rel)[:80]!r}")
         return
-    if from_spec:   # spec-named file: project-relative only (pack.json paths come from ingest)
-        src = project_file(pd, rel, ("sources", ""))
-    else:
-        p = Path(rel).expanduser()
-        cands = [p] if p.is_absolute() else [pd / "sources" / p, pd / p]
-        src = next((c for c in cands if c.exists()), None)
+    # spec-named or pack.json path: project-relative only (pack.json sits in the project and may be edited too)
+    src = project_file(pd, rel, ("sources", ""))
     if src is None:
         raise FileNotFoundError(f"figure file missing: {rel}")
     if src.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"):
@@ -249,6 +253,83 @@ def _do_figure(v, pd, rd, pack, fps):
         pass
 
 
+_ASSET_RE = re.compile(r"^assets/(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$")
+_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:|^//")
+_STATIC = ("figure", "page", "image")
+
+
+def _refuse_remote(src, what):
+    """Render is offline and deterministic: no http(s)/data/file/… URLs from the spec. Remote images must be fetched
+    first with `studio ingest <url>` (SSRF-checked) so they live in the project."""
+    s = str(src or "")
+    if _SCHEME_RE.match(s) or s.startswith("\\"):
+        raise ValueError(f"{what} src must be a project file, not a URL ({s[:60]!r}); "
+                         "download it into the project first with `studio ingest <url>`")
+
+
+def _do_image(v, pd, rd):
+    """`image` visual: copy a project file into render/assets/images/ (remote/absolute/.. srcs refused)."""
+    rel = v.get("src") or v.get("path")
+    if not rel:
+        raise FileNotFoundError("image visual has no src")
+    if str(rel).startswith("assets/"):
+        if not _ASSET_RE.match(str(rel)):
+            raise ValueError(f"image path leaves the render assets: {str(rel)[:80]!r}")
+        return
+    _refuse_remote(rel, "image")
+    src = project_file(pd, rel, ("", "sources", "assets"))
+    if src is None:
+        raise FileNotFoundError(f"image file missing: {str(rel)[:80]}")
+    if src.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"):
+        raise ValueError(f"unsupported image format {src.suffix}")
+    import hashlib
+    name = hashlib.sha1(str(src).encode()).hexdigest()[:8] + "-" + re.sub(r"[^A-Za-z0-9_.-]+", "-", src.name)
+    _link(src, rd / "assets" / "images" / name)
+    v.pop("path", None)
+    v["src"] = f"assets/images/{name}"
+
+
+def _sweep_static(scenes, pd, rd):
+    """Last pass over every scene visual *including* `fallback` subtrees (which the main walk skips and which
+    _fallback() produces after the fact): figure/page/image visuals that still need resolving go through the same
+    project_file()-checked handlers, then every such visual must end with src matching assets/… (no scheme, no
+    absolute path, no ..) or it is replaced by a statement."""
+    pack = [None]
+    def fix(v):
+        kind = v.get("type")
+        try:
+            src = v.get("src")
+            if not (isinstance(src, str) and _ASSET_RE.match(src) and (kind != "page" or "image" not in v)):
+                if kind == "page":
+                    pack[0] = pack[0] or _pack(pd)
+                    _do_page(v, pd, rd, pack[0])
+                elif kind == "figure":
+                    pack[0] = pack[0] or _pack(pd)
+                    _do_figure(v, pd, rd, pack[0], 30)
+                else:
+                    _do_image(v, pd, rd)
+            if not (isinstance(v.get("src"), str) and _ASSET_RE.match(v["src"])):
+                raise ValueError(f"unresolved {kind} src")
+            if not (rd / v["src"]).resolve().is_relative_to(rd.resolve()):
+                raise ValueError(f"{kind} src leaves the render dir")
+        except Exception as e:
+            log(f"  {kind} visual refused: {e}")
+            text = str(v.get("caption") or v.get("heading") or " ")[:200]
+            v.clear(); v.update({"type": "statement", "text": text, "_error": str(e)[:200]})
+
+    def walk(x):
+        if isinstance(x, dict):
+            if x.get("type") in _STATIC:
+                fix(x)
+            for y in list(x.values()):
+                walk(y)
+        elif isinstance(x, list):
+            for y in x:
+                walk(y)
+    for sc in scenes:
+        walk(sc.get("visual"))
+
+
 # ---------------------------------------------------------------------------------------------- manim
 def _do_manim(jobs, spec, pd, rd, w, h, fps):
     import manim_clip as mc
@@ -258,16 +339,19 @@ def _do_manim(jobs, spec, pd, rd, w, h, fps):
     logs = pd / "logs" / "manim"
     workers = max(1, min(len(jobs), int(os.environ.get("STUDIO_MANIM_WORKERS", max(1, min(6, (os.cpu_count() or 4) // 2))))))
     log(f"manim: {len(jobs)} clip(s), {workers} parallel, {w}x{h}@{fps}")
+    allow_code = spec.get("allowScripts") is True
 
     def one(job):
         i, v, sc, st = job
         dur = float(st.get("dur") or sc.get("dur") or 6.0)
         cues = st.get("cues") or {}
         phrases = st.get("phrases") or []
-        pal = mc.theme_palette(name, {**over, **(v.get("palette") or {})}) if v.get("palette") else base_pal
         try:
+            pal = mc.theme_palette(name, {**over, **dict(v.get("palette") or {})}) if v.get("palette") else base_pal
+            # raw `code` is arbitrary Python: only with the spec's top-level "allowScripts": true (like html `js`);
+            # render_clip validates before anything runs, and renders in a sandbox either way
             res = mc.render_clip(v, cache_root, w, h, fps, dur, cues, pal, phrases,
-                                 timeout=int(os.environ.get("STUDIO_MANIM_TIMEOUT", 900)))
+                                 timeout=int(os.environ.get("STUDIO_MANIM_TIMEOUT", 900)), allow_code=allow_code)
             return i, v, sc, res, None
         except Exception as e:
             return i, v, sc, None, e
@@ -281,6 +365,8 @@ def _do_manim(jobs, spec, pd, rd, w, h, fps):
                 logs.mkdir(parents=True, exist_ok=True)
                 lf = logs / f"{re.sub(r'[^A-Za-z0-9_-]+', '-', sid)}.log"
                 lf.write_text(f"scene {i + 1} ({sid}) manim {label}\n{err}\n\n{getattr(err, 'log', '')}")
+                if isinstance(err, mc.ScriptsDisabled):
+                    log(f"  MANIM REFUSED scene {i + 1} ({sid}): raw `code` not run — spec lacks \"allowScripts\": true")
                 log(f"  MANIM ERROR scene {i + 1} ({sid}, {label}): {err}")
                 log(f"    full log: {lf} — using a plain fallback visual")
                 new = _fallback(v, err)

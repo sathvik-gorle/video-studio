@@ -132,8 +132,24 @@ def CODE(text, size=26, color="fg"):
     return Text(str(text), font=MONO, font_size=size, color=C(color))
 
 
+_TEX_BAD = re.compile(r"\\(input|include|InputIfFileExists|write|openout|openin|read|immediate|csname|catcode|"
+                      r"def|edef|gdef|xdef|let|newcommand|renewcommand|providecommand|usepackage|special|directlua|"
+                      r"lowercase|uppercase|scantokens|endinput|jobname|shipout|everyjob|pdf\w*|tex\w*|"
+                      r"verbatiminput|lstinputlisting|includegraphics)(?![A-Za-z])|\^\^", re.I)
+
+
+def safe_latex(latex):
+    """Refuse TeX primitives that read/write files or build commands from text (template args are untrusted)."""
+    s = str(latex)
+    if len(s) > 2000 or _TEX_BAD.search(s):
+        raise ValueError(f"LaTeX not allowed in a template arg: {s[:60]!r}")
+    return s
+
+
 def M(latex, size=48, color="fg", **kw):
-    """Math: MathTex when LaTeX is installed, else a Unicode rendering in italic serif."""
+    """Math: MathTex when LaTeX is installed, else a Unicode rendering in italic serif.
+    The LaTeX string is checked by safe_latex() first (no \\input, \\write, \\catcode, ^^ escapes …)."""
+    latex = safe_latex(latex)
     if has_latex():
         try:
             return MathTex(latex, font_size=size, color=C(color), **kw)

@@ -16,27 +16,8 @@ import manim_lib as L
 from manim_lib import StudioScene, T, M, CODE, C, mix, fit, schedule, has_latex
 from manim_lib.catalog import CLASSES, ALIASES, resolve  # noqa: F401
 
-SAFE = {k: getattr(np, k) for k in ("sin", "cos", "tan", "exp", "log", "sqrt", "abs", "tanh", "arctan", "sinh", "cosh",
-                                     "floor", "ceil", "minimum", "maximum", "sign", "log2", "log10")}
-SAFE.update({"pi": np.pi, "e": np.e, "ln": np.log, "relu": lambda x: np.maximum(0, x),
-             "sigmoid": lambda x: 1 / (1 + np.exp(-x)), "max": np.maximum, "min": np.minimum})
-
-
-def make_fn(expr, vars=("x",)):
-    """Compile a math expression string like 'x**2 - 3*sin(x)'.
-    eval is restricted on purpose: every name in the bytecode (attributes included) must be a whitelisted
-    numpy function or a variable, builtins are empty and dunder access is refused. (Raw `code` manim
-    visuals are full Python by design — this only keeps template args to plain math.)"""
-    expr = str(expr).replace("^", "**")
-    if "__" in expr or "import" in expr or "lambda" in expr or ";" in expr:
-        raise ValueError(f"unsupported expression: {expr}")
-    code = compile(expr, "<fn>", "eval")
-    for name in code.co_names:
-        if name not in SAFE and name not in vars:
-            raise ValueError(f"unknown name '{name}' in expression {expr!r}")
-    def f(*a):
-        return float(eval(code, {"__builtins__": {}}, {**SAFE, **dict(zip(vars, a))}))
-    return f
+# Template math args ("fn") go through a whitelist AST interpreter, never Python eval: the spec is untrusted.
+from manim_lib.safemath import make_fn, MathError  # noqa: E402,F401
 
 
 def place(group, top):

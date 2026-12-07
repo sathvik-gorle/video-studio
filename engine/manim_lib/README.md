@@ -17,7 +17,19 @@ A spec visual of type `manim` is rendered at build time by `engine/prebuild.py`.
  "heading": "Derivatives", "caption": "tangent line sweep"}
 ```
 
-**Raw code form** (full Python, for one-off scenes):
+**Raw code form** (full Python, for one-off scenes). This form runs only when the spec has top-level `"allowScripts": true`, the same gate as the html visual's `js`. Without it the scene is refused before anything is written or executed, and its fallback is shown. Never set `allowScripts` for specs drafted from ingested or web content.
+
+Every render, template or code, runs with:
+- a minimal environment;
+- cwd and HOME set to the clip's cache dir;
+- on macOS, `sandbox-exec`, which denies network, writes outside that dir, and reads of home-directory files other than the Python install, the engine and fonts.
+
+Template input is checked:
+- `args` must be plain JSON;
+- `fn` expressions go through `safemath.py`, an AST whitelist interpreter with no `eval`;
+- `M()` LaTeX refuses file and command primitives (`\input`, `\write`, `\catcode`, `^^`, …).
+
+`test_security.py` covers all of this.
 
 ```json
 {"type": "manim", "scene": "Pulse", "code": "class Pulse(StudioScene):\n    def construct(self):\n        c = Circle(color=C('acc'))\n        self.beat(self.cue('circle', .5), Create(c))\n        self.finish()"}

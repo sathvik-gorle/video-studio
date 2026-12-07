@@ -150,11 +150,13 @@ def build_file(code, duration, cues, palette, args, phrases, w, h, fps):
         "import manim_lib as studio_lib\n"
         "from manim_lib import *\n"
         f"DURATION = {float(duration)!r}\n"
-        f"CUES = {json.dumps(cues or {})}\n"
-        f"PHRASES = {json.dumps(phrases or [])}\n"
-        f"PALETTE = {json.dumps(palette)}\n"
-        f"ARGS = json_args = __import__('json').loads({json.dumps(json.dumps(args or {}))})\n"
-        f"WIDTH, HEIGHT, FPS = {w}, {h}, {fps}\n"
+        "import json as _json\n"
+        # data is embedded only as a quoted JSON string literal and parsed at run time (never as Python source)
+        f"CUES = _json.loads({json.dumps(json.dumps(cues or {}))})\n"
+        f"PHRASES = _json.loads({json.dumps(json.dumps(phrases or []))})\n"
+        f"PALETTE = _json.loads({json.dumps(json.dumps(palette))})\n"
+        f"ARGS = json_args = _json.loads({json.dumps(json.dumps(args or {}))})\n"
+        f"WIDTH, HEIGHT, FPS = {int(w)}, {int(h)}, {int(fps)}\n"
         "studio_lib.setup(DURATION, CUES, PALETTE, ARGS, PHRASES)\n"
         "config.background_color = PALETTE['bg']\n\n"
     )
@@ -173,13 +175,108 @@ def _last_error(text):
     return re.sub(r"\s+", " ", msg.strip("│ ").strip())[:400]
 
 
-def render_clip(visual, cache_root, w, h, fps, duration, cues=None, palette=None, phrases=None, timeout=900):
-    """Render to cache_root/<key>/frames; returns dict(key, dir, count, seconds, cached)."""
+class ScriptsDisabled(ManimError):
+    """A raw-`code` manim visual in a spec without top-level "allowScripts": true."""
+
+
+MAX_ARGS_BYTES = 64 << 10
+
+
+def _check_json(x, path="args", depth=0):
+    """Template args must be plain JSON data (str/number/bool/null/list/dict with str keys), bounded in size."""
+    if depth > 8:
+        raise ManimError(f"{path}: nested too deeply")
+    if x is None or isinstance(x, (bool, str)):
+        return
+    if isinstance(x, (int, float)):
+        if isinstance(x, float) and not math.isfinite(x):
+            raise ManimError(f"{path}: non-finite number")
+        return
+    if isinstance(x, list):
+        for i, y in enumerate(x):
+            _check_json(y, f"{path}[{i}]", depth + 1)
+        return
+    if isinstance(x, dict):
+        for k, y in x.items():
+            if not isinstance(k, str):
+                raise ManimError(f"{path}: non-string key")
+            _check_json(y, f"{path}.{k}", depth + 1)
+        return
+    raise ManimError(f"{path}: {type(x).__name__} is not JSON data")
+
+
+def _safemath():
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("_studio_safemath", LIB / "safemath.py")
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    return m
+
+
+def validate_visual(visual, allow_code=False):
+    """Gate a manim visual from an untrusted spec. Templates: known name (manim_lib/catalog.py) + plain-JSON args,
+    math expressions checked by manim_lib/safemath.py. Raw `code` only when the spec opted in with allowScripts."""
+    if not isinstance(visual, dict):
+        raise ManimError("manim visual must be an object")
+    if visual.get("template"):
+        if not isinstance(visual["template"], str):
+            raise ManimError("manim template must be a name")
+        args = visual.get("args") or {}
+        if not isinstance(args, dict):
+            raise ManimError("manim args must be an object")
+        _check_json(args)
+        if len(json.dumps(args)) > MAX_ARGS_BYTES:
+            raise ManimError("manim args too large")
+        if "fn" in args:
+            sm = _safemath()
+            try:
+                sm.parse(args["fn"], ("x", "y"))
+            except sm.MathError as e:
+                raise ManimError(f"args.fn rejected: {e}") from None
+        for k in ("palette",):
+            if visual.get(k) is not None:
+                _check_json(visual[k], k)
+        return "template"
+    if visual.get("code"):
+        if not allow_code:
+            raise ScriptsDisabled('raw manim `code` is disabled: the spec needs top-level "allowScripts": true '
+                                  '(use a "template" with "args" instead)')
+        if not isinstance(visual["code"], str):
+            raise ManimError("manim code must be a string")
+        if visual.get("scene") and not re.fullmatch(r"[A-Za-z_]\w{0,63}", str(visual["scene"])):
+            raise ManimError("manim scene must be a Python class name")
+        return "code"
+    raise ManimError("manim visual has neither 'template' nor 'code'")
+
+
+def _sandbox_argv(cmd, workdir):
+    """Wrap cmd in macOS sandbox-exec: no network, no writes outside workdir, no reads of home-directory files
+    except the Python install, this engine, user fonts and workdir. Returns cmd unchanged elsewhere."""
+    sb = Path("/usr/bin/sandbox-exec")
+    if sys.platform != "darwin" or not sb.exists() or os.environ.get("STUDIO_MANIM_NO_SANDBOX"):
+        return cmd
+    q = lambda p: '"' + str(p).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    home = Path.home().resolve()
+    reads = {Path(sys.prefix).resolve(), Path(sys.base_prefix).resolve(), Path(PY).resolve().parent.parent,
+             ENGINE.resolve(), Path(workdir).resolve(), home / "Library" / "Fonts"}
+    allow = " ".join(f"(subpath {q(p)})" for p in sorted(map(str, reads)))
+    prof = ("(version 1)(allow default)(deny network*)"
+            f"(deny file-write* (require-all (require-not (subpath {q(Path(workdir).resolve())}))"
+            " (require-not (subpath \"/dev\"))))"
+            f"(deny file-read-data (subpath {q(home)}))"
+            f"(allow file-read-data {allow})")
+    return [str(sb), "-p", prof] + list(cmd)
+
+
+def render_clip(visual, cache_root, w, h, fps, duration, cues=None, palette=None, phrases=None, timeout=900,
+                allow_code=False):
+    """Render to cache_root/<key>/frames; returns dict(key, dir, count, seconds, cached).
+    Raw `code` visuals raise ScriptsDisabled unless allow_code (the spec's allowScripts) is true."""
+    validate_visual(visual, allow_code)
     code, scene = scene_source(visual)
     palette = palette or DEFAULT_PALETTE
     args = visual.get("args") or {}
     duration = max(.5, float(duration))
-    scale = float(visual.get("scale", os.environ.get("STUDIO_MANIM_SCALE", 1.0)))
+    scale = min(2.0, max(.1, float(visual.get("scale", os.environ.get("STUDIO_MANIM_SCALE", 1.0)))))
     rw, rh = int(round(w * scale / 2) * 2), int(round(h * scale / 2) * 2)
     src = build_file(code, duration, cues, palette, args, phrases, rw, rh, fps)
     key = clip_key(src + scene, rw, rh, fps, duration)
@@ -199,11 +296,16 @@ def render_clip(visual, cache_root, w, h, fps, duration, cues=None, palette=None
     d.mkdir(parents=True)
     (d / "scene.py").write_text(src)
     t0 = time.time()
-    env = dict(os.environ, PYTHONPATH=str(ENGINE) + os.pathsep + os.environ.get("PYTHONPATH", ""), PYTHONWARNINGS="ignore")
+    # minimal environment (no inherited secrets), cwd + HOME + caches inside the clip's cache dir, sandboxed
+    (d / "tmp").mkdir()
+    env = {"PATH": "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Library/TeX/texbin", "HOME": str(d),
+           "TMPDIR": str(d / "tmp"), "XDG_CACHE_HOME": str(d / "tmp"), "MPLCONFIGDIR": str(d / "tmp"),
+           "LANG": os.environ.get("LANG", "en_US.UTF-8"), "PYTHONPATH": str(ENGINE), "PYTHONWARNINGS": "ignore",
+           "PYTHONDONTWRITEBYTECODE": "1"}
     cmd = [PY, "-m", "manim", "render", "scene.py", scene, "-r", f"{rw},{rh}", "--fps", str(fps), "--format", "mp4",
            "--media_dir", "media", "-o", "clip", "--disable_caching", "-v", "WARNING", "--progress_bar", "none"]
     try:
-        r = subprocess.run(cmd, cwd=d, capture_output=True, text=True, timeout=timeout, env=env)
+        r = subprocess.run(_sandbox_argv(cmd, d), cwd=d, capture_output=True, text=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
         raise ManimError(f"manim timed out after {timeout}s", "")
     out = (r.stdout or "") + "\n" + (r.stderr or "")
@@ -225,6 +327,7 @@ def render_clip(visual, cache_root, w, h, fps, duration, cues=None, palette=None
     if anim > duration + .1:
         log(f"  note: animation is {anim:.1f}s but the scene is {duration:.1f}s — truncated (use DURATION/self.beat to pace it)")
     shutil.rmtree(d / "media", ignore_errors=True)   # keep only frames + scene.py + log
+    shutil.rmtree(d / "tmp", ignore_errors=True)
     m = {"key": key, "count": count, "fps": fps, "w": rw, "h": rh, "duration": duration, "anim_seconds": round(anim, 2),
          "seconds": round(time.time() - t0, 1), "scene": scene}
     meta.write_text(json.dumps(m))
@@ -268,7 +371,7 @@ def cmd_manim_test(a):
     root = home / "manim-test"
     t0 = time.time()
     try:
-        res = render_clip(visual, root / "cache", w, h, a.fps, a.dur, cues, pal)
+        res = render_clip(visual, root / "cache", w, h, a.fps, a.dur, cues, pal, allow_code=True)  # user's own file
     except ManimError as e:
         print(f"[studio] MANIM ERROR: {e}", file=sys.stderr)
         if e.log:
