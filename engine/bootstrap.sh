@@ -6,12 +6,18 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 VS="${STUDIO_HOME:-$HOME/VideoStudio}"
 mkdir -p "$VS/bin" "$VS/models" "$VS/projects"
 
+if ! command -v ffmpeg >/dev/null 2>&1; then   # the engine needs ffmpeg + ffprobe
+  if [ "$(uname -s)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then brew install ffmpeg
+  elif command -v apt-get >/dev/null 2>&1 && [ "$(id -u)" = "0" ]; then apt-get update -qq && apt-get install -y -qq ffmpeg
+  else echo "[bootstrap] please install ffmpeg (brew install ffmpeg / apt-get install ffmpeg)"; fi
+fi
+
 PY=""
 if [ -x "$VS/.venv/bin/python" ]; then PY="$VS/.venv/bin/python"
 elif [ "$(uname -s)" = "Darwin" ] && command -v uv >/dev/null 2>&1; then uv venv -q --python 3.12 "$VS/.venv" && PY="$VS/.venv/bin/python"
 else PY="$(command -v python3)"; fi   # Linux / cloud sandbox: use the system Python (it usually has a browser already)
 
-PKGS="kokoro-onnx soundfile numpy scipy pillow playwright latex2mathml"
+PKGS="kokoro-onnx soundfile numpy scipy pillow playwright"
 if [ "$(uname -s)" = "Darwin" ] && [ "$(uname -m)" = "arm64" ]; then PKGS="$PKGS mlx-whisper sounddevice"; fi
 echo "[bootstrap] installing python packages…"
 if [ "$PY" = "$VS/.venv/bin/python" ] && command -v uv >/dev/null 2>&1; then uv pip install -q --python "$PY" $PKGS
