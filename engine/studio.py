@@ -35,7 +35,7 @@ THEMES = {  # fallback only when engine/runtime/catalog.json is missing (the cat
 }
 SR = 24000
 MSR = 44100
-RENDER_SALT = "core-render-3"   # bump to invalidate every cached render unit
+RENDER_SALT = "core-render-5"   # bump to invalidate every cached render unit
 UNIT_SECONDS = 10               # render cache/resume granularity (seconds of video per unit)
 # top-level spec keys that never change a rendered frame (excluded from render cache keys)
 NONVISUAL = {"chapters", "scenes", "voice", "music", "pronounce", "targetSeconds", "thumbnailAt", "gapComma", "gapSentence",
@@ -151,6 +151,81 @@ def _load_chapter_file(pd, c, k):
     if isinstance(d, list):
         return c.get("title"), d
     return c.get("title") or d.get("title"), d.get("scenes") or []
+
+
+# ----------------------------------------------------------------------------- script trust
+# Whether a spec may run code (html `js` in the runtime, raw Manim `code` in prebuild) is NEVER read from the spec.
+# It comes only from the CLI (`--allow-scripts`) or a `.studio-trust` marker written by `studio trust`, which holds
+# the sha256 of video.json + its chapter files and is void as soon as any of them changes.
+TRUST_FILE = ".studio-trust"
+_TRUST = {"flag": False, "unsandboxed": False}  # set only by main() from CLI flags
+
+
+def spec_digest(pd):
+    pd = Path(pd)
+    h = hashlib.sha256()
+    vf = pd / "video.json"
+    data = vf.read_bytes() if vf.exists() else b""
+    h.update(b"video.json\0" + data + b"\0")
+    try:
+        raw = json.loads(data or b"{}")
+    except json.JSONDecodeError:
+        raw = {}
+    for k, c in enumerate(raw.get("chapters") or []):
+        if isinstance(c, dict) and c.get("file"):
+            f = Path(c["file"]).expanduser()
+            f = f if f.is_absolute() else pd / f
+            h.update(f"chapter{k}:{c['file']}\0".encode() + (f.read_bytes() if f.exists() else b"<missing>") + b"\0")
+    return h.hexdigest()
+
+
+def spec_scripts(spec):
+    """{'js': n html scenes with js, 'code': n manim scenes with raw code} in a resolved spec."""
+    n = {"js": 0, "code": 0}
+    for sc in spec.get("scenes") or []:
+        v = sc.get("visual") or {}
+        if not isinstance(v, dict):
+            continue
+        if v.get("js"):
+            n["js"] += 1
+        if v.get("code") and v.get("type") in ("manim", None, "code"):
+            n["code"] += 1
+    return n
+
+
+def trust_state(pd):
+    f = Path(pd) / TRUST_FILE
+    if not f.exists():
+        return {"trusted": False, "marker": False, "stale": False}
+    ok = f.read_text().split()[:1] == [spec_digest(pd)]
+    return {"trusted": ok, "marker": True, "stale": not ok}
+
+
+def scripts_allowed(pd):
+    return bool(_TRUST["flag"]) or trust_state(pd)["trusted"]
+
+
+def sandbox_available():
+    """Same condition manim_clip uses to wrap raw code in an OS sandbox."""
+    try:
+        if str(ENGINE) not in sys.path:
+            sys.path.insert(0, str(ENGINE))
+        from ext import manim_clip
+        return manim_clip._sandbox_argv(["true"], str(Path.cwd())) != ["true"]
+    except Exception:
+        return sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").exists()
+
+
+def cmd_trust(pd, on=True):
+    f = pd / TRUST_FILE
+    if not on:
+        f.unlink(missing_ok=True); log("untrusted:", pd.name, "(scripts will not run)"); return
+    n = spec_scripts(resolve_spec(pd))
+    print(f"{pd.name}: {n['js']} html scene(s) with custom js, {n['code']} manim scene(s) with raw Python code")
+    if n["code"] and not sandbox_available():
+        print("  note: no OS sandbox here — raw manim code still needs --allow-scripts-unsandboxed at build time")
+    f.write_text(spec_digest(pd) + "\n")
+    log(f"trusted {pd.name}: scripts run until video.json or a chapter file changes")
 
 
 def resolve_spec(pd, spec=None):
@@ -394,24 +469,70 @@ def trim(x, thr=0.012, keep=0.03):
 
 
 # ----------------------------------------------------------------------------- tts
+def _voice_over(cfg, v):
+    """cfg updated by a voice override: "am_puck" or {"voice":…, "speed":…, "style":…, "engine":…}."""
+    if not v:
+        return cfg
+    if isinstance(v, str):
+        return dict(cfg, voice=v)
+    if isinstance(v, dict):
+        return dict(cfg, **{k: v[k] for k in ("voice", "speed", "style", "engine", "voice_id", "model") if k in v})
+    return cfg
+
+
+def scene_lines(spec, sc, base):
+    """[(who, text, cfg)] spoken in a scene: `lines` (multi-voice, cast lookup) or `say` (scene `voice` override)."""
+    if sc.get("lines"):
+        cast = spec.get("cast") or {}
+        out = []
+        for ln in sc["lines"]:
+            if not isinstance(ln, dict) or not str(ln.get("say", "")).strip():
+                continue
+            who = ln.get("who")
+            cfg = _voice_over(_voice_over(base, sc.get("voice")), cast.get(who) if who is not None else None)
+            cfg = _voice_over(cfg, {k: ln[k] for k in ("voice", "speed", "style") if k in ln})
+            out.append((who, str(ln["say"]), cfg))
+        return out
+    return [(None, sc.get("say", ""), _voice_over(base, sc.get("voice")))] if sc.get("say") else []
+
+
 def tts_plan(spec, quiet=True):
-    """Phrases per scene with their cache keys (cheap: no synthesis)."""
-    tts = TTS(voice_cfg(spec), quiet=quiet)
+    """Phrases per scene with their cache keys (cheap: no synthesis). Cache keys are per phrase and include the
+    voice settings, so default-voice phrases keep their keys and each cast voice caches separately."""
+    base = voice_cfg(spec)
+    tts = TTS(base, quiet=quiet)
+    keys = {}
+
+    def vkey(cfg):
+        j = json.dumps(cfg, sort_keys=True)
+        if j not in keys:
+            keys[j] = tts.key() if cfg == base else TTS(cfg, quiet=True).key()
+        return keys[j]
     pron = spec.get("pronounce", {})
-    per = [split_phrases(sc.get("say", "")) for sc in spec["scenes"]]
+    per = []
+    for sc in spec["scenes"]:
+        ph = []
+        for li, (who, text, cfg) in enumerate(scene_lines(spec, sc, base)):
+            ph += [(t, e, who, li if sc.get("lines") else None, cfg) for t, e in split_phrases(text)]
+        per.append(ph)
     flat = [p for ph in per for p in ph]
     plan, k = [], 0
     for ph in per:
         row = []
-        for ptext, endsent in ph:
+        for ptext, endsent, who, li, cfg in ph:
             say = ptext
             for a, b in pron.items():
                 say = re.sub(r"\b" + re.escape(a) + r"\b", b, say)
             prev = flat[k - 1][0] if k > 0 else ""
             nxt = flat[k + 1][0] if k + 1 < len(flat) else ""
             k += 1
-            row.append({"text": ptext, "end": endsent, "say": say, "prev": prev, "next": nxt,
-                        "h": hashlib.sha1((tts.key() + "|" + say).encode()).hexdigest()[:16]})
+            item = {"text": ptext, "end": endsent, "say": say, "prev": prev, "next": nxt,
+                    "h": hashlib.sha1((vkey(cfg) + "|" + say).encode()).hexdigest()[:16]}
+            if cfg != base:
+                item["cfg"] = cfg
+            if li is not None:
+                item["who"], item["line"] = who, li
+            row.append(item)
         plan.append(row)
     return tts, plan
 
@@ -420,12 +541,29 @@ _TW = {}
 
 
 def _tts_init(cfg, threads):
+    if os.environ.get("STUDIO_LOW_POWER") == "1":
+        be_gentle()
     _TW["t"] = TTS(cfg, quiet=True, threads=threads)
+    _TW["threads"] = threads
+
+
+def _tts_for(cfg):
+    """A TTS for this phrase's voice; Kokoro voices share one loaded model per process."""
+    base = _TW["t"]
+    if not cfg:
+        return base
+    j = json.dumps(cfg, sort_keys=True)
+    if j not in _TW:
+        t = TTS(cfg, quiet=True, threads=_TW.get("threads"))
+        if t.engine == "kokoro" and base.engine == "kokoro":
+            t._k = base._kokoro()
+        _TW[j] = t
+    return _TW[j]
 
 
 def _tts_job(job):
-    h, say, prev, nxt = job
-    return h, trim(_TW["t"].synth(say, prev, nxt))
+    h, say, prev, nxt, cfg = job
+    return h, trim(_tts_for(cfg).synth(say, prev, nxt))
 
 
 def synth_missing(pd, tts, plan, jobs=None):
@@ -435,7 +573,7 @@ def synth_missing(pd, tts, plan, jobs=None):
     for row in plan:
         for p in row:
             if p["h"] not in seen and not (cache / f"{p['h']}.wav").exists():
-                seen.add(p["h"]); missing.append((p["h"], p["say"], p["prev"], p["next"]))
+                seen.add(p["h"]); missing.append((p["h"], p["say"], p["prev"], p["next"], p.get("cfg")))
     if not missing:
         return 0
     total, done, t0 = len(missing), 0, time.time()
@@ -448,21 +586,24 @@ def synth_missing(pd, tts, plan, jobs=None):
     def tick():
         if done % 5 == 0 or done == total:
             progress("tts", done / total, f"voice {done}/{total} phrases")
-    ncpu = os.cpu_count() or 4
     if tts.engine == "kokoro" and total >= 6:
         import multiprocessing as mp
-        P = jobs or max(2, min(9, ncpu // 2, total))
+        P = jobs or max(1, min(default_workers("tts"), total))
         with mp.get_context("spawn").Pool(P, initializer=_tts_init, initargs=(tts.cfg, 2)) as pool:
             for h, a in pool.imap_unordered(_tts_job, missing, chunksize=1):
                 save(h, a); done += 1; tick()
     elif tts.engine in ("elevenlabs", "openai") and total > 1:
         from concurrent.futures import ThreadPoolExecutor
+        _TW.setdefault("t", tts)
+        for j in {json.dumps(m[4], sort_keys=True) for m in missing if m[4]}:
+            _tts_for(json.loads(j))  # build per-voice clients before threading
         with ThreadPoolExecutor(jobs or 4) as ex:
-            for h, a in ex.map(lambda j: (j[0], trim(tts.synth(j[1], j[2], j[3]))), missing):
+            for h, a in ex.map(lambda j: (j[0], trim(_tts_for(j[4]).synth(j[1], j[2], j[3]))), missing):
                 save(h, a); done += 1; tick()
     else:
+        _TW["t"], _TW["threads"] = tts, None
         for j in missing:
-            save(j[0], trim(tts.synth(j[1], j[2], j[3]))); done += 1; tick()
+            save(j[0], trim(_tts_for(j[4]).synth(j[1], j[2], j[3]))); done += 1; tick()
     log(f"  {total} phrases in {time.time() - t0:.0f}s")
     return total
 
@@ -546,7 +687,8 @@ def _tl_key(spec, tts, plan):
              [[sc.get("min"), sc.get("dur"), sc.get("pause"), sorted(find_cues(sc.get("visual", {}), set())), sc.get("id"), sc.get("_ch")] for sc in spec["scenes"]],
              float(spec.get("gapComma", 0.10)), float(spec.get("gapSentence", 0.24)), float(spec.get("sceneTail", 0.45)),
              float(spec.get("chapterPause", 0.6)) if spec.get("_paged") else 0.0, int(spec.get("fps", 30)),
-             int(spec.get("captionWords", 4 if fmt == "vertical" else 7)), spec["_chapters"], spec.get("_paged"), spec.get("endTail"), word_timing_mode(spec), "tl-3")
+             int(spec.get("captionWords", 4 if fmt == "vertical" else 7)), spec["_chapters"], spec.get("_paged"), spec.get("endTail"), word_timing_mode(spec), "tl-3",
+             *([[[[p.get("who"), p.get("line")] for p in row] for row in plan], float(spec.get("turnGap", 0.12))] if any("line" in p for row in plan for p in row) else []))
 
 
 def cmd_tts(pd, spec=None, jobs=None, dry=False):
@@ -565,6 +707,7 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
     fmt = spec.get("format", "landscape")
     fps = int(spec.get("fps", 30))
     gap_comma, gap_sent = float(spec.get("gapComma", 0.10)), float(spec.get("gapSentence", 0.24))
+    turn_gap = float(spec.get("turnGap", 0.12))
     head, tail = 0.18, float(spec.get("sceneTail", 0.45))
     ch_pause = float(spec.get("chapterPause", 0.6)) if spec.get("_paged") else 0.0
     chapters = spec["_chapters"]
@@ -583,9 +726,15 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
         start = tf / fps
         cur = head if si else 0.35
         ptl = []
-        for p in plan[si]:
+        for pi, p in enumerate(plan[si]):
             d = idx[p["h"]][0] / SR
-            ptl.append({"text": p["text"], "start": round(cur, 3), "end": round(cur + d, 3), "_h": p["h"], "_d": d})
+            if pi and "line" in p and p["line"] != plan[si][pi - 1].get("line"):
+                cur += turn_gap  # a breath between speakers
+            ent = {"text": p["text"], "start": round(cur, 3), "end": round(cur + d, 3), "_h": p["h"], "_d": d}
+            if "line" in p:
+                ent["who"], ent["line"] = p["who"], p["line"]
+                ent["voice"] = (p.get("cfg") or tts.cfg).get("voice")
+            ptl.append(ent)
             chunks.append((start + cur, p["h"]))
             cur += d + (gap_sent if p["end"] else gap_comma)
         if plan[si]:
@@ -646,8 +795,16 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
         if si in last_of_ch:
             dur += ch_pause
         nf = max(1, math.ceil(dur * fps - 1e-6))
-        scenes_tl.append({"id": sc.get("id", f"s{si+1}"), "start": round(start, 6), "dur": round(nf / fps, 6), "phrases": ptl, "cues": cues,
-                          "chapter": sc.get("_ch", 0)})
+        ent = {"id": sc.get("id", f"s{si+1}"), "start": round(start, 6), "dur": round(nf / fps, 6), "phrases": ptl, "cues": cues,
+               "chapter": sc.get("_ch", 0)}
+        if any("line" in p for p in ptl):  # multi-voice: per-line speaker + scene-local timing (captions, lip-flap)
+            lines = {}
+            for p in ptl:
+                L = lines.setdefault(p["line"], {"line": p["line"], "who": p["who"], "voice": p["voice"], "start": p["start"], "end": p["end"], "words": []})
+                L["end"] = p["end"]
+                L["words"] += [{"w": w, "s": round(a, 3), "e": round(b, 3)} for w, (a, b) in zip(p["text"].split(), p["_w"])]
+            ent["lines"] = [lines[k] for k in sorted(lines)]
+        scenes_tl.append(ent)
         for p in ptl:
             words = p["text"].split()
             wt = [{"w": w, "s": round(start + a, 3), "e": round(start + b, 3)} for w, (a, b) in zip(words, p.pop("_w"))]
@@ -657,7 +814,7 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
             size = math.ceil(len(wt) / n)
             for k in range(0, len(wt), size):
                 g = wt[k:k + size]
-                caps.append({"start": g[0]["s"], "end": g[-1]["e"], "words": g})
+                caps.append({"start": g[0]["s"], "end": g[-1]["e"], "words": g, **({"who": p["who"]} if "who" in p else {})})
         tf += nf
     end_tail = float(spec.get("endTail", 0.15 if fmt == "vertical" else 0.6))  # shorts end ~0.6 s after the last word
     total_f = tf + math.ceil(end_tail * fps - 1e-6)
@@ -789,11 +946,29 @@ def asset_digests(obj, base):
     return out
 
 
+# Chrome's JPEG screenshots are full-range BT.601 YCbCr (JFIF). YouTube and most players expect limited-range BT.709,
+# so convert explicitly (via planar RGB, so the matrix change is exact) and tag the stream.
+COLOR_VF = "scale=in_range=pc:in_color_matrix=bt601:out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p"
+COLOR_VF_RGB = "scale=out_range=tv:out_color_matrix=bt709:flags=accurate_rnd+full_chroma_int,format=yuv420p"
+
+
+def capture_fmt(spec=None):
+    """png (default: lossless, and measured ~1.6x faster end-to-end than jpeg q92) or jpeg."""
+    c = os.environ.get("STUDIO_CAPTURE") or (spec or {}).get("capture") or "png"
+    return c if c in ("jpeg", "png") else "png"
+COLOR_TAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+
+
 def encoder_cfg(spec=None):
     name = os.environ.get("STUDIO_ENCODER") or (spec or {}).get("encoder") or "x264"
-    if name == "videotoolbox" and sys.platform == "darwin":
-        return {"name": name, "args": ["-c:v", "h264_videotoolbox", "-q:v", "72", "-pix_fmt", "yuv420p", "-allow_sw", "1"]}
-    return {"name": "x264", "args": ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", "-threads", "4"]}
+    cap = capture_fmt(spec)
+    vf = os.environ.get("STUDIO_VF") or (COLOR_VF_RGB if cap == "png" else COLOR_VF)
+    if name == "videotoolbox" and sys.platform == "darwin":  # drafts only: 3-4x larger files at equal quality
+        return {"name": name, "capture": cap, "args": ["-vf", vf, "-c:v", "h264_videotoolbox", "-q:v", "72", "-allow_sw", "1", *COLOR_TAGS]}
+    # aq-mode=3 spends bits on flat dark areas (no banding on slate/lecture backgrounds); threads pinned → deterministic output
+    return {"name": "x264", "capture": cap, "args": ["-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+                                     "-x264-params", os.environ.get("STUDIO_X264", "aq-mode=3:aq-strength=0.8") + ":colorprim=bt709:transfer=bt709:colormatrix=bt709:range=tv",
+                                     "-threads", "4", *COLOR_TAGS]}
 
 
 def _page_html(css, js, overrides, name, s, tl, base=""):
@@ -827,7 +1002,7 @@ def local_tl(tl, pg):
     i0, i1 = pg["scenes"]
     sc = [dict(s, start=round(s["start"] - A, 6)) for s in tl["scenes"][i0:i1]]
     caps = [{"start": round(c["start"] - A, 4), "end": round(c["end"] - A, 4),
-             "words": [{"w": w["w"], "s": round(w["s"] - A, 4), "e": round(w["e"] - A, 4)} for w in c["words"]]}
+             "words": [{"w": w["w"], "s": round(w["s"] - A, 4), "e": round(w["e"] - A, 4)} for w in c["words"]], **({"who": c["who"]} if "who" in c else {})}
             for c in tl["captions"] if A - 1e-6 <= c["start"] < end - 1e-6]
     return {"total": pg["total"], "fps": tl.get("fps", 30), "scenes": sc, "captions": caps, "tts": tl.get("tts")}
 
@@ -849,19 +1024,58 @@ def unit_frames(spec, tl, fps):
     return int(max(1.0, min(UNIT_SECONDS, tl["total"] / (2 * default_workers()))) * fps)
 
 
-def _unit_keys(s_scenes, base, ltl, pg, f0, f1, fps, common, adig):
-    """Key for frames [f0,f1) of a page: everything that can change those pixels."""
+MIN_UNIT_SECONDS = 3.0  # scenes shorter than this share a unit with the next one (x264 + concat stay efficient)
+
+
+def page_units(ltl, frames, fps, U):
+    """Scene-aligned render units for one page: [(f0, f1, anchor_scene)], never straddling a scene start.
+    Long scenes split evenly into pieces of <= U frames; very short scenes merge into the following one."""
+    sc = ltl["scenes"]
+    starts = [min(frames, max(0, int(round(x["start"] * fps)))) for x in sc] + [frames]
+    segs = []  # (f0, f1, anchor)
+    for j in range(len(sc)):
+        a, b = starts[j], starts[j + 1]
+        if b <= a:
+            continue
+        if segs and (segs[-1][1] - segs[-1][0]) < MIN_UNIT_SECONDS * fps and segs[-1][1] == a:
+            f0, _, anc = segs.pop()
+            segs.append((f0, b, anc))
+        else:
+            segs.append((a, b, j))
+    if len(segs) > 1 and segs[-1][1] - segs[-1][0] < MIN_UNIT_SECONDS * fps:  # short tail joins the previous segment
+        f1 = segs.pop()[1]
+        f0, _, anc = segs.pop()
+        segs.append((f0, f1, anc))
+    if not segs:
+        segs = [(0, frames, 0)]
+    out = []
+    for f0, f1, anc in segs:
+        n = max(1, math.ceil((f1 - f0) / U))
+        cuts = [f0 + round((f1 - f0) * k / n) for k in range(n + 1)]
+        out += [(cuts[k], cuts[k + 1], anc) for k in range(n)]
+    return out
+
+
+def _unit_keys(s_scenes, base, ltl, pg, f0, f1, fps, common, adig, anchor=0):
+    """Key for frames [f0,f1) of a page: everything that can change those pixels, expressed relative to the
+    anchor scene's start — so a timing change elsewhere in the chapter does not invalidate this unit
+    (unless the progress bar is on: its fill depends on absolute page time, which `common` then carries)."""
     T = float(base.get("transitionDur", 0.5) if isinstance(base.get("transitionDur", 0.5), (int, float)) else 0.5)
     t0, t1 = f0 / fps, f1 / fps
     n = len(ltl["scenes"])
+    A = ltl["scenes"][anchor]["start"] if n else 0.0
+    FA = int(round(A * fps))
     labels = _labels(s_scenes)
     vis = []
     for j, sc in enumerate(ltl["scenes"]):
         a, b = sc["start"], sc["start"] + sc["dur"]
         if a < t1 and (b + T + 0.05 > t0 or j == n - 1):
-            vis.append([j, j == 0, j == n - 1, labels[j], s_scenes[j], sc, adig[j]])
-    caps = [c for c in ltl["captions"] if c["start"] < t1 + 0.1 and c["end"] + 0.1 > t0]
-    return H(common, f0, f1, vis, caps)
+            vis.append([j, j == 0, j == n - 1, labels[j], s_scenes[j], dict(sc, start=round(a - A, 6)), adig[j]])
+    caps = [{"start": round(c["start"] - A, 4), "end": round(c["end"] - A, 4),
+             "words": [{"w": w["w"], "s": round(w["s"] - A, 4), "e": round(w["e"] - A, 4)} for w in c["words"]], **({"who": c["who"]} if "who" in c else {})}
+            for c in ltl["captions"] if c["start"] < t1 + 0.1 and c["end"] + 0.1 > t0]
+    prog_abs = [FA, round(A * fps - FA, 6)] if base.get("progress", True) is not False else [round(A * fps - FA, 6)]
+    return H(common, f0 - FA, f1 - FA, prog_abs, vis, caps)
 
 
 def cmd_build(pd, spec=None, quiet=False):
@@ -879,8 +1093,16 @@ def cmd_build(pd, spec=None, quiet=False):
     if name not in themes:
         fb = default_theme(spec) if default_theme(spec) in themes else next(iter(themes))
         log(f"unknown theme {name}; using {fb}"); name = fb
+    trusted = scripts_allowed(pd)
+    if spec.get("allowScripts") and not trusted:
+        log('warning: video.json sets "allowScripts" but the project is not trusted — ignored (run `studio trust` or pass --allow-scripts)')
     raw = json.loads(json.dumps(spec))  # pre-prebuild copy, for source keys (status)
+    raw.pop("allowScripts", None)
     s = json.loads(json.dumps(spec))
+    s.pop("allowScripts", None)  # the file's value is never used
+    manim_ok = trusted and (_TRUST["unsandboxed"] or sandbox_available())
+    if trusted and not manim_ok and spec_scripts(s)["code"]:
+        log("warning: no OS sandbox available — raw manim code refused (pass --allow-scripts-unsandboxed to run it anyway)")
     s["_w"], s["_h"], s["_fps"] = w, h, fps
     s["_theme"] = {"name": name, "bg": th.get("bg") or themes[name]["bg"]}
     for sc in s["scenes"]:
@@ -900,11 +1122,13 @@ def cmd_build(pd, spec=None, quiet=False):
             if str(ENGINE) not in sys.path:
                 sys.path.insert(0, str(ENGINE))
             import prebuild
+            s["allowScripts"] = manim_ok  # prebuild: raw manim code only if trusted and sandboxed (or explicitly unsandboxed)
             prebuild.prebuild(s, pd, rd)
         except SystemExit:
             raise
         except Exception as e:
             die(f"prebuild failed: {type(e).__name__}: {e}")
+    s["allowScripts"] = trusted  # runtime: html js (runs inside Chrome's sandbox) only if trusted
     overrides = ""
     for k, var in (("accent", "--acc"), ("accent2", "--acc2"), ("bgColor", "--bg"), ("fg", "--fg")):
         if th.get(k):
@@ -936,16 +1160,10 @@ def cmd_build(pd, spec=None, quiet=False):
         rc = H(RENDER_SALT, H(css, js), rbase, enc, w, h, fps, len(ltl["scenes"]), prog, chap)
         adig = [asset_digests(sc.get("visual"), rd) for sc in s["scenes"][i0:i1]]
         rdig = [asset_digests(sc.get("visual"), pd) for sc in raw["scenes"][i0:i1]]
-        U = unit_frames(spec, tl, fps)
-        for f0 in range(0, pg["frames"], U):
-            f1 = min(pg["frames"], f0 + U)
-            if pg["frames"] - f1 < min(U // 2, fps * 2):  # don't leave a sliver unit at the end
-                f1 = pg["frames"]
+        for f0, f1, anc in page_units(ltl, pg["frames"], fps, unit_frames(spec, tl, fps)):
             units.append({"page": pg["i"], "html": str(hp), "f0": f0, "f1": f1, "g0": pg["f_start"] + f0, "g1": pg["f_start"] + f1,
-                          "key": _unit_keys(s["scenes"][i0:i1], base, ltl, pg, f0, f1, fps, pc, adig),
-                          "src": _unit_keys(raw["scenes"][i0:i1], rbase, ltl, pg, f0, f1, fps, rc, rdig)})
-            if f1 == pg["frames"]:
-                break
+                          "key": _unit_keys(s["scenes"][i0:i1], base, ltl, pg, f0, f1, fps, pc, adig, anc),
+                          "src": _unit_keys(raw["scenes"][i0:i1], rbase, ltl, pg, f0, f1, fps, rc, rdig, anc)})
     plan = {"w": w, "h": h, "fps": fps, "encoder": enc, "runtime": H(css, js), "total": tl["total"], "frames": sum(p["frames"] for p in pages),
             "tl_key": tl.get("key"), "pages": [{k: p[k] for k in ("i", "title", "start", "total", "frames", "scenes")} for p in pages],
             "units": units, "video_key": H([u["key"] for u in units])}
@@ -1131,6 +1349,8 @@ def _rworker(tasks, results, counter, gpu, w, h):
     import base64
     from playwright.sync_api import sync_playwright
     ppid = os.getppid()
+    if os.environ.get("STUDIO_LOW_POWER") == "1":
+        be_gentle()
     pw = sync_playwright().start()
     browser, cur = None, None
     try:
@@ -1150,7 +1370,7 @@ def _rworker(tasks, results, counter, gpu, w, h):
                 pg, cdp, fps = cur["pg"], cur["cdp"], task["fps"]
                 f0, f1 = task["f0"], task["f1"]
                 out = Path(task["out"]); tmp = out.with_name(out.stem + ".part.mp4")
-                ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "mjpeg", "-i", "-",
+                ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "png" if task["cap"] == "png" else "mjpeg", "-i", "-",
                                        *task["enc"], "-r", str(fps), "-video_track_timescale", str(fps * 1000), str(tmp)],
                                       stdin=subprocess.PIPE, stderr=subprocess.PIPE)
                 mask = None  # mask[k] = 1: frame f0+k is pixel-identical to the previous one → reuse the capture
@@ -1163,6 +1383,7 @@ def _rworker(tasks, results, counter, gpu, w, h):
                 elif cur["static"] == "pair":
                     mask = pg.evaluate("([a, b, fps]) => { const r = [0]; for (let f = a + 1; f < b; f++) r.push(window.__isStatic((f - 1) / fps, f / fps) ? 1 : 0); return r; }",
                                        [f0, f1, fps])
+                shot_args = {"format": "png", "optimizeForSpeed": True} if task["cap"] == "png" else {"format": "jpeg", "quality": 92, "optimizeForSpeed": True}
                 prev, lasth, st = None, None, {"captured": 0, "reused": 0, "identical": 0}
                 for f in range(f0, f1):
                     if prev is not None and mask and mask[f - f0]:
@@ -1171,7 +1392,7 @@ def _rworker(tasks, results, counter, gpu, w, h):
                         r = cdp.send("Runtime.evaluate", {"expression": f"window.seek({f / fps!r})", "awaitPromise": True})
                         if r.get("exceptionDetails"):
                             raise RuntimeError("seek failed: " + json.dumps(r["exceptionDetails"])[:500])
-                        data = base64.b64decode(cdp.send("Page.captureScreenshot", {"format": "jpeg", "quality": 92, "optimizeForSpeed": True})["data"])
+                        data = base64.b64decode(cdp.send("Page.captureScreenshot", shot_args)["data"])
                         st["captured"] += 1
                         hh = hashlib.md5(data).digest()
                         st["identical"] += hh == lasth
@@ -1224,15 +1445,95 @@ def _rworker(tasks, results, counter, gpu, w, h):
             pass
 
 
-def default_workers():
-    ncpu = os.cpu_count() or 4
+def _sysctl(name):
     try:
-        mem_gb = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
-    except (ValueError, OSError, AttributeError):
-        mem_gb = 8
-    # measured on an 18-core M5 Pro (GPU compositing): 8 workers ≈ best; more workers contend for CPU (x264 + JPEG)
-    n = max(1, min(ncpu // 2, 10) if use_gpu() else min(ncpu // 2 + 2, 12))
-    return max(1, min(n, int(mem_gb // 1.2)))
+        return int(subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=3).stdout.strip())
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return 0
+
+
+_MACHINE = {}
+
+
+def machine():
+    """Core topology, available memory (GB) and power state, probed once per process."""
+    if _MACHINE:
+        return _MACHINE
+    ncpu = os.cpu_count() or 4
+    pc = ec = 0
+    total = avail = 0.0
+    battery = lowpower = False
+    if sys.platform == "darwin":
+        pc, ec = _sysctl("hw.perflevel0.physicalcpu"), _sysctl("hw.perflevel1.physicalcpu")
+        total = _sysctl("hw.memsize") / 1e9
+        try:
+            vm = subprocess.run(["vm_stat"], capture_output=True, text=True, timeout=3).stdout
+            page = int(re.search(r"page size of (\d+)", vm).group(1))
+            pages = {k: int(v) for k, v in re.findall(r"Pages (free|inactive|speculative|purgeable):\s+(\d+)", vm)}
+            avail = sum(pages.values()) * page / 1e9
+            pm = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=3).stdout
+            battery = "Battery Power" in pm
+            lowpower = bool(re.search(r"lowpowermode\s+1", subprocess.run(["pmset", "-g"], capture_output=True, text=True, timeout=3).stdout))
+        except (AttributeError, OSError, subprocess.SubprocessError):
+            pass
+    else:
+        try:
+            mi = dict(re.findall(r"(\w+):\s+(\d+) kB", Path("/proc/meminfo").read_text()))
+            total, avail = int(mi["MemTotal"]) / 1e6, int(mi.get("MemAvailable", mi["MemFree"])) / 1e6
+        except (OSError, KeyError):
+            pass
+        try:
+            battery = any(Path(d, "online").read_text().strip() == "0" for d in Path("/sys/class/power_supply").glob("A*") if Path(d, "online").exists())
+        except OSError:
+            pass
+    if not total:
+        try:
+            total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 1e9
+        except (ValueError, OSError, AttributeError):
+            total = 8.0
+    _MACHINE.update(ncpu=ncpu, pcores=pc, ecores=ec, mem_total=round(total, 1), mem_avail=round(avail or total * 0.5, 1),
+                    battery=battery, lowpower_os=lowpower)
+    return _MACHINE
+
+
+def low_power():
+    """STUDIO_LOW_POWER=1/0 forces; otherwise auto: on battery or macOS Low Power Mode."""
+    v = os.environ.get("STUDIO_LOW_POWER", "auto").lower()
+    if v in ("1", "on", "true", "yes"):
+        return True
+    if v in ("0", "off", "false", "no"):
+        return False
+    m = machine()
+    return m["battery"] or m["lowpower_os"]
+
+
+def be_gentle():
+    """Low-power mode for this process and everything it spawns: lower CPU priority (nice 10, inherited by Chrome/ffmpeg).
+    Fewer workers (default_workers) is what saves the battery; PRIO_DARWIN_BG was measured to starve renders
+    (>10x slower on a busy machine), so it is not used."""
+    try:
+        os.setpriority(os.PRIO_PROCESS, 0, max(10, os.getpriority(os.PRIO_PROCESS, 0)))
+    except (OSError, AttributeError):
+        pass
+
+
+RENDER_GB, TTS_GB = 0.75, 0.7  # measured resident cost per render worker (Chrome tab + ffmpeg) / Kokoro process
+
+
+def default_workers(kind="render"):
+    """Workers sized by performance cores and *available* memory (not physical).
+    Measured on 6P+12E (M5 Pro): ~9 render workers is the knee; more contend for CPU (x264 + PNG decode)."""
+    m = machine()
+    if m["pcores"]:
+        n = m["pcores"] + m["ecores"] // 4
+    else:
+        n = m["ncpu"] // 2 + (0 if use_gpu() or kind == "tts" else 2)
+    n = min(n, 10 if kind == "render" else 9)
+    per = RENDER_GB if kind == "render" else TTS_GB
+    n = min(n, max(1, int((m["mem_avail"] - 1.5) / per)))
+    if low_power():
+        n = min(n, max(2, (m["pcores"] or m["ncpu"] // 2) // 2))
+    return max(1, n)
 
 
 def cmd_render(pd, workers=None, chapters=None, force=False):
@@ -1254,7 +1555,7 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
                                int(round((tl["chapters"][c - 1]["start"] + tl["chapters"][c - 1]["dur"]) * fps)) > u["g0"] for c in sel)
             if hit and (ud / f"{u['key']}.mp4").exists():
                 (ud / f"{u['key']}.mp4").unlink()
-    todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, enc=plan["encoder"]["args"]) for k, u in enumerate(units)
+    todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, enc=plan["encoder"]["args"], cap=plan["encoder"].get("capture", "jpeg")) for k, u in enumerate(units)
             if not (ud / f"{u['key']}.mp4").exists()]
     nframes = plan["frames"]
     tframes = sum(u["f1"] - u["f0"] for u in todo)
@@ -1325,9 +1626,11 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
     video = rd / "video.mp4"
     if not (video.exists() and vk.exists() and vk.read_text() == plan["video_key"]):
         lst = ud / "list.txt"
-        lst.write_text("".join(f"file '{u['key']}.mp4'\n" for u in units))
+        # exact per-unit durations: the demuxer would otherwise use the mp4 header's millisecond-rounded duration,
+        # which drifts by up to 0.7 ms per join for units that aren't whole milliseconds long
+        lst.write_text("".join(f"file '{u['key']}.mp4'\nduration {(u['f1'] - u['f0']) / plan['fps']:.9f}\n" for u in units))
         tmp = rd / "video.part.mp4"
-        run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", "-movflags", "+faststart", str(tmp)])
+        run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(tmp)])  # intermediate: mix remuxes with faststart
         os.replace(tmp, video)
         vk.write_text(plan["video_key"])
     live = {f"{u['key']}{x}" for u in units for x in (".mp4", ".json")}
@@ -1443,6 +1746,15 @@ def synth_section(dur, mood="focus", seed=1, transpose=0, order=(0, 1, 2, 3), pu
     return out
 
 
+def _music_job(a):
+    if os.environ.get("STUDIO_LOW_POWER") == "1":
+        be_gentle()
+    dur, mood, seed, tr, order, pulse, bright, fi, fo = a
+    import numpy as np
+    x = synth_section(dur, mood, seed, tr, order, pulse, bright, fade_in=fi, fade_out=fo)
+    return np.asarray(x, dtype=np.float32)
+
+
 def synth_music(total, mood="focus", seed=1):
     """Single-section bed (kept for short videos and for callers of the old API)."""
     x = synth_section(total + 1, mood, seed, fade_in=2.5, fade_out=3.5)
@@ -1506,26 +1818,31 @@ def cmd_music(pd, spec=None):
     key = H("synth-2", mood, seed, total, secs)
     if dst.exists() and key_f.exists() and key_f.read_text() == key:
         log(f"music: cached '{mood}' bed ({len(secs)} sections)"); progress("music", 1, "music cached"); return dst
-    mc = ad / "music_cache"; mc.mkdir(exist_ok=True)
+    shutil.rmtree(ad / "music_cache", ignore_errors=True)  # old raw-sample cache: regenerating in parallel is cheaper than 140 MB of .npy
     xf = 3.0  # crossfade between sections
     tmp = ad / "music.part.flac"
-    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(MSR), "-ac", "2", "-i", "-", "-c:a", "flac", str(tmp)],
-                          stdin=subprocess.PIPE)
     end_s = int(round(total * MSR))
-    buf, buf_start, used = None, 0, set()
+    jobs = []
     for k, sc in enumerate(secs):
         first, last = k == 0, k == len(secs) - 1
         s0 = 0 if first else int(round((sc["a"] - xf / 2) * MSR))
         s1 = end_s if last else int(round((sc["b"] + xf / 2) * MSR))
-        ck = H(mood, sc, s1 - s0, first, last)
-        cf = mc / f"{ck}.npy"
-        used.add(cf.name)
-        if cf.exists():
-            x = np.load(cf).astype(np.float32) / 32767
-        else:
-            x = synth_section((s1 - s0) / MSR + 0.01, mood, sc["seed"], sc["transpose"], sc["order"], sc["pulse"], sc["bright"],
-                              fade_in=2.5 if first else xf, fade_out=3.5 if last else xf)[: s1 - s0]
-            np.save(cf, (np.clip(x, -1, 1) * 32767).astype("<i2"))
+        jobs.append((s0, s1, ((s1 - s0) / MSR + 0.01, mood, sc["seed"], sc["transpose"], sc["order"], sc["pulse"], sc["bright"],
+                              2.5 if first else xf, 3.5 if last else xf)))
+    progress("music", 0.1, f"synthesizing {len(secs)} sections")
+    P = min(len(jobs), default_workers("tts"))
+    if P > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        import multiprocessing as mp
+        with ProcessPoolExecutor(P, mp_context=mp.get_context("spawn")) as ex:
+            parts = list(ex.map(_music_job, [j[2] for j in jobs]))
+    else:
+        parts = [_music_job(j[2]) for j in jobs]
+    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(MSR), "-ac", "2", "-i", "-", "-c:a", "flac", str(tmp)],
+                          stdin=subprocess.PIPE)
+    buf, buf_start = None, 0
+    for (s0, s1, _), x in zip(jobs, parts):
+        x = x[: s1 - s0]
         if buf is not None:
             cut = max(0, min(len(buf), s0 - buf_start))
             ff.stdin.write((np.clip(buf[:cut], -1, 1) * 32767).astype("<i2").tobytes())
@@ -1533,16 +1850,12 @@ def cmd_music(pd, spec=None):
             n = min(len(ov), len(x))
             x[:n] += ov[:n]
         buf, buf_start = x, s0
-        progress("music", (k + 1) / len(secs), f"music section {k + 1}/{len(secs)}")
     ff.stdin.write((np.clip(buf, -1, 1) * 32767).astype("<i2").tobytes())
     ff.stdin.close()
     if ff.wait() != 0:
         die("music encode failed")
     os.replace(tmp, dst)
     key_f.write_text(key)
-    for p in mc.glob("*.npy"):
-        if p.name not in used:
-            p.unlink()
     (ad / "music.wav").unlink(missing_ok=True)
     log(f"music: synthesized '{mood}' bed, {len(secs)} varied sections")
     return dst
@@ -1577,6 +1890,51 @@ def _slug(spec, pd):
     return re.sub(r"[^a-zA-Z0-9]+", "-", spec.get("title", pd.name)).strip("-")[:60] or "video"
 
 
+LOUD_TARGET = -14.0  # LUFS integrated
+LOUD_CEIL = -1.2     # limiter ceiling (dBFS at 4x oversampling) -> measures <= -1.0 dBTP after AAC
+
+
+def _shift_inputs(fc, n):
+    return re.sub(r"\[(\d+):a\]", lambda m: f"[{int(m.group(1)) + n}:a]", fc)
+
+
+def _has_sfx(spec):
+    return bool(spec.get("sfx")) or any(sc.get("sfx") for sc in spec.get("scenes", []))
+
+
+def sfx_track(pd, spec, tl):
+    """Optional SFX bed: engine/sfx.py render_track(spec, timeline, out_wav), cached by content hash. None when absent/unused."""
+    mod_f = ENGINE / "sfx.py"
+    if not mod_f.exists() or not _has_sfx(spec):
+        return None
+    out = pd / "audio" / "sfx.wav"
+    kf = pd / "audio" / "sfx.key"
+    sfx_spec = {"sfx": spec.get("sfx"), "scenes": [sc.get("sfx") for sc in spec.get("scenes", [])]}
+    key = H("sfx-1", file_digest(mod_f), sfx_spec, tl.get("key"), tl.get("total"))
+    if out.exists() and kf.exists() and kf.read_text() == key:
+        return out
+    try:
+        import importlib
+        if str(ENGINE) not in sys.path:
+            sys.path.insert(0, str(ENGINE))
+        mod = importlib.import_module("sfx")
+        if not hasattr(mod, "render_track"):
+            return None
+        progress("mix", 0.02, "rendering sound effects")
+        tmp = out.with_suffix(".part.wav")
+        res = mod.render_track(spec, tl, str(tmp))
+        if res is False or not tmp.exists():
+            return None
+        os.replace(tmp, out)
+        kf.write_text(key)
+        return out
+    except Exception as e:  # SFX must never break a mix
+        if os.environ.get("STUDIO_DEBUG"):
+            raise
+        log(f"warning: sfx skipped ({type(e).__name__}: {str(e)[:160]})")
+        return None
+
+
 def cmd_mix(pd, spec=None):
     spec = resolve_spec(pd, spec)
     tl = load_timeline(pd, spec, check=False)
@@ -1595,24 +1953,43 @@ def cmd_mix(pd, spec=None):
     txt, meta = write_chapters(pd, spec, tl, out)
     vkey = (pd / "render" / "video.key").read_text() if (pd / "render" / "video.key").exists() else str(video.stat().st_mtime_ns)
     mkey = (pd / "audio" / "music.key").read_text() if use_music and (pd / "audio" / "music.key").exists() else None
-    key = H("mix-2", vkey, tl.get("key"), file_digest(voice), mkey, mvol, meta.read_text(), total)
+    sfx = sfx_track(pd, spec, tl)
+    key = H("mix-3", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None, meta.read_text(), total)
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
         log("final: (cached)", final); progress("mix", 1, "mix cached"); return final
-    progress("mix", 0.05, "mixing audio")
-    inputs = ["-i", str(video), "-i", str(voice)]
-    if use_music:
+    progress("mix", 0.05, "measuring loudness")
+    inputs = ["-i", str(voice)]
+    fc = "[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120"
+    beds = []
+    if use_music:  # music ducks under the voice (sidechain)
         inputs += ["-i", str(music)]
-        fc = (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120,asplit=2[v][sc];"
-              f"[2:a]aresample=48000,volume={mvol}[m];"
-              f"[m][sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md];"
-              f"[v][md]amix=inputs=2:duration=first:normalize=0,apad,atrim=0:{total},loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+        fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}[m];"
+               f"[m][sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md]")
+        beds.append("[md]")
     else:
-        fc = f"[1:a]aresample=48000,aformat=channel_layouts=stereo,apad,atrim=0:{total},loudnorm=I=-14:TP=-1.5:LRA=11[a]"
-    mi = len(inputs) // 2
+        fc += "[v]"
+    if sfx:  # effects sit under the voice with no ducking
+        inputs += ["-i", str(sfx)]
+        fc += f";[{len(inputs) // 2 - 1}:a]aresample=48000,aformat=channel_layouts=stereo[fx]"
+        beds.append("[fx]")
+    fc += f";[v]{''.join(beds)}amix=inputs={1 + len(beds)}:duration=first:normalize=0,apad,atrim=0:{total}" if beds else f";[v]apad,atrim=0:{total}"
+    # pass 1: integrated loudness of the pre-master (fast: ~10x cheaper than single-pass dynamic loudnorm)
+    r = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-loglevel", "info", *inputs, "-filter_complex", fc + ",ebur128=framelog=quiet[a]",
+                        "-map", "[a]", "-f", "null", "-"], capture_output=True, text=True)
+    mI = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", r.stderr)
+    if r.returncode != 0 or not mI:
+        die(f"loudness measure failed:\n{r.stderr[-1500:]}")
+    I = float(mI[-1]) if mI[-1] != "-inf" else -70.0
+    gain = max(-20.0, min(30.0, LOUD_TARGET - I))
+    # pass 2: linear gain, then a 4x-oversampled (true-peak) brickwall limiter; latency-compensated so A/V sync holds
+    fc += (f",volume={gain:.2f}dB,aresample=192000,alimiter=limit={10 ** (LOUD_CEIL / 20):.4f}:attack=5:release=50:level=0:latency=1,"
+           f"aresample=48000[a]")
+    mi = len(inputs) // 2 + 1
     tmp = out / f".{slug}.part.mp4"
-    run(["ffmpeg", "-y", "-loglevel", "error", *inputs, "-f", "ffmetadata", "-i", str(meta), "-filter_complex", fc, "-map", "0:v", "-map", "[a]",
-         "-map_metadata", str(mi), "-map_chapters", str(mi), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+    progress("mix", 0.4, f"mastering (gain {gain:+.1f} dB)")
+    run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(video), *inputs, "-f", "ffmetadata", "-i", str(meta), "-filter_complex", _shift_inputs(fc, 1),
+         "-map", "0:v", "-map", "[a]", "-map_metadata", str(mi), "-map_chapters", str(mi), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
          "-movflags", "+faststart", "-t", str(total), str(tmp)])
     os.replace(tmp, final)
     kf.write_text(key)
@@ -1677,7 +2054,7 @@ def cmd_qa(pd):
     if m:
         checks.append(("loudness", f"{m[-1]} LUFS (target -14)", abs(float(m[-1]) + 14) < 2.5))
     sil = [(float(s), float(e)) for s, e in zip(re.findall(r"silence_start: (-?[\d.]+)", r.stderr), re.findall(r"silence_end: ([\d.]+)", r.stderr))]
-    planned = [(s["start"], s["start"] + s["dur"]) for s, sc in zip(tl["scenes"], spec["scenes"]) if not (sc.get("say") or "").strip()]
+    planned = [(s["start"], s["start"] + s["dur"]) for s, sc in zip(tl["scenes"], spec["scenes"]) if not (sc.get("say") or "").strip() and not sc.get("lines")]
     odd = [(s, e) for s, e in sil if not any(ps - 1 <= s and e <= pe + 1.5 for ps, pe in planned) and s > 1 and e < dur - 3]
     if spec.get("format") == "vertical":
         checks.append(("short length", f"{dur:.1f}s (hard max 180 s; ≤60 s is safest for Shorts/Reels/TikTok)", dur <= 180))
@@ -1692,7 +2069,7 @@ def cmd_qa(pd):
         sj = read_json(pd / "render" / "units" / f"{u['key']}.json")
         if sj and sj.get("runs") is not None:
             measured = True
-            off = u["g0"] - u["f0"]
+            off = u["g0"] - sj.get("f0", u["f0"])  # a reused (time-shifted) unit keeps the frame numbers it was rendered at
             for a_, b_ in sj["runs"]:
                 if runs and runs[-1][1] >= off + a_ - 1:
                     runs[-1][1] = max(runs[-1][1], off + b_)
@@ -1749,6 +2126,10 @@ def project_status(pd):
     tl = read_json(pd / "timeline.json")
     st = {"project": str(pd), "title": spec.get("title"), "scenes": len(spec["scenes"]), "chapters": [],
           "tts": {"phrases": len(hs), "cached": len(hs) - len(missing)}}
+    ts, n = trust_state(pd), spec_scripts(spec)
+    st["scripts"] = {"html_js": n["js"], "manim_code": n["code"], "trusted": ts["trusted"],
+                     "state": "trusted" if ts["trusted"] else ("untrusted (spec changed since `studio trust`)" if ts["stale"] else "untrusted"),
+                     "spec_sets_allowScripts": bool(spec.get("allowScripts"))}
     plan = read_json(pd / "render" / "plan.json") or {}
     if missing or not tl:
         st["timeline"] = "stale (narration not synthesized yet)" if missing else "missing"
@@ -1788,6 +2169,7 @@ def _status_units(pd, spec, tl):
     w, h = FORMATS.get(fmt, FORMATS["landscape"])
     css = (RUNTIME / "themes.css").read_text(); js = (RUNTIME / "runtime.js").read_text()
     raw = json.loads(json.dumps(spec))
+    raw.pop("allowScripts", None)
     rbase = {k: v for k, v in raw.items() if k not in NONVISUAL}
     enc = encoder_cfg(spec)
     pages, out = render_pages(raw, tl), []
@@ -1798,15 +2180,9 @@ def _status_units(pd, spec, tl):
         chap = {"index": pg["i"], "count": len(pages), "title": pg["title"], "titles": [q["title"] for q in pages]} if len(pages) > 1 else None
         rc = H(RENDER_SALT, H(css, js), rbase, enc, w, h, fps, len(ltl["scenes"]), prog, chap)
         rdig = [asset_digests(sc.get("visual"), pd) for sc in raw["scenes"][i0:i1]]
-        U = unit_frames(spec, tl, fps)
-        for f0 in range(0, pg["frames"], U):
-            f1 = min(pg["frames"], f0 + U)
-            if pg["frames"] - f1 < min(U // 2, fps * 2):
-                f1 = pg["frames"]
+        for f0, f1, anc in page_units(ltl, pg["frames"], fps, unit_frames(spec, tl, fps)):
             out.append({"g0": pg["f_start"] + f0, "g1": pg["f_start"] + f1,
-                        "src": _unit_keys(raw["scenes"][i0:i1], rbase, ltl, pg, f0, f1, fps, rc, rdig)})
-            if f1 == pg["frames"]:
-                break
+                        "src": _unit_keys(raw["scenes"][i0:i1], rbase, ltl, pg, f0, f1, fps, rc, rdig, anc)})
     return out
 
 
@@ -1821,12 +2197,118 @@ def cmd_status(pd, as_json=False):
         print(f"  {c.get('n', '-'):>2}. {c.get('start', ''):>8}  {c['title'][:40]:40s} {c['scenes']:>3} scenes  units {c.get('units', '?'):>7}  {c['render']}")
     if st.get("note"):
         print("  note:", st["note"])
+    sc = st["scripts"]
+    print(f"  scripts: {sc['state']}; spec has {sc['html_js']} html js / {sc['manim_code']} manim code scene(s)"
+          + (" — not run unless trusted" if (sc["html_js"] or sc["manim_code"]) and not sc["trusted"] else ""))
     for k in ("video", "music", "final"):
         if k in st:
             print(f"  {k}: {st[k]}")
     if "up_to_date" in st:
         print("  up to date" if st["up_to_date"] else "  needs `studio make` (only stale chapters re-render)")
     return st
+
+
+# ----------------------------------------------------------------------------- clean
+def _size(p):
+    p = Path(p)
+    if p.is_symlink() or p.is_file():
+        return p.lstat().st_size
+    return sum(f.lstat().st_size for f in p.rglob("*") if f.is_file() or f.is_symlink()) if p.exists() else 0
+
+
+def _human(n):
+    for u in ("B", "KB", "MB", "GB"):
+        if n < 1024 or u == "GB":
+            return f"{n:.0f} {u}" if u == "B" else f"{n:.1f} {u}"
+        n /= 1024
+
+
+def _last_activity(pd):
+    cands = [pd / "video.json", pd / "timeline.json", *(pd / "chapters").glob("*.json"), *(pd / "out").glob("*")]
+    return max([c.stat().st_mtime for c in cands if c.exists()] or [pd.stat().st_mtime])
+
+
+def clean_plan(pd, idle_days=None):
+    """[(path, reason)] of regenerable files. Never: out/ (finals), video.json, chapters/, assets/, sources, notes,
+    timeline.json, .studio-trust. Always-safe garbage, plus — for projects idle >= idle_days — every regenerable cache
+    except the TTS phrase cache (the expensive part; `make` rebuilds the rest from it)."""
+    pd = Path(pd)
+    out = []
+    add = lambda p, why: out.append((p, why)) if p.exists() or p.is_symlink() else None
+    for f in pd.rglob("*.part.*"):
+        if "out" not in f.relative_to(pd).parts[:1]:
+            add(f, "interrupted temp file")
+    add(pd / "audio" / "music_cache", "legacy raw music cache")
+    rd, ud = pd / "render", pd / "render" / "units"
+    plan = read_json(rd / "plan.json") or {}
+    live = {u["key"] for u in plan.get("units", [])}
+    idle = idle_days is not None and (time.time() - _last_activity(pd)) >= idle_days * 86400
+    if ud.exists():
+        for f in ud.iterdir():
+            if f.suffix in (".mp4", ".json") and (idle or not plan or f.stem not in live):
+                add(f, "render unit" + ("" if idle else " not in the current plan"))
+        add(ud / "list.txt", "concat list")
+    if plan and live and all((ud / f"{k}.mp4").exists() for k in live):
+        add(rd / "video.mp4", "assembled video (re-joined from units in <1 s)")
+        add(rd / "video.key", "assembled video key")
+    cache = pd / "audio" / "cache"
+    try:
+        spec = resolve_spec(pd)
+        _, ph = tts_plan(spec)
+        want = {p["h"] for row in ph for p in row}
+        for f in cache.glob("*.wav"):
+            if f.stem not in want:
+                add(f, "narration phrase no longer in the script")
+    except SystemExit:
+        pass
+    except Exception:
+        pass
+    if idle:
+        add(rd / "video.mp4", "assembled video"); add(rd / "video.key", "assembled video key")
+        add(pd / "audio" / "voice.wav", "narration track (rebuilt from phrase cache)")
+        for n in ("music.flac", "music.key", "sfx.wav", "sfx.key"):
+            add(pd / "audio" / n, "music/sfx bed (regenerated)")
+        add(pd / "qa", "QA frames/contact sheets")
+        add(pd / "cache", "prebuild caches (manim/3d clips)")
+        add(rd / "pages", "render pages"); add(rd / "assets", "render asset copies")
+    seen, res = set(), []
+    for p, why in out:
+        if p not in seen:
+            seen.add(p); res.append((p, why))
+    return res
+
+
+def cmd_clean(project=None, older_than=None, dry=False):
+    idle_days = None
+    if older_than:
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([dhw]?)", str(older_than).strip())
+        if not m:
+            die("--older-than wants e.g. 30d, 12h or 2w")
+        idle_days = float(m.group(1)) * {"d": 1, "": 1, "h": 1 / 24, "w": 7}[m.group(2)]
+    projects = [Path(project).expanduser().resolve()] if project else sorted(p for p in PROJECTS.iterdir() if (p / "video.json").exists())
+    grand = 0
+    for pd in projects:
+        if not (pd / "video.json").exists():
+            log(f"skip {pd}: not a project"); continue
+        items = clean_plan(pd, idle_days)
+        if not items:
+            continue
+        size = sum(_size(p) for p, _ in items)
+        grand += size
+        by = {}
+        for p, why in items:
+            by.setdefault(why, [0, 0]); by[why][0] += 1; by[why][1] += _size(p)
+        print(f"{pd.name}: {_human(size)}" + (" (dry run)" if dry else ""))
+        for why, (n, sz) in sorted(by.items(), key=lambda kv: -kv[1][1]):
+            print(f"    {_human(sz):>9}  {n:>4} × {why}")
+        if not dry:
+            for p, _ in items:
+                if p.is_dir() and not p.is_symlink():
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    p.unlink(missing_ok=True)
+    print(f"total: {_human(grand)} {'would be freed' if dry else 'freed'} across {len(projects)} project(s); finals, specs and sources untouched")
+    return grand
 
 
 # ----------------------------------------------------------------------------- misc commands
@@ -2031,7 +2513,10 @@ def cmd_doctor():
             pass
     chk("voice-prompt transcription", tx or os.environ.get("OPENAI_API_KEY"), "pip install mlx-whisper (Apple Silicon)")
     print("  · premium voice:", "ElevenLabs" if os.environ.get("ELEVENLABS_API_KEY") else ("OpenAI" if os.environ.get("OPENAI_API_KEY") else "not set (free Kokoro voice in use)"))
-    print("  · render workers:", default_workers(), f"(cpus {os.cpu_count()}, encoder {encoder_cfg()['name']})")
+    m = machine()
+    print("  · render workers:", default_workers(), "· tts workers:", default_workers("tts"),
+          f"({m['pcores']}P+{m['ecores']}E cores, {m['mem_avail']:.0f}/{m['mem_total']:.0f} GB free, encoder {encoder_cfg()['name']}, capture {capture_fmt()}"
+          f"{', low-power' if low_power() else ''})")
     print("  · prefs:", HOME / "prefs.json", "(found)" if (HOME / "prefs.json").exists() else "(none; built-in defaults)")
     print("  · projects:", PROJECTS)
     return ok
@@ -2097,18 +2582,28 @@ def main(argv=None):
     sp = ap.add_subparsers(dest="cmd", required=True)
     pj = argparse.ArgumentParser(add_help=False)
     pj.add_argument("--progress-json", action="store_true", help="print [[progress]] JSON lines")
+    pj.add_argument("--low-power", action="store_true", help="fewer workers at lower priority (auto when on battery; STUDIO_LOW_POWER=0 disables)")
+    ps = argparse.ArgumentParser(add_help=False)
+    ps.add_argument("--allow-scripts", action="store_true", help="run this spec's html js / raw manim code (only for specs you wrote or reviewed)")
+    ps.add_argument("--allow-scripts-unsandboxed", action="store_true", help="also run raw manim code when no OS sandbox is available (implies --allow-scripts)")
     sp.add_parser("doctor")
     a = sp.add_parser("new"); a.add_argument("slug"); a.add_argument("--format", default="landscape", choices=list(FORMATS)); a.add_argument("--theme")
     a = sp.add_parser("transcribe"); a.add_argument("audio")
     a = sp.add_parser("images"); a.add_argument("project"); a.add_argument("query"); a.add_argument("-n", type=int, default=4)
     a = sp.add_parser("tts", parents=[pj]); a.add_argument("project"); a.add_argument("--jobs", type=int, help="parallel synthesis processes")
-    for c in ("build", "music", "mix", "qa"):
+    for c in ("music", "mix", "qa"):
         a = sp.add_parser(c, parents=[pj]); a.add_argument("project")
-    a = sp.add_parser("preview", parents=[pj]); a.add_argument("project"); a.add_argument("--scenes"); a.add_argument("--chapters")
-    a = sp.add_parser("render", parents=[pj]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--chapters", help="force re-render of these chapters, e.g. 3,4"); a.add_argument("--force", action="store_true", help="ignore the render cache")
-    a = sp.add_parser("make", parents=[pj]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--open", action="store_true")
+    a = sp.add_parser("build", parents=[pj, ps]); a.add_argument("project")
+    a = sp.add_parser("trust", help="let this project's current spec run its scripts (void once video.json/chapters change)"); a.add_argument("project")
+    a = sp.add_parser("untrust", help="remove the trust marker"); a.add_argument("project")
+    a = sp.add_parser("preview", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--scenes"); a.add_argument("--chapters")
+    a = sp.add_parser("render", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--chapters", help="force re-render of these chapters, e.g. 3,4"); a.add_argument("--force", action="store_true", help="ignore the render cache")
+    a = sp.add_parser("make", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--open", action="store_true")
     a.add_argument("--chapters", help="force re-render (and preview) of these chapters, e.g. 3,4; everything else comes from cache"); a.add_argument("--no-preview", action="store_true")
     a = sp.add_parser("status"); a.add_argument("project"); a.add_argument("--json", action="store_true")
+    a = sp.add_parser("clean", help="delete regenerable caches (never finals, specs or sources)")
+    a.add_argument("--project"); a.add_argument("--older-than", help="also drop every cache of projects idle this long, e.g. 30d")
+    a.add_argument("--dry-run", action="store_true")
     a = sp.add_parser("learn", help='show [--json] | add "note" [--niche x] | edit <id> "text" | rm <id>')
     a.add_argument("action", choices=["show", "add", "edit", "rm"]); a.add_argument("note", nargs="?", help="note text (add) or note id (edit/rm)")
     a.add_argument("text", nargs="?", help="new text (edit)"); a.add_argument("--niche"); a.add_argument("--json", action="store_true")
@@ -2116,6 +2611,16 @@ def main(argv=None):
     load_extensions(sp)
     x = ap.parse_args(argv)
     _PROG["on"] = bool(getattr(x, "progress_json", False))
+    _TRUST["unsandboxed"] = bool(getattr(x, "allow_scripts_unsandboxed", False))
+    _TRUST["flag"] = bool(getattr(x, "allow_scripts", False)) or _TRUST["unsandboxed"]
+    if getattr(x, "low_power", False):
+        os.environ["STUDIO_LOW_POWER"] = "1"
+    if x.cmd in ("tts", "render", "make", "preview", "music", "mix") and low_power():
+        os.environ["STUDIO_LOW_POWER"] = "1"  # pin the decision for spawned workers
+        be_gentle()
+        m = machine()
+        log(f"low-power mode ({'forced' if getattr(x, 'low_power', False) else 'on battery' if m['battery'] else 'auto'}): "
+            f"{default_workers()} render workers at lower priority")
     if x.cmd not in core and hasattr(x, "func"):
         return x.func(x)
     if x.cmd == "doctor":
@@ -2126,9 +2631,13 @@ def main(argv=None):
         return cmd_transcribe(x.audio)
     if x.cmd == "learn":
         return cmd_learn(x.action, x.note, x.niche, x.json, x.text)
+    if x.cmd == "clean":
+        return cmd_clean(proj_dir(x.project) if x.project else None, x.older_than, x.dry_run)
     pd = proj_dir(x.project)
     if x.cmd == "status":
         return cmd_status(pd, x.json)
+    if x.cmd in ("trust", "untrust"):
+        return cmd_trust(pd, x.cmd == "trust")
     if x.cmd == "images":
         return cmd_images(pd, x.query, x.n)
     if x.cmd == "tts":
