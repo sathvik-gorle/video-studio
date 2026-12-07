@@ -378,3 +378,18 @@ the user hands over a paper, use `paper-in-60`. Themes must use solid, grid or p
   captions inside the safe band, and the end within 0.6 s of the last word.
 - **LOCAL / APP:** read `docs/research/shorts-presets.json` for the `short` mode picker; enforce the anti-template
   rule using the channel's last three spec files.
+
+---
+
+## 7. Entertainment shorts (added 2026-12-07)
+
+The shorts section is not only educational. For-fun animated formats have their own research and presets:
+`docs/research/shorts-entertainment.md` and `docs/research/shorts-entertainment-presets.json`. They cover:
+- the "In this town…" rule-story trend made with blocky low-poly 3D, which is almost certainly what "in my town" means;
+- stick-figure skits and action;
+- POV skits, objects with faces, and text-message stories;
+- low-poly diorama loops;
+- day-in-the-life parodies and ranking gags.
+
+That file also specifies the 2D rig (`rig2d`), the 3D scene layer (`scene3d`), the SFX synthesis bank and the
+comedy-writing loop for the local LLM.
