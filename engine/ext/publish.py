@@ -328,9 +328,14 @@ def _words(s):
     return set(re.findall(r"[a-z0-9']+", (s or "").lower()))
 
 
+# token-shaped strings never go into public metadata, whatever the script says
+SECRETISH = re.compile(r"(ya29\.[\w-]{20,}|1//[\w-]{20,}|GOCSPX-[\w-]{10,}|AIza[\w-]{30,}|sk-[A-Za-z0-9_-]{20,}|"
+                       r"gh[pousr]_[A-Za-z0-9]{30,}|eyJ[\w-]{15,}\.[\w-]{15,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b[A-Za-z0-9_-]{48,}\b)")
+
+
 def _safe_field(text, source_words):
     """Reject text with misleading phrases or capitalized names that are not in the video's own script/title."""
-    if not text or MISLEADING.search(text):
+    if not text or MISLEADING.search(text) or SECRETISH.search(text):
         return False
     for sent in re.split(r"(?<=[.!?])\s+|\n+", text):
         toks = re.findall(r"[#@]?[A-Za-z][A-Za-z0-9'’]*", sent)
@@ -364,6 +369,7 @@ def template_meta(spec, script):
     hook = sents[0] if sents else title
     summary = " ".join(sents[:3]) if sents else (spec.get("description") or title)
     tags = keywords(f"{title} {title} {script}")
+    title, hook, summary = (SECRETISH.sub("[removed]", x) for x in (title, hook, summary))
     return {"title": title, "hook": hook, "description": summary, "hashtags": tags,
             "pinned_comment": f"Which part of \"{_clean(title, 60)}\" should get a follow-up?", "source": "template"}
 

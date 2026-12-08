@@ -1522,6 +1522,20 @@ def selftest_fetch():
     return ok
 
 
+def _private_path(p):
+    """True for anything inside the studio's .secrets, .trust or publish folders (after resolving symlinks)."""
+    home = Path(os.environ.get("STUDIO_HOME") or Path.home() / "VideoStudio").expanduser().resolve()
+    try:
+        rp = Path(p).resolve()
+    except OSError:
+        return True
+    for name in (".secrets", ".trust", "publish"):
+        d = home / name
+        if rp == d or d in rp.parents:
+            return True
+    return False
+
+
 def resolve_inputs(items, sdir):
     """Expand directories/URLs/arXiv ids into [(kind, path, extra)]."""
     dl = sdir / "downloads"
@@ -1529,9 +1543,12 @@ def resolve_inputs(items, sdir):
     for it in items:
         p = Path(it).expanduser()
         if p.exists():
+            if _private_path(p):
+                log(f"  refusing {p.name}: the studio's secrets, trust and publish folders are never ingested")
+                continue
             if p.is_dir():
                 for f in sorted(p.rglob("*")):
-                    if f.is_file() and f.suffix.lower() in EXTS and not any(part.startswith(".") for part in f.relative_to(p).parts):
+                    if f.is_file() and not _private_path(f) and f.suffix.lower() in EXTS and not any(part.startswith(".") for part in f.relative_to(p).parts):
                         out.append((EXTS[f.suffix.lower()], f.resolve(), {}))
             elif p.suffix.lower() in EXTS:
                 out.append((EXTS[p.suffix.lower()], p.resolve(), {}))
