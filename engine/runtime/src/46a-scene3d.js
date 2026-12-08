@@ -78,16 +78,21 @@ const S3_SKIN = ['#f7d7bd', '#efc39d', '#dca57d', '#bc7f58', '#93603f', '#6b4630
 const S3_HAIRC = ['#2e2420', '#4a3226', '#7a4f2e', '#a8693a', '#d9b27a', '#9a9aa2', '#3a3a44', '#b8503c'];
 
 // ---------- three.js plumbing ----------
+// one WebGL context per pixel mode: full resolution with MSAA (toon, toy) and a no-AA one for low-res looks (ps2, ps1)
+function s3LookGL(T3, aa) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const r = new T3.WebGLRenderer({ canvas: c, antialias: aa, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  r.setPixelRatio(1); r.setSize(W, H, false); r.__w = W; r.__h = H;
+  r.outputColorSpace = T3.SRGBColorSpace; r.toneMapping = T3.NoToneMapping;
+  r.shadowMap.enabled = true; r.shadowMap.type = T3.PCFShadowMap;
+  return r;
+}
+// S3.renderer is a facade ({render(scene, cam), domElement}): 46e-scene3d-retro.js picks the context, internal size,
+// material look and blob shadows per world/scene, so the director code (46d) renders the same way for every look
 function s3Renderer(T3) {
   if (S3.renderer || S3.err) return S3.renderer;
-  try {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const r = new T3.WebGLRenderer({ canvas: c, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(1); r.setSize(W, H, false);
-    r.outputColorSpace = T3.SRGBColorSpace; r.toneMapping = T3.NoToneMapping;
-    r.shadowMap.enabled = true; r.shadowMap.type = T3.PCFShadowMap;
-    S3.renderer = r;
-  } catch (e) { S3.err = 'WebGL is not available (' + (e && e.message || e) + ')'; s3warn(S3.err); }
+  try { S3.renderer = s3LookRenderer(T3); }
+  catch (e) { S3.err = 'WebGL is not available (' + (e && e.message || e) + ')'; s3warn(S3.err); }
   return S3.renderer;
 }
 function s3Geo(key, make) {
@@ -126,13 +131,16 @@ function s3Grad(T3) {
 }
 function s3MatFn(T3, style) {
   return (hex, o = {}) => {
-    const key = [style, hex, o.basic ? 'b' : '', o.side || '', o.map ? o.map.uuid : '', o.own ? Math.random() : ''].join('|');
+    const key = [style, hex, o.basic ? 'b' : '', o.side || '', o.map ? o.map.uuid : '', o.tex || '', o.own ? Math.random() : ''].join('|');
     let m = o.own ? null : S3.mats.get(key); if (m) return m;
     const col = new T3.Color(hex);
     if (o.basic) m = new T3.MeshBasicMaterial({ color: col, map: o.map || null });
     else if (style === 'flat') m = new T3.MeshLambertMaterial({ color: col, flatShading: true, map: o.map || null });
     else m = new T3.MeshToonMaterial({ color: col, gradientMap: s3Grad(T3), map: o.map || null });
     if (o.side) m.side = o.side;
+    // look hints (46e): the source colour, and an optional surface texture for retro looks ('brick', 'asphalt', 'grass',
+    // 'fabric', 'paving', 'wood', 'plaster', 'tile', 'leaf', 'none'); without one the world palette decides
+    m.userData.hex = String(hex); if (o.tex) m.userData.rxTex = String(o.tex);
     if (!o.own) S3.mats.set(key, m);
     return m;
   };
@@ -153,6 +161,7 @@ function s3TextTex(T3, text, o = {}) {
 
 // ---------- kit: a tiny procedural toolbox bound to one world ----------
 function s3Kit(Wd) {
+  if (!Wd.look) s3LookWorld(Wd);   // 46e: resolves "look" for this world (outline, shadow size, fog) before anything is built
   const T3 = Wd.T3, G = s3Geos(T3), M = s3MatFn(T3, Wd.style), pal = Wd.pal;
   const mesh = (parent, geo, col, sx, sy, sz, x = 0, y = 0, z = 0, o = {}) => {
     const m = new T3.Mesh(geo, typeof col === 'string' ? M(col, o) : col);
