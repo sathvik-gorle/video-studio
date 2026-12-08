@@ -280,12 +280,20 @@ def sandbox_available():
         return sys.platform == "darwin" and Path("/usr/bin/sandbox-exec").exists()
 
 
+def _has_tty():
+    """A person at a terminal: stdin and stderr are TTYs and no agent marker is set."""
+    try:
+        return not os.environ.get("STUDIO_AGENT") and sys.stdin.isatty() and sys.stderr.isatty()
+    except (AttributeError, ValueError):
+        return False
+
+
 def cmd_trust(pd, on=True, yes=False):
     """Never call this from automation (`studio auto`, the app): it is the user's decision."""
     if not _trust_store_ok(pd):
         die("refusing: the trust store would be inside the project (check STUDIO_HOME)")
-    if on and os.environ.get("STUDIO_AGENT"):
-        die("refusing: an agent session (STUDIO_AGENT is set) cannot trust a project — run `studio trust` yourself in a terminal")
+    if on and not _has_tty():
+        die("refusing: trusting a project is done by a person at a terminal — run `studio trust` yourself (--yes only skips the question)")
     db, k = _trust_db(), str(Path(pd).resolve())
     if not on:
         if db.pop(k, None) is not None:
@@ -299,8 +307,6 @@ def cmd_trust(pd, on=True, yes=False):
     if n["code"] and not sandbox_available():
         print("  note: no OS sandbox here — raw manim code still needs --allow-scripts-unsandboxed at build time")
     if not yes:
-        if not sys.stdin.isatty():
-            die("refusing to trust without a terminal: run it yourself, or pass --yes")
         if input("Let this spec run its scripts? [y/N] ").strip().lower() not in ("y", "yes"):
             log("not trusted"); return
     if spec_digest(pd) != d0:
@@ -2784,9 +2790,10 @@ def main(argv=None):
     _PROG["on"] = bool(getattr(x, "progress_json", False))
     _TRUST["unsandboxed"] = bool(getattr(x, "allow_scripts_unsandboxed", False))
     _TRUST["flag"] = bool(getattr(x, "allow_scripts", False)) or _TRUST["unsandboxed"]
-    if os.environ.get("STUDIO_AGENT") and _TRUST["flag"]:
-        # headless agent runs (bin/vs) may not grant themselves script execution; only a prior `studio trust` counts
-        log("warning: --allow-scripts ignored in an agent session (STUDIO_AGENT is set)")
+    if _TRUST["flag"] and not _has_tty():
+        # fail closed: agents, the app and other automation have no terminal, so they cannot grant themselves
+        # script execution; only a `studio trust` a person ran earlier counts there
+        log("warning: --allow-scripts ignored (no terminal, or an agent session) — run `studio trust <project>` yourself first")
         _TRUST["flag"] = _TRUST["unsandboxed"] = False
     if getattr(x, "low_power", False):
         os.environ["STUDIO_LOW_POWER"] = "1"

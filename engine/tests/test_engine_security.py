@@ -21,8 +21,16 @@ check(not studio.trust_state(pd)["trusted"], "store entry not HMAC'd with the us
 # non-tty refusal, then --yes
 r = subprocess.run([sys.executable, studio.__file__, "trust", str(pd)], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=os.environ)
 check(r.returncode != 0 and "terminal" in (r.stdout + r.stderr), "`studio trust` refuses without a TTY")
+r = subprocess.run([sys.executable, studio.__file__, "trust", str(pd), "--yes"], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=os.environ)
+check(r.returncode != 0 and not studio.trust_state(pd)["trusted"], "`studio trust --yes` also refuses without a TTY (agents, automation)")
+check(not studio._has_tty(), "no TTY here, so --allow-scripts would be ignored")
+_tty = studio._has_tty; studio._has_tty = lambda: True          # stand in for a person at a terminal
+os.environ["STUDIO_AGENT"] = "1"
+check(not _tty(), "STUDIO_AGENT marks an agent session as not a terminal")
+del os.environ["STUDIO_AGENT"]
 studio.cmd_trust(pd, True, yes=True)
-check(studio.trust_state(pd)["trusted"], "trusted via store after `trust --yes`")
+studio._has_tty = _tty
+check(studio.trust_state(pd)["trusted"], "trusted via store after a terminal `trust --yes`")
 check(oct(os.stat(d).st_mode & 0o777) == "0o700" and oct(os.stat(d / "key").st_mode & 0o777) == "0o600" and oct(os.stat(f).st_mode & 0o777) == "0o600", "store dir 0700, key/trust.json 0600")
 (pd / "video.json").write_text((pd / "video.json").read_text().replace('"hi"', '"hi there"'))
 check(not studio.trust_state(pd)["trusted"] and studio.trust_state(pd)["stale"], "spec edit voids trust")
