@@ -32,6 +32,12 @@ TUNE_MOODS = {
     "chase": "frantic comedy chase: xylophone 16th-note runs, banjo off-beats, tuba oom-pah, light snare (minor, ~160-176 bpm)",
     "sad": "tiny fake-emotional moment: broken-chord piano and a vibrato violin (minor, ~62-70 bpm), no drums",
     "lofi": "relaxed swung loop for cozy dioramas: e-piano 7th/9th chords, sine bass, soft kick/snare, sparse bell lead (~76-84 bpm)",
+    "slowed": "slowed + reverb Y2K dance (PS2 parody flagship): a ~90-104 bpm minor dance loop rendered and slowed to 0.8x (~72-83 bpm, "
+              "pitched down), detuned supersaw pads, plaintive gliding 'ooh' formant lead, deep sub, slowed break or four-on-floor "
+              "with soft clap, sidechain breathing, dark low-pass, long lush reverb, tape wobble",
+    "dreamcore": "near-beatless washed pads, music-box arpeggio and a faint 'ooh', slowed 0.8x into a long reverb with tape wobble; loading screens",
+    "y2k_trance": "the un-slowed parent: bright ~136-140 bpm trance-pop, 16th saw-pluck arpeggio, off-beat bass, four-on-floor, saw lead; montages",
+    "jungle_slow": "atmospheric slowed jungle: a seeded chopped break at ~160-170 bpm slowed 0.8x, warm 9th pads, sub, gliding 'ooh', long reverb",
 }
 
 MAJOR = (0, 2, 4, 5, 7, 9, 11)
@@ -94,6 +100,34 @@ MOOD_DEF = {
                  g=dict(lead=0.55, harm=0.4, chord=0.6, bass=0.75, perc=0.45)),
 }
 
+_WAVE = dict(rt60=3.2, wet=0.45, wobble=True, lp=6500, fo=0.25, duck=0.45)
+MOOD_DEF.update({
+    "slowed": dict(bpm=(88, 104), slow=0.8, keys=(64, 66, 62, 65), scale=MINOR, harmonic=False, seventh=1, end=6,
+                   A=(0, 5, 2, 6), A2=(0, 5, 2, 6), B=(3, 5, 0, 6), B2=(5, 6, 0, 0),
+                   lead="vox", glide=True, center=9, chord="supersaw", ccenter=3, bass="sub", boct=-2, comp="padloop",
+                   drums=("slowbreak", "slow4"), vocab=V_SPARSE, art=0.95, grace=0.0, chroma=0.0, trill=0.0, thirds=False,
+                   swing=0.0, verb=0.0, rev=_WAVE, g=dict(lead=0.5, harm=0.35, chord=0.35, bass=0.6, perc=0.9)),
+    "dreamcore": dict(bpm=(80, 90), slow=0.8, keys=(64, 67, 62), scale=MINOR, harmonic=False, seventh=1, end=6,
+                      A=(0, 3, 5, 6), A2=(0, 3, 5, 6), B=(5, 2, 3, 6), B2=(3, 6, 0, 0),
+                      lead="vox", glide=True, center=10, chord="supersaw", ccenter=3, bass="sub", boct=-2, comp="dream",
+                      drums="none", vocab=[((-8,), 4), ((8,), 2), ((16,), 1), ((4, -4), 1)], art=0.95, grace=0.0, chroma=0.0,
+                      trill=0.0, thirds=False, swing=0.0, verb=0.0, rev=dict(_WAVE, rt60=4.5, wet=0.55, lp=6000, fo=0.3, duck=0.0),
+                      g=dict(lead=0.35, harm=0.6, chord=0.35, bass=0.45, perc=0.0)),
+    "y2k_trance": dict(bpm=(136, 140), keys=(62, 64, 60, 65), scale=MINOR, harmonic=False, seventh=0, end=6,
+                       A=(0, 5, 2, 6), A2=(0, 5, 3, 4), B=(3, 0, 5, 6), B2=(5, 6, 0, 0),
+                       lead="sawlead", center=9, chord="supersaw", ccenter=3, bass="tbass", boct=-2, comp="trance",
+                       drums="trance", kick="kick909", vocab=V_CORP, art=0.85, grace=0.0, chroma=0.0, trill=0.0, thirds=False, swing=0.0,
+                       verb=0.0, rev=dict(rt60=1.8, wet=0.25, wobble=False, lp=7900, fo=0.15, duck=0.5),
+                       g=dict(lead=0.5, harm=0.5, chord=0.4, bass=0.75, perc=0.7)),
+    "jungle_slow": dict(bpm=(160, 170), slow=0.8, keys=(64, 66, 63), scale=MINOR, harmonic=False, seventh=2, end=6,
+                        A=(0, 0, 5, 5), A2=(3, 3, 6, 6), B=(2, 2, 5, 5), B2=(3, 3, 6, 0),
+                        lead="vox", glide=True, center=9, chord="supersaw", ccenter=3, bass="sub", boct=-2, comp="jpad",
+                        drums="jungle", vocab=[((8,), 3), ((-8,), 3), ((16,), 2), ((4, 4), 1), ((6, 2), 1)], art=0.95,
+                        grace=0.0, chroma=0.0, trill=0.0, thirds=False, swing=0.0, verb=0.0,
+                        rev=dict(_WAVE, rt60=3.0, wet=0.4, lp=7000, duck=0.3),
+                        g=dict(lead=0.45, harm=0.45, chord=0.33, bass=0.6, perc=1.0)),
+})
+
 FORM = ("A", "A2", "B", "A3", "B", "B2", "A", "A3")
 
 
@@ -148,14 +182,14 @@ def _gate_env(n, gate, a, r, decay=0.0, floor=0.0):
     return (e * rel).astype(np.float32)
 
 
-def _harm(f, amps):
-    kmax = max(1, int(HF_CAP // f))
+def _harm(f, amps, cap=HF_CAP):
+    kmax = max(1, int(cap // f))
     return list(amps[:kmax])
 
 
-def _sustain(f, dur, amps, a, r, decay=0.0, floor=0.0, vib=0.0, rate=5.5, delay=0.15, det=(), scoop=0.0):
+def _sustain(f, dur, amps, a, r, decay=0.0, floor=0.0, vib=0.0, rate=5.5, delay=0.15, det=(), scoop=0.0, cap=HF_CAP):
     n = int((dur + r) * SR) + 1
-    tb = _table(_harm(f, amps))
+    tb = _table(_harm(f, amps, cap))
     ph = _phase(f, n, vib, rate, delay, scoop)
     x = _osc(tb, ph)
     for d, g in det:
@@ -289,9 +323,40 @@ def _inst(name, m, dur):
         return _pluck(f, dur, 0.3, 9.0, 0.2, rel=0.04)
     if name == "nylon":
         return _pluck(f, dur, 0.35, 2.6, 0.18, rel=0.1)
+    if name == "supersaw":  # 5 detuned saws, soft-capped harmonics, slow swell
+        return _sustain(f, dur, PAD, min(0.35, dur * 0.3), 0.7, cap=6000,
+                        det=((-0.0062, 0.8), (0.0058, 0.8), (-0.0021, 0.9), (0.0024, 0.9))) * 0.45
+    if name == "sawlead":
+        return _sustain(f, dur, SAW, 0.01, 0.12, 0.8, 0.6, vib=0.003, rate=5.5, delay=0.2, cap=6500,
+                        det=((-0.004, 0.7), (0.0045, 0.7))) * 0.6
+    if name.startswith("vox"):  # sung 'ooh': low-formant spectrum, vibrato, portamento from the previous note
+        semis = int(name[3:] or 0)
+        n = int((dur + 0.3) * SR) + 1
+        t = np.arange(n) / SR
+        inst = f * (1 + (2 ** (semis / 12) - 1) * np.exp(-t / 0.045))
+        inst = inst * (1 + 0.005 * np.clip((t - 0.22) / 0.3, 0, 1) * np.sin(2 * np.pi * 5.0 * t))
+        ph = np.cumsum(inst) / SR
+        amps = [math.exp(-((k * f - 380) / 420) ** 2) + 0.35 * math.exp(-((k * f - 850) / 300) ** 2) + 0.02
+                for k in range(1, 8)]
+        x = _osc(_table(_harm(f, amps, 4000)), ph)
+        return x * _gate_env(n, dur, 0.07, 0.3)
+    if name == "sub":
+        return _sustain(f, dur, (1, .12), 0.012, 0.12, 0.5, 0.6)
+    if name == "tbass":
+        return _sustain(f, dur, (1, .5, .33, .25, .2, .16), 0.003, 0.03, 7.0, 0.25, cap=3000)
+    if name == "musicbox":
+        return _modal(f, dur, ((1, 1, 2.2), (4.2, .22, 7), (9.6, .05, 16)), rel=0.4, click=0.03)
+    if name == "tpluck":  # trance saw pluck: bright part dies fast, dark body lingers (a filter-envelope stand-in)
+        n = int((dur + 0.08) * SR) + 1
+        t = np.arange(n) / SR
+        ph = f * t
+        x = _osc(_table(_harm(f, SAW, 7000)), ph) * np.exp(-t * 18) + 0.6 * _osc(_table(_harm(f, SAW[:3])), ph + 0.2) * np.exp(-t * 6)
+        return (x * _gate_env(n, dur, 0.002, 0.08)).astype(np.float32)
     raise KeyError(name)
 
 
+SAW = tuple(1 / k for k in range(1, 40))
+PAD = tuple(1 / k ** 1.35 for k in range(1, 40))  # darker than a raw saw: less airy wash in 3-6 kHz under the voice
 _PERC = {}
 
 
@@ -337,6 +402,16 @@ def _perc(name):
     elif name == "block":
         t = tt(0.07)
         x = (np.sin(2 * np.pi * 980 * t) + 0.3 * np.sin(2 * np.pi * 2570 * t)) * np.exp(-t * 65)
+    elif name == "kickdeep":
+        t = tt(0.5)
+        x = np.sin(2 * np.pi * np.cumsum(42 + 85 * np.exp(-t * 28)) / SR) * np.exp(-t * 6.5)
+    elif name == "kick909":
+        t = tt(0.35)
+        x = np.sin(2 * np.pi * np.cumsum(50 + 130 * np.exp(-t * 40)) / SR) * np.exp(-t * 9)
+        x += 0.25 * np.sin(2 * np.pi * 1800 * t) * np.exp(-t * 300)
+    elif name == "ohat":  # open hat: metallic partials only
+        t = tt(0.16)
+        x = sum(np.sin(2 * np.pi * fr * t + i) for i, fr in enumerate((3350, 4410, 5230, 6170, 7020))) * np.exp(-t * 26) / 3
     elif name == "block2":
         t = tt(0.07)
         x = (np.sin(2 * np.pi * 760 * t) + 0.3 * np.sin(2 * np.pi * 2010 * t)) * np.exp(-t * 65)
@@ -477,7 +552,7 @@ def _phrase_bars(pl, ptype, last):
     key = {"A": "A", "A2": "A2", "A3": "A2", "B": "B", "B2": "B2"}[ptype]
     prog = list(D[key])
     if last:
-        prog[3] = 4
+        prog[3] = D.get("end", 4)
     if ptype.startswith("A"):
         m = [pl.mA1, pl.mA1v if ptype == "A3" else pl.mA1, pl.mA2v if ptype != "A" else pl.mA2]
         cad = pl.cadH if prog[3] == 4 else pl.cadF
@@ -545,12 +620,19 @@ def synth_tune(total_seconds, mood="mockumentary", seed=1, fade_in=1.5, loop=Fal
         raise ValueError(f"unknown tune mood {mood!r}; one of {', '.join(TUNE_MOODS)}")
     D = MOOD_DEF[mood]
     total_seconds = float(total_seconds)
-    N = int(round(total_seconds * SR))
-    if N <= 0:
+    N_out = int(round(total_seconds * SR))
+    if N_out <= 0:
         return np.zeros((0, 2), np.float32)
+    slow = float(D.get("slow", 1.0))  # "slowed": compose + mix at 1/slow speed, then resample down (pitch and tempo drop)
+    N = N_out if slow == 1.0 else max(1, int(round(N_out * slow)))
+    T_total = N / SR
     pl = _Plan(mood, int(seed), 0)
     rng = pl.rng
-    T_end = total_seconds if loop else max(0.05, total_seconds - 0.3)
+    if isinstance(D["drums"], tuple):
+        D = dict(D, drums=D["drums"][int(rng.integers(len(D["drums"])))])
+    if D["drums"] == "jungle":
+        D = dict(D, jpat=_jungle_pattern(rng))
+    T_end = T_total if loop else max(0.05, T_total - 0.3 * slow)
     bar_nom = 240.0 / pl.bpm_nom
     nb = max(1, int(round(T_end / bar_nom)))
     bar = T_end / nb
@@ -593,6 +675,7 @@ def synth_tune(total_seconds, mood="mockumentary", seed=1, fade_in=1.5, loop=Fal
         ev.append((t, kind, name, int(m), round(dur, 3), vel, pan, part))
 
     lead_oct = 0
+    prevm = None
     for bi, (root, notes, ptype, k, ib) in enumerate(bars):
         tb = t0 + bi * bar
         busy = ptype in ("B", "B2", "A3")
@@ -617,7 +700,11 @@ def synth_tune(total_seconds, mood="mockumentary", seed=1, fade_in=1.5, loop=Fal
                 add(on - 0.045, D["lead"], g, 0.05, vel * 0.7, 0.05, "lead")
             elif p % 4 == 0 and L >= 2 and rng.random() < D["chroma"]:
                 add(on - min(0.07, s16), D["lead"], m - 1, min(0.07, s16) * 0.9, vel * 0.7, 0.05, "lead")
-            add(on, D["lead"], m, dur, vel, 0.05, "lead")
+            name = D["lead"]
+            if D.get("glide") and prevm is not None and 0 < abs(prevm - m) <= 7 and j > 0:
+                name = f"{name}{prevm - m:+d}"
+            add(on, name, m, dur, vel, 0.05, "lead")
+            prevm = m
             if D["thirds"] and ptype in ("A3", "B2") or (D["thirds"] and ptype == "B" and cycle_of(max(k, 0)) % 2 == 1):
                 add(on + 0.006, D["lead"], pl.deg2midi(d - 2, root) + lead_oct, dur, vel * 0.8, -0.35, "harm")
         # ---- accompaniment
@@ -627,8 +714,8 @@ def synth_tune(total_seconds, mood="mockumentary", seed=1, fade_in=1.5, loop=Fal
     if not loop:
         te = t0 + nb * bar
         ton = pl.deg2midi(D["center"] - (D["center"] % 7), 0)
-        st = {"hustle": 1.2, "sad": 1.2, "ps2menu": 0.6, "lofi": 0.6, "elevator": 0.5}.get(mood, 0.22)
-        if mood not in ("sad", "hustle", "lofi", "ps2menu"):  # comedy "da-DUM" pickup on the and-of-4
+        st = {"hustle": 1.2, "sad": 1.2, "ps2menu": 0.6, "lofi": 0.6, "elevator": 0.5}.get(mood, 0.3 if "rev" in D else 0.22)
+        if mood not in ("sad", "hustle", "lofi", "ps2menu") and "rev" not in D:  # comedy "da-DUM" pickup on the and-of-4
             add(te - beat / 2, D["lead"], pl.deg2midi(D["center"] - (D["center"] % 7) - 3, 4), beat * 0.4, 0.85, 0.05, "lead")
             add(te - beat / 2, D["bass"], _bassnoteabs(pl, 4), beat * 0.4, 0.9, 0.0, "bass")
         add(te, D["lead"], ton, st, 1.0, 0.05, "lead")
@@ -636,10 +723,15 @@ def synth_tune(total_seconds, mood="mockumentary", seed=1, fade_in=1.5, loop=Fal
             add(te, D["chord"], m, st, 0.95, -0.25, "chord")
         add(te, D["bass"], _bassnoteabs(pl, 0), st, 1.0, 0.0, "bass")
         if D["drums"] != "none":
-            add(te, "boom" if mood == "hustle" else "kick", 0, 0, 1.0, 0.0, "perc", "p")
+            add(te, "boom" if mood == "hustle" else D.get("kick", "kickdeep" if "rev" in D else "kick"), 0, 0, 1.0, 0.0, "perc", "p")
             if mood in ("mockumentary", "chase", "corporate", "sitcom"):
                 add(te, "clap" if mood == "corporate" else "snare" if mood == "chase" else "block", 0, 0, 0.7, 0.2, "perc", "p")
-    return _render(ev, N, D, loop, fade_in, total_seconds)
+    if "rev" not in D:
+        return _render(ev, N, D, loop, fade_in, total_seconds)
+    dry = _mix(ev, N, D, loop)
+    if slow != 1.0:
+        dry = _slow_down(dry, N_out, slow, loop)
+    return _post_wave(dry, N_out, D, loop, fade_in, total_seconds, mood)
 
 
 def _bassnoteabs(pl, root):
@@ -713,6 +805,35 @@ def _comp(D, pl, root, nxt, tb, beat, s16, ib, busy, ptype, add, sw, rng):
         seq = [rootb, rootb + 7, V[1 % len(V)] + 12 if V[1 % len(V)] + 12 < pl.tonic + 16 else V[1 % len(V)], rootb + 7] * 2
         for e, m in enumerate(seq):
             add(tb + e * beat / 2, ci, m, (8 - e) * beat / 2, 0.75 if e % 4 == 0 else 0.55, -0.2 + 0.1 * (e % 3), "chord")
+    elif style in ("padloop", "dream", "trance", "jpad"):
+        for i, m in enumerate(V):
+            add(tb, ci, m, 4 * beat * 0.98, 0.5 if style == "trance" else 0.8, -0.35 if i % 2 else 0.35, "chord")
+        tones = V + [v + 12 for v in V]
+        if style == "padloop":
+            add(tb, bi_, rootb, 1.6 * beat, 1.0, 0.0, "bass")
+            add(tb + 2.5 * beat, bi_, rootb, 1.3 * beat, 0.85, 0.0, "bass")
+            if busy:
+                for e in range(8):
+                    add(tb + e * beat / 2, "fmbell", tones[(e * 2) % len(tones)], beat * 0.4, 0.5, 0.45 if e % 2 else -0.45, "harm")
+        elif style == "dream":
+            add(tb, bi_, rootb, 3.5 * beat, 0.8, 0.0, "bass")
+            order = list(range(len(tones))) + list(range(len(tones) - 2, 0, -1))
+            for e in range(8):
+                add(tb + e * beat / 2, "musicbox", tones[order[(e + 2 * ib) % len(order)]] + 12, beat * 0.9, 0.7 if e % 4 == 0 else 0.5,
+                    0.5 if e % 2 else -0.5, "harm")
+        elif style == "trance":
+            for e in range(4):
+                add(tb + e * beat + beat / 2, bi_, rootb, 0.4 * beat, 1.0, 0.0, "bass")
+            pat = (0, 1, 2, 3, 2, 1, 2, 4) if not busy else (0, 2, 4, 3, 5, 4, 2, 1)
+            for e in range(16):
+                add(tb + e * s16, "tpluck", tones[pat[e % 8] % len(tones)] + 12, s16 * 0.9, 0.8 if e % 4 == 0 else 0.6,
+                    0.4 if e % 2 else -0.4, "harm")
+        else:  # jpad
+            add(tb, bi_, rootb, 2.5 * beat, 1.0, 0.0, "bass")
+            add(tb + 3 * beat, bi_, fifth, 0.9 * beat, 0.8, 0.0, "bass")
+            if busy:
+                for at, i in ((0, 2), (1.5, 3), (2.5, 1)):
+                    add(tb + at * beat, "fmbell", tones[i % len(tones)] + 12, beat * 0.8, 0.45, 0.4 - 0.4 * i % 2, "harm")
     elif style == "lofi":
         for m in V:
             add(tb + 0.012 * (m % 3), ci, m, 3.4 * beat, 0.8, -0.2, "chord")
@@ -737,8 +858,28 @@ DRUMS = {  # name -> list of (part, positions16, vel, only_busy)
               ("hat", (2, 6, 10, 14), 0.2, False)],
     "lofi": [("kick", (0, 10), 0.6, False), ("snare", (4, 12), 0.38, False), ("hat", (2, 6, 10, 14), 0.13, False),
              ("hat", (0, 4, 8, 12), 0.08, False)],
+    "slowbreak": [("kickdeep", (0, 10), 0.9, False), ("kickdeep", (7,), 0.5, True), ("snare", (4, 12), 0.55, False),
+                  ("snare", (15,), 0.15, True), ("hat", (2, 6, 10, 14), 0.18, False), ("hat", (0, 4, 8, 12), 0.1, True)],
+    "slow4": [("kickdeep", (0, 4, 8, 12), 0.85, False), ("clap", (4, 12), 0.4, False), ("ohat", (2, 6, 10, 14), 0.14, False)],
+    "trance": [("kick909", (0, 4, 8, 12), 0.9, False), ("clap", (4, 12), 0.45, False), ("ohat", (2, 6, 10, 14), 0.2, False),
+               ("hat", (1, 3, 5, 7, 9, 11, 13, 15), 0.08, True)],
+    "jungle": [("hat", (2, 6, 10, 14), 0.14, False), ("hat", (0, 4, 8, 12), 0.08, True)],
     "none": [],
 }
+
+
+def _jungle_pattern(rng):
+    """Two seeded bars of a chopped break: kick on 1, snares on 2 and 4, then shuffled kicks and ghost snares."""
+    bars = []
+    for b in range(2):
+        hits = [("kickdeep", 0, 1.0), ("snare", 4, 0.8), ("snare", 12, 0.8)]
+        for p in sorted(rng.choice([6, 7, 10, 11], size=int(rng.integers(1, 3)), replace=False)):
+            hits.append(("kickdeep", int(p), 0.75))
+        for p in sorted(rng.choice([1, 3, 6, 9, 11, 14, 15], size=int(rng.integers(2, 4)), replace=False)):
+            if not any(h[1] == p for h in hits):
+                hits.append(("snare", int(p), float(rng.uniform(0.15, 0.3))))
+        bars.append(hits)
+    return bars
 BOSSA_RIM = ((0, 6, 12), (4, 10))
 
 
@@ -751,6 +892,9 @@ def _drums(D, tb, beat, s16, ib, busy, ptype, bi, add, sw):
             continue
         for p in pos:
             add(tb + sw(p), name, 0, 0, vel, 0.25 if name in ("hat", "shaker", "rim") else 0.0, "perc", "p")
+    if kit == "jungle":
+        for name, p, vel in D["jpat"][ib % 2]:
+            add(tb + p * s16, name, 0, 0, vel, 0.0, "perc", "p")
     if kit == "bossa":
         for p in BOSSA_RIM[ib % 2]:
             add(tb + p * s16, "rim", 0, 0, 0.22, -0.2, "perc", "p")
@@ -831,6 +975,153 @@ def _render(ev, N, D, loop, fade_in, total):
         fo = min(N, int(0.12 * SR))
         out[-fo:] *= (np.cos(np.linspace(0, np.pi / 2, fo)) ** 2)[:, None]
     return np.ascontiguousarray(out, dtype=np.float32)
+
+
+KICKS = ("kick", "kickdeep", "kick909")
+
+
+def _mix(ev, N, D, loop):
+    """Dry stereo mix with kick-keyed sidechain 'breathing' on chords and bass; note tails wrap around in loop mode."""
+    G = D["g"]
+    pad = int(6.0 * SR)
+    out = np.zeros((N + pad, 2), np.float32)
+    bus = np.zeros((N + pad, 2), np.float32)
+    depth = D["rev"].get("duck", 0.0)
+    kicks = []
+    cache = {}
+    for t, kind, name, m, dur, vel, pan, part in ev:
+        if kind == "p":
+            x = _perc(name)
+            if name in KICKS:
+                kicks.append((t, vel))
+        else:
+            k = (name, m, dur)
+            x = cache.get(k)
+            if x is None:
+                x = cache[k] = _inst(name, m, dur)
+        s = int(round(t * SR))
+        if s < 0:
+            x = x[-s:]; s = 0
+        if s >= N + pad or not len(x):
+            continue
+        x = x[: N + pad - s]
+        g = vel * G[part]
+        th = (pan + 1) * np.pi / 4
+        dst = bus if (depth and part in ("chord", "bass")) else out
+        dst[s:s + len(x), 0] += x * (g * math.cos(th) * 1.414)
+        dst[s:s + len(x), 1] += x * (g * math.sin(th) * 1.414)
+
+    def fold(buf):
+        if loop:
+            for i in range(N, len(buf), N):
+                seg = buf[i:i + N]
+                buf[:len(seg)] += seg
+        return buf[:N]
+    out, bus = fold(out), fold(bus)
+    if depth:
+        env = np.ones(N, np.float32)
+        L = int(0.5 * SR)
+        tl = np.arange(L) / SR
+        shape = (depth * np.minimum(1, tl / 0.004) * np.exp(-tl / 0.16)).astype(np.float32)
+        for t, vel in kicks:
+            s = int(round(t * SR))
+            idx = np.arange(s, s + L)
+            idx = idx % N if loop else idx[(idx >= 0) & (idx < N)]
+            env[idx] = np.minimum(env[idx], 1 - shape[: len(idx)] * min(1.0, vel + 0.1))
+        out += bus * env[:, None]
+    return out
+
+
+def _slow_down(x, n_out, slow, loop):
+    """Resample so everything plays at `slow` x speed (pitch drops with it, like a slowed upload)."""
+    from fractions import Fraction
+    from scipy.signal import resample_poly
+    fr = Fraction(slow).limit_denominator(16)
+    up, down = fr.denominator, fr.numerator
+    if loop:
+        k = down * (SR // (4 * down))
+        ext = np.concatenate([x[-k:], x, x[:k]])
+        y = resample_poly(ext, up, down, axis=0)[k * up // down:]
+    else:
+        y = resample_poly(x, up, down, axis=0)
+    y = y[:n_out]
+    if len(y) < n_out:
+        y = np.concatenate([y, np.zeros((n_out - len(y), 2))])
+    return y.astype(np.float32)
+
+
+def _reverb_ir(rt60, ch):
+    """Synthetic hall impulse response: band-limited decaying noise (the IR only - the dry path stays clean), 20 ms
+    pre-delay, -90 dB at its end and then exactly zero, unit energy. Different seed per channel = decorrelated L/R."""
+    from scipy.signal import butter, sosfilt
+    L = int(rt60 * 1.5 * SR)
+    t = np.arange(L) / SR
+    x = np.random.default_rng(9001 + ch).standard_normal(L)
+    lo = sosfilt(butter(2, 2500, btype="low", fs=SR, output="sos"), x)
+    hi = sosfilt(butter(2, [2500, 5500], btype="band", fs=SR, output="sos"), x)
+    ir = lo * np.exp(-6.9 * t / rt60) + 0.5 * hi * np.exp(-6.9 * t / (rt60 * 0.45))  # highs die sooner (dark tail)
+    ir *= np.minimum(1, t / 0.03)
+    ir[-int(0.1 * L):] *= np.linspace(1, 0, int(0.1 * L))
+    ir = np.concatenate([np.zeros(int(0.02 * SR)), ir])
+    return ir / np.sqrt(np.sum(ir ** 2))
+
+
+def _post_wave(x, N, D, loop, fade_in, total, mood):
+    from scipy.signal import butter, sosfilt, fftconvolve
+    R = D["rev"]
+    x = x.astype(np.float64)
+    if R.get("wobble"):  # tape wobble: slowly modulated delay, peak pitch drift ~ +-10 cents
+        t = np.arange(N) / SR
+        r1, r2 = 0.23, 0.83
+        if loop:  # whole number of cycles over the loop so the seam matches
+            r1, r2 = max(1, round(r1 * total)) / total, max(1, round(r2 * total)) / total
+        d = 0.005 + 0.0034 * np.sin(2 * np.pi * r1 * t) + 0.0004 * np.sin(2 * np.pi * r2 * t + 1.3)
+        pos = np.arange(N) - d * SR
+        if loop:
+            pos %= N
+            xe = np.concatenate([x, x[:1]])
+        else:
+            pos = np.clip(pos, 0, N - 1)
+            xe = x
+        i0 = np.floor(pos).astype(np.int64)
+        fr = (pos - i0)[:, None]
+        x = xe[i0] * (1 - fr) + xe[np.minimum(i0 + 1, len(xe) - 1)] * fr
+    mono = 0.5 * (x[:, 0] + x[:, 1])
+    wet = np.zeros_like(x)
+    for c in range(2):
+        ir = _reverb_ir(R["rt60"], c)
+        if loop:  # circular convolution (IR folded onto the loop length)
+            irf = np.zeros(N)
+            for i in range(0, len(ir), N):
+                seg = ir[i:i + N]
+                irf[:len(seg)] += seg
+            wet[:, c] = np.fft.irfft(np.fft.rfft(mono) * np.fft.rfft(irf), N)
+        else:
+            wet[:, c] = fftconvolve(mono, ir)[:N]
+    x = x + R["wet"] * wet
+
+    def filt(sos, y):
+        if not loop:
+            return sosfilt(sos, y, axis=0)
+        pre = min(N, SR // 2)
+        return sosfilt(sos, np.concatenate([y[-pre:], y]), axis=0)[pre:]
+    eq = _peaking(2800, -4.5, 0.9)
+    if loop:
+        x = filt(eq, x)
+        x -= x.mean(axis=0, keepdims=True)
+    else:
+        x = filt(np.vstack([butter(2, 25, btype="high", fs=SR, output="sos"), eq]), x)
+    rms = float(np.sqrt(np.mean(x ** 2))) or 1e-6
+    x *= 0.12 / rms
+    x = np.tanh(x * 1.4) / 1.4
+    x = filt(butter(8, R.get("lp", 7900), btype="low", fs=SR, output="sos"), x).astype(np.float32)
+    if not loop:
+        fi = int(min(fade_in, total / 3) * SR)
+        if fi > 0:
+            x[:fi] *= (np.sin(np.linspace(0, np.pi / 2, fi)) ** 2)[:, None]
+        fo = min(N, int(R.get("fo", 0.12) * SR))
+        x[-fo:] *= (np.cos(np.linspace(0, np.pi / 2, fo)) ** 2)[:, None]
+    return np.ascontiguousarray(x, dtype=np.float32)
 
 
 def _peaking(f0, gain_db, q):
