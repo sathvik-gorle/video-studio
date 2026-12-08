@@ -110,6 +110,122 @@ def main():
         f0 = shot(0); fl = shot(8 - 1 / 30)
         check(f0 == fl, "loop: last frame differs from frame 0")
         check(shot(4) != f0, "loop: nothing moves")
+        # 7. world kits (S-SETS): every kind builds cleanly with named places and a drawn frame 0; ambient motion with a still
+        # camera and no people; ambient 0 is still; a kit loop is seamless; unknown kinds fall back to town with a warning
+        kits = pg.evaluate("window.__s3sets ? window.__s3sets.kinds() : []")
+        # world state after running only the world's ambient animations at time t (camera and people excluded)
+        wstate = lambda t: pg.evaluate(f"""(()=>{{const W=window.__s3.chains[0].W; W.anims.forEach(f=>f({t})); const ppl=new Set(); W.chars.forEach(c=>c.rig.root.traverse(o=>ppl.add(o)));
+          let h=0, i=0; W.scene.traverse(o=>{{ if(ppl.has(o)) return; i++; const e=o.position, r=o.rotation, k=o.scale; h+=(e.x*1.3+e.y*1.7+e.z*1.9+r.x*2.3+r.y*2.9+r.z*3.1+k.x+k.y*1.1+k.z*1.2+(o.visible?.5:0))*((i%97)+1);
+            if(o.isInstancedMesh) {{ const a=o.instanceMatrix.array; for(let j=12;j<a.length;j+=16*7) h+=a[j]*(j%13+1); }}
+            if(o.material&&o.material.map) h+=o.material.map.offset.x*7+o.material.map.offset.y*11; }}); return Math.round(h*1e4)/1e4;}})()""")
+        check(len(kits) >= 25, f"world kits missing: {kits}")
+        luma = "(()=>{const c=document.querySelector('.s3-cv'); const g=c.getContext('2d').getImageData(0,0,c.width,c.height).data; let s=0,s2=0,n=0; for(let i=0;i<g.length;i+=4*97){const l=(g[i]+g[i+1]+g[i+2])/3; s+=l; s2+=l*l; n++;} return Math.sqrt(s2/n-(s/n)**2);})()"
+        for kind in kits:
+            for amb in (None, 0):
+                st = {"kind": kind, "time": "day"}
+                if amb is not None: st["ambient"] = amb
+                spec, tl = spec_of({"type": "scene3d", "set": st, "shots": [{"shot": "wide", "camera": "static", "subject": "everyone"}]}, dur=4)
+                pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+                if amb is None:
+                    places = pg.evaluate("window.__s3.chains[0].W.placeList.map(p=>p.name)")
+                    check(len(places) >= 3, f"{kind}: too few places {places}")
+                    pg.evaluate("async()=>{await window.seek(0)}"); check(pg.evaluate(luma) > 8, f"{kind}: frame 0 looks blank")
+                    check(not pg.evaluate("window.__errors"), f"{kind}: runtime errors {pg.evaluate('window.__errors')}")
+                    check(wstate(1.0) != wstate(1.5), f"{kind}: no ambient motion")
+                elif kind in ("office", "downtown", "gym"):
+                    check(wstate(1.0) == wstate(1.5), f"{kind}: ambient 0 still moves")
+        spec, tl = spec_of({"type": "scene3d", "loop": True, "set": {"kind": "downtown", "time": "day"}, "shots": [{"shot": "wide", "camera": "static", "subject": "street"}]}, dur=6, loop=True)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        check(wstate(0) == wstate(6 - 1 / 30) and wstate(2) != wstate(0), "kit loop: ambient state at the end differs from frame 0 (or nothing moves)")
+        spec, tl = spec_of({"type": "scene3d", "set": {"kind": "volcano lair"}}, dur=2)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        check(any("unknown set kind" in e for e in pg.evaluate("window.__errors")) and pg.evaluate("!!window.__s3.chains[0].W.places.bakery"), "unknown kind did not fall back to town with a warning")
+        # vehicles: a parked supercar drives along a path; its seat follows; a pile grows
+        spec, tl = spec_of({"type": "scene3d", "set": {"kind": "garage", "turntable": False}, "props": [{"kind": "pile", "text": "cash", "at": "garage"}]}, dur=4)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        mv = pg.evaluate("""(()=>{const W=window.__s3.chains[0].W, S=window.__s3sets, v=S.find(W,'supercar'); const p0=v.poseAt(0); S.drive(W,v,[[p0.x,p0.z+6]],{t0:1,dur:2}); const p1=v.poseAt(3.5), s=S.seat(v,0,3.5);
+          const pl=W.piles[0]; S.pileGrow(W,pl,0,2,1,0); W.anims.forEach(f=>f(0)); const k0=pl.k; W.anims.forEach(f=>f(3)); return [p0.z, p1.z, Math.hypot(s.x-p1.x,s.z-p1.z), k0, pl.k];})()""")
+        check(abs(mv[1] - mv[0] - 6) < .05 and mv[2] < 1.5 and mv[3] < .01 and mv[4] > .99, f"vehicle drive / seat / pile grow wrong: {mv}")
+        # looks (46e): every preset renders (at this 540-wide test size ps2-cutscene's internal size equals the output), is deterministic, and retro looks really render at a low internal size
+        lum = "(()=>{const c=document.querySelector('.s3-cv'); const g=c.getContext('2d').getImageData(0,0,c.width,c.height).data; let s=0,s2=0,n=0; for(let i=0;i<g.length;i+=4*97){const l=(g[i]+g[i+1]+g[i+2])/3; s+=l; s2+=l*l; n++;} return Math.sqrt(s2/n-(s/n)**2);})()"
+        for look, small in (("ps2", True), ("ps1", True), ("ps2-cutscene", False), ("toy", False), ({"base": "ps2", "pixel": 99, "levels": -5, "grade": "warm", "scanlines": True}, True)):
+            spec, tl = spec_of({**TOWN, "look": look}, dur=6)
+            pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+            pg.evaluate("async()=>{await window.seek(1.2)}")
+            check(pg.evaluate(lum) > 8, f"look {look}: frame looks blank")
+            check(not pg.evaluate("window.__errors"), f"look {look}: runtime errors {pg.evaluate('window.__errors')}")
+            a1 = shot(3.3); shot(0.7); check(a1 == shot(3.3), f"look {look}: seek is not deterministic")
+            last = pg.evaluate("window.__s3.renderer.last")
+            check((last["w"] < 540) == small and last["w"] >= 16, f"look {look}: internal size {last['w']}x{last['h']}")
+        # HUD: elements appear on cue with the spec's text (textContent only), frame inset draws black bars
+        bad = "<img src=x onerror=window.__pwned=1>"
+        hud = [{"kind": "mission", "title": bad, "sub": "Day 1", "at": 0.2}, {"kind": "money", "from": 0, "to": 1e30, "at": 0.2, "count": 0.2},
+               {"kind": "dialogue", "who": "Milo", "text": "hello there", "at": 0.2}, {"kind": "minimap"}, {"kind": "objective", "text": "Find it", "done": 1},
+               {"kind": "bar", "label": "Hype", "from": 0, "to": 100}, {"kind": "location", "text": "Harbour St", "at": 0.1}, {"kind": "nonsense"}]
+        spec, tl = spec_of({**TOWN, "look": "ps2", "frame": "4:3", "hud": hud}, dur=6)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        pg.evaluate("async()=>{await window.seek(1.5)}")
+        st = pg.evaluate("""(()=>{const q=s=>document.querySelector(s); const op=s=>q(s)?+getComputedStyle(q(s)).opacity:-1;
+          const c=q('.s3-cv').getContext('2d').getImageData(270,5,1,1).data;
+          return {mt:q('.s3h-mt').textContent, img:!!q('.s3h img'), money:q('.s3h-money').textContent, dlg:q('.s3h-dt').textContent, map:op('.s3h-map'), mis:op('.s3h-mission'),
+                  done:q('.s3h-obj').classList.contains('done'), segs:document.querySelectorAll('.s3h-bt i.on').length, bar:[c[0],c[1],c[2]], kinds:q('.s3h').children.length}})()""")
+        check(st["mt"] == bad and not st["img"] and pg.evaluate("window.__pwned") == 0, f"hud text not inert: {st}")
+        check(st["money"] == "$1,000,000,000,000" and st["dlg"] == "hello there" and st["map"] > .9 and st["mis"] > .9 and st["done"], f"hud state wrong: {st}")
+        check(st["bar"] == [0, 0, 0] and st["kinds"] == 8, f"frame bars / hud kinds wrong: {st}")
+        check(not pg.evaluate("window.__errors"), f"hud runtime errors {pg.evaluate('window.__errors')}")
+        ev = pg.evaluate("window.__sfxEvents()")
+        check(any(e.get("kind") == "hud" and e["name"] == "mission_card" for e in ev), "hud sfx events missing")
+        # 8. cast (S-CAST): presets/styles/creatures build; a standing-still cast is alive (hands and heads move, not in unison);
+        # new expressions show their face extras; unknown preset/outfit/accessory warn and fall back
+        presets = ["hustler", "ceo", "intern", "gymbro", "podcaster", "investor", "barista", "landlord", "mom", "grandpa", "cop", "mayor", "influencer",
+                   "courier", "professor", "trader", "analyst", "dean", "student", "recruiter", "banker", "commuter"]
+        cast = [{"name": f"P{i}", "preset": p, "at": [(i % 8 - 3.5) * .95, (i // 8) * 1.4], "facing": 0, **({"style": "ps2"} if i % 3 == 1 else {"style": "blocky"} if i % 3 == 2 else {})} for i, p in enumerate(presets)]
+        cast += [{"name": "Rex", "kind": "rat", "at": [-3, 4]}, {"name": "Gus", "kind": "goat", "at": [3, 4]}, {"name": "Pidge", "kind": "pigeon", "at": [0, 4]},
+                 {"name": "Mad", "expression": "rage", "at": [-1, 5]}, {"name": "Sob", "expression": "crying", "at": [1, 5]},
+                 {"name": "Odd", "preset": "wizardking", "outfit": "spacesuit", "accessory": ["jetpack"], "at": [2, 5]}]
+        spec, tl = spec_of({"type": "scene3d", "set": {"kind": "room", "room": "living"}, "cast": cast, "shots": [{"shot": "wide", "subject": "everyone"}],
+                            "actions": [{"who": "Rex", "do": "walk", "to": [-1, 6], "at": 1}]}, dur=12)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        mo = pg.evaluate("""async()=>{const W=window.__s3.chains[0].W, T=window.THREE, v=new T.Vector3(), o={}; let rl=0;
+          for(let t=1;t<11;t+=0.25){ await window.seek(t); W.scene.updateMatrixWorld(true);
+            W.chars.forEach(c=>{ const R=c.rig; if(R.kind!=='person') return; const a=o[c.name]||(o[c.name]=[]); R.hand[0].getWorldPosition(v); const h=[v.x,v.y,v.z]; R.head.getWorldPosition(v); a.push(h.concat([v.x,v.y,v.z])); });
+            const rx=W.chars.find(c=>c.name==='Rex'); rl=Math.max(rl, Math.abs(rx.rig.legs[0].rotation.x)); }
+          await window.seek(3); const f=n=>W.chars.find(c=>c.name===n).rig.face;
+          const rng=(a,k)=>{let m=0; for(const x of a) for(const y of a) m=Math.max(m,Math.hypot(x[k]-y[k],x[k+1]-y[k+1],x[k+2]-y[k+2])); return m};
+          const names=Object.keys(o); const hand=names.map(n=>rng(o[n],0)), head=names.map(n=>rng(o[n],3));
+          const ps2=W.chars.find(c=>c.name==='P1').rig, ch=W.chars.find(c=>c.name==='P0').rig;
+          return {hand, head, kinds:W.chars.map(c=>c.rig.kind), rl, vein:f('Mad').vein.visible, tears:f('Sob').tears[0].visible,
+                  heads:[ps2.height/(ps2.B.head[1]*ps2.sc), ch.height/(ch.B.head[1]*ch.sc)], errs:window.__errors}}""")
+        check(min(mo["hand"]) > .02 and sorted(mo["hand"])[len(mo["hand"]) // 2] > .08, f"cast not alive: hand travel {mo['hand']}")
+        check(min(mo["head"]) > .015 and len({round(h, 3) for h in mo["head"]}) > len(mo["head"]) // 2, f"cast heads still or in unison: {mo['head']}")
+        check("rat" in mo["kinds"] and "goat" in mo["kinds"] and mo["rl"] > .2, f"rat/goat missing or not walking: {mo['kinds']} legs {mo['rl']}")
+        check(mo["vein"] and mo["tears"], "rage vein / crying tears not shown")
+        check(6 < mo["heads"][0] < 8.5 and mo["heads"][1] < 4.5, f"ps2 should be ~7 heads tall, chunky big-headed: {mo['heads']}")
+        errs = mo["errs"]
+        check(all(any(w in e for e in errs) for w in ("unknown cast preset", "unknown outfit", "unknown accessory")), f"unknown cast values not warned: {errs}")
+        check(not any("live layer" in e or "build failed" in e for e in errs), f"cast errors: {errs}")
+        a1 = shot(4.4); shot(1.1); check(a1 == shot(4.4), "cast live layer is not deterministic")
+        # 9. direction (S-DIRECT): no static shot unless asked, pace splits long shots, new verbs/shots run clean and deterministic
+        spec, tl = spec_of({**TOWN, "pace": "frantic", "shots": [{"shot": "medium", "subject": "Milo"}]}, dur=8)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        mr = pg.evaluate("window.__s3MotionReport()")
+        check(mr["staticShots"] == 0 and len(mr["shots"]) >= 4 and mr["deadSeconds"] < 1, f"motion: static/dead shots or no pace cuts: {mr}")
+        spec, tl = spec_of({**TOWN, "shots": [{"shot": "medium", "subject": "Milo", "camera": "static"}]}, dur=4)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        check(pg.evaluate("window.__s3MotionReport()")["shots"][0]["move"] == "static", "an authored static shot was not kept")
+        verbs = ["flex", "handshake", "high_five", "throw_money", "selfie", "slam", "sprint", "trip", "point_at_camera", "walk_and_talk", "freeze_frame", "zorblax"]
+        acts = [{"who": "Milo", "do": vb, "to": "Nana" if vb in ("handshake", "high_five") else None, "at": .3 + i * .6} for i, vb in enumerate(verbs)]
+        spec, tl = spec_of({**TOWN, "frame": "4:3", "pace": "lively", "actions": [{k: x for k, x in a.items() if x is not None} for a in acts] +
+                           [{"who": "Nana", "do": "spray", "to": "Milo", "what": "foam", "dur": 1.5, "at": 2, "name": "the mess"},
+                            {"who": "everyone", "do": "group_photo", "at": 6, "dur": 2, "banner": "<b>TEAM</b>"}],
+                           "shots": [{"shot": "address", "subject": "Milo"}, {"shot": "aftermath", "subject": "Milo", "at": 4}, {"shot": "full", "subject": "everyone", "at": 6}]}, dur=9)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        for t in (0.5, 2.5, 4.5, 7.5): pg.evaluate(f"async()=>{{await window.seek({t})}}")
+        errs = pg.evaluate("window.__errors")
+        check(not any("failed" in e or "update" in e for e in errs) and any("zorblax" in e for e in errs), f"new verbs: errors or unknown verb not warned: {errs}")
+        check(pg.evaluate("window.__pwned") == 0 and not pg.evaluate("!!document.querySelector('.s3-cv ~ * b, .s3 b')"), "banner text not inert")
+        check(pg.evaluate("(window.__s3.chains[0].W.piles||[]).some(p=>p.place&&p.place.name==='the mess')"), "spray did not leave a named pile")
+        a1 = shot(7.6); shot(2.2); check(a1 == shot(7.6), "direction: seek is not deterministic")
         b.close()
     print(f"{checks} checks, {fails} failed")
     sys.exit(1 if fails else 0)

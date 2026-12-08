@@ -116,6 +116,16 @@
    "type": "number|boolean",
    "required": false,
    "desc": "Opacity of not-yet-revealed list items (default 0.16; false = hidden until revealed). Also settable per visual."
+  },
+  "look": {
+   "type": "string|object",
+   "required": false,
+   "desc": "Default scene3d look for the whole video: ps2 | ps2-cutscene | ps1 | toy | toon (see scene3d.look)."
+  },
+  "frame": {
+   "type": "string|object",
+   "required": false,
+   "desc": "Default scene3d inset frame for the whole video: '4:3' | '1:1' | '16:9' (see scene3d.frame)."
   }
  },
  "types": [
@@ -2093,33 +2103,61 @@
     "phone",
     "read",
     "type",
-    "fly"
+    "fly",
+    "flex",
+    "lift",
+    "laptop",
+    "present",
+    "pitch",
+    "handshake",
+    "high_five",
+    "count_money",
+    "throw_money",
+    "check_watch",
+    "take_call",
+    "selfie",
+    "slam",
+    "sprint",
+    "trip",
+    "faint",
+    "point_at_camera",
+    "walk_and_talk",
+    "freeze_frame",
+    "spray",
+    "group_photo",
+    "enter",
+    "exit"
    ],
    "fields": {
     "set": {
      "type": "any",
      "required": false,
-     "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world."
+     "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world. More kinds (unknown → town with a warning): office trading_floor gym mansion garage podcast downtown cafe coffee_chat bedroom_5am dorm_room classroom lecture_hall library campus career_fair boardroom elevator server_room suburb rooftop parking_lot bank airport private_jet beach — places and text fields (sign, board, menu, billboard, ticker, booths, halls, stalls, alarm, flight…) in spec.md; vehicles: [{kind: car|supercar|van|scooter|bus|taxi|bike|cart, name, at, color}]; drift: true (+ driftTo) shifts the light toward the next time of day."
     },
     "cast": {
      "type": "array",
      "required": false,
-     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video."
+     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video. Also: preset: hustler|ceo|intern|gymbro|podcaster|investor|barista|landlord|mom|dad|grandpa|grandma|cop|mayor|influencer|courier|chef|security|founder|guru|kid|professor|trader|analyst|dean|student|recruiter|banker|scientist|commuter (fills the look; own fields win); style: chunky|blocky|ps2 (ps2 = realistic ~7 heads, smooth, pair with look ps2); outfit: casual|dress|suit|blazer|tweed|sweater|quarterzip|hoodie|tracksuit|gym|finance|polo|turtleneck|streetwear|cardigan|longcoat|trench|labcoat|chef|barista|courier|security|cop; body also jacked|lanky|boss|intern; hair also slick|fade|manbun|pompadour|mohawk; hat also peaked|flatcap|fedora|headband|visor|snapback (backwards: true); accessory also chain|watch|earbuds|earpiece|headset|headphones|laptopbag|gymbag|lanyard|sash|thermalbag|stubble|goatee|chinstrap|fullbeard; items also coffee|shaker|energy|dumbbell|cash|cashcase|mic|marker|mindset|clipboard|carkeys; faces also smirk|rage|crying|sus|side_eye|sweat; kind also rat|goat|pigeon; idle: [phone|watch|scratch|tie|cuffs|sip|cross|behind|neckroll|lookaround|nod|shift] or 'none'. Unknown values fall back with a warning."
     },
     "crowd": {
      "type": "any",
      "required": false,
-     "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s)}. The rule applies to extras and cast; the exception (default: the hero) breaks it."
+     "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s), presets: [cast presets], outfits: [outfits], style: chunky|blocky|ps2}. The rule applies to extras and cast; the exception (default: the hero) breaks it."
+    },
+    "castStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "chunky (default) | blocky | ps2 — character style for every character in the scene's world (a character's own style wins)."
     },
     "shots": {
      "type": "array",
      "required": false,
-     "desc": "[{shot: wide|full|medium|close|over_shoulder|top_down|tracking|insert|iso, subject: name|place|[names], camera: glide|push|pull|orbit|drone|rise|static|handheld|snap, angle: front|side|back|low|high, cue: 'word' | at: seconds, actions: [...]}]. Omit for the planner: one shot per sentence, framing from what the sentence mentions."
+     "desc": "[{shot: wide|full|medium|close|over_shoulder|top_down|tracking|insert|iso, subject: name|place|[names], camera: glide|push|pull|orbit|drone|rise|static|handheld|snap, angle: front|side|back|low|high, cue: 'word' | at: seconds, actions: [...]}]. Omit for the planner: one shot per sentence, framing from what the sentence mentions. Shorts: shot also address (to-camera talking head, off-centre, eyes in the lens, lips on the narration, people crossing behind; seated works) | third_person (game follow cam behind) | aftermath (wide holding the latest named pile/prop + speaker); camera also crane | drift | whip | lead (walk-and-talk: lens backs up ahead of the walker) | flyin (mission-start fly-in) | follow3p. Every shot moves unless camera is 'static'; defaults come from shot type and beat (push, drift, orbit, crane, whip between speakers, snap on a punch line, follow on walkers). Shot keys: slowmo (0.1-0.9), letterbox: true, crossers: n|false, talk: false, hold: true (never split)."
     },
     "actions": {
      "type": "array",
      "required": false,
-     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture."
+     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture. Shorts verbs: flex lift curl bench laptop present pitch handshake/high_five/fist_bump (to: partner) count_money throw_money check_watch sip take_call record selfie drive get_in get_out slam mic_drop sprint trip faint kneel pray meditate cold_plunge wake_up alarm double_facepalm point_at_camera walk_and_talk entourage (count|with) scatter spray (to, what: foam|snow|confetti|cash|paper|water, dur, name) pile (at, what, size, dur, name) group_photo (dur, banner) freeze_frame (dur, text) slowmo spawn despawn enter exit letterbox mission_start. Any action may carry slowmo: 0.35."
     },
     "stickers": {
      "type": "array",
@@ -2140,6 +2178,47 @@
      "type": "string",
      "required": false,
      "desc": "toon (default, 3-step shading + outlines) | flat."
+    },
+    "look": {
+     "type": "string|object",
+     "required": false,
+     "desc": "Picture look of the 3D: ps2 (early-2000s console: low internal res x3 hard pixels, vertex lighting, tiny procedural textures, light dither, blob shadows, fog) | ps2-cutscene (softer, muted, bilinear) | ps1 (wobble, affine swim, heavy dither) | toy (glossy plastic toys) | toon (default) | {base, pixel 1-8, jitter, affine, levels, dither, sat, gamma, lift, grade: warm|cool|neutral|green|sunset|night|sepia|[r,g,b], tex, fog, soft, smooth, grain, scanlines, scanAlpha}. Set on the scene that starts a world (or video level); later scenes may change only picture fields. Robust for local: the strings ps2, ps1, toy."
+    },
+    "frame": {
+     "type": "string|object",
+     "required": false,
+     "desc": "Inset 3D frame with black bars: '4:3' | '1:1' | '16:9' | {aspect, title, sub, color} (title/sub in the top bar). Robust for local: '4:3'."
+    },
+    "hud": {
+     "type": "array",
+     "required": false,
+     "desc": "Game-UI overlay (flat HTML/CSS, wording from the spec), each item {kind, cue|at, dur, color}: mission {title, sub} | money {from, to, prefix} | bar {label, from, to, max} | dialogue {who, text} (typewriter synced to narration) | objective {text, done} | loading {text, label, tip} | location {text, sub} | minimap {radius} | pause {title, items, select} | pop {text} | letterbox. Max 12. Robust for local: mission, money, location, dialogue.",
+     "robust_kinds": [
+      "mission",
+      "money",
+      "location",
+      "dialogue"
+     ]
+    },
+    "pace": {
+     "type": "string",
+     "required": false,
+     "desc": "calm (~3.4 s shots) | lively (~2.1 s, vertical default) | frantic (~1.25 s). The planner splits sentences at stressed words, rotates sizes, cuts to listeners and to inserts of props mentioned; author shots longer than the pace get camera-only coverage (address shots hold up to 7 s). Also accepted at video level. Robust for local."
+    },
+    "montage": {
+     "type": "array|object",
+     "required": false,
+     "desc": "Rapid run of short shots: ['Chad lifts', 'Chad laptop', {who, do, shot}] or {items:[...], cue|at, each: 0.55}. Returns to the interrupted shot afterwards."
+    },
+    "letterbox": {
+     "type": "boolean",
+     "required": false,
+     "desc": "true: cutscene bars over this scene (also per shot, or the letterbox verb). Do not combine with hud letterbox."
+    },
+    "ambient": {
+     "type": "number",
+     "required": false,
+     "desc": "0–1 background life (traffic, birds, clouds, sway, blinking signals, scrolling screens, fans, treadmills, ripples, steam, leaves, trains/planes). Default 0.85; 0 = still. Loop-safe. Also accepted on set."
     }
    },
    "example": {
@@ -2193,6 +2272,204 @@
        }
       ]
      }
+    ]
+   },
+   "set_kinds": {
+    "office": [
+     "desks",
+     "whiteboard",
+     "meeting room",
+     "standing desk",
+     "ping pong",
+     "snack wall",
+     "elevator",
+     "sign",
+     "window"
+    ],
+    "trading_floor": [
+     "trading desks",
+     "window",
+     "ticker",
+     "aisle",
+     "water cooler"
+    ],
+    "gym": [
+     "squat rack",
+     "bench",
+     "treadmill",
+     "mirror",
+     "dumbbells",
+     "punching bag",
+     "gym floor"
+    ],
+    "mansion": [
+     "supercar",
+     "front steps",
+     "driveway",
+     "pool",
+     "balcony",
+     "lawn",
+     "gate"
+    ],
+    "garage": [
+     "supercar",
+     "tool wall",
+     "roller door",
+     "tires",
+     "garage"
+    ],
+    "podcast": [
+     "host chair",
+     "guest chair",
+     "table",
+     "on air sign"
+    ],
+    "downtown": [
+     "bus",
+     "taxi",
+     "street",
+     "crosswalk",
+     "food cart",
+     "billboard",
+     "lobby",
+     "bus stop"
+    ],
+    "cafe": [
+     "counter",
+     "table",
+     "window seat",
+     "menu"
+    ],
+    "coffee_chat": [
+     "counter",
+     "table",
+     "window seat",
+     "menu",
+     "coffee chat"
+    ],
+    "bedroom_5am": [
+     "bed",
+     "alarm clock",
+     "window",
+     "desk",
+     "mirror",
+     "bedroom"
+    ],
+    "dorm_room": [
+     "bed",
+     "window",
+     "desk",
+     "mini fridge",
+     "dorm"
+    ],
+    "classroom": [
+     "board",
+     "teacher desk",
+     "desks",
+     "window"
+    ],
+    "lecture_hall": [
+     "podium",
+     "screen",
+     "aisle"
+    ],
+    "library": [
+     "reading tables",
+     "stacks",
+     "front desk",
+     "window"
+    ],
+    "campus": [
+     "quad",
+     "statue",
+     "old main",
+     "science hall",
+     "commerce hall",
+     "bench"
+    ],
+    "career_fair": [
+     "<each booth name>",
+     "booths"
+    ],
+    "boardroom": [
+     "table",
+     "head of the table",
+     "screen",
+     "window"
+    ],
+    "elevator": [
+     "elevator",
+     "elevator doors",
+     "lobby"
+    ],
+    "server_room": [
+     "racks",
+     "console",
+     "glass door",
+     "server room"
+    ],
+    "suburb": [
+     "van",
+     "cul-de-sac",
+     "home",
+     "house 10",
+     "driveway",
+     "hoop",
+     "lawn"
+    ],
+    "rooftop": [
+     "ledge",
+     "helipad",
+     "water tower",
+     "lounge",
+     "door"
+    ],
+    "parking_lot": [
+     "car",
+     "parking spot",
+     "store",
+     "barrier",
+     "cart corral"
+    ],
+    "bank": [
+     "teller",
+     "atm",
+     "vault",
+     "lobby"
+    ],
+    "airport": [
+     "gate desk",
+     "seats",
+     "window",
+     "departures board",
+     "jet bridge"
+    ],
+    "private_jet": [
+     "seat",
+     "aisle",
+     "galley",
+     "cockpit door",
+     "window"
+    ],
+    "beach": [
+     "shore",
+     "umbrella",
+     "lifeguard tower",
+     "beach bar",
+     "volleyball",
+     "beach"
+    ],
+    "town": [
+     "home",
+     "<shop names>",
+     "town hall",
+     "plaza",
+     "bus stop",
+     "street",
+     "crosswalk",
+     "<stall> stall",
+     "market",
+     "playground"
     ]
    }
   },

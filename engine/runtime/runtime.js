@@ -3109,16 +3109,21 @@ const S3_SKIN = ['#f7d7bd', '#efc39d', '#dca57d', '#bc7f58', '#93603f', '#6b4630
 const S3_HAIRC = ['#2e2420', '#4a3226', '#7a4f2e', '#a8693a', '#d9b27a', '#9a9aa2', '#3a3a44', '#b8503c'];
 
 // ---------- three.js plumbing ----------
+// one WebGL context per pixel mode: full resolution with MSAA (toon, toy) and a no-AA one for low-res looks (ps2, ps1)
+function s3LookGL(T3, aa) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const r = new T3.WebGLRenderer({ canvas: c, antialias: aa, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+  r.setPixelRatio(1); r.setSize(W, H, false); r.__w = W; r.__h = H;
+  r.outputColorSpace = T3.SRGBColorSpace; r.toneMapping = T3.NoToneMapping;
+  r.shadowMap.enabled = true; r.shadowMap.type = T3.PCFShadowMap;
+  return r;
+}
+// S3.renderer is a facade ({render(scene, cam), domElement}): 46e-scene3d-retro.js picks the context, internal size,
+// material look and blob shadows per world/scene, so the director code (46d) renders the same way for every look
 function s3Renderer(T3) {
   if (S3.renderer || S3.err) return S3.renderer;
-  try {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const r = new T3.WebGLRenderer({ canvas: c, antialias: true, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(1); r.setSize(W, H, false);
-    r.outputColorSpace = T3.SRGBColorSpace; r.toneMapping = T3.NoToneMapping;
-    r.shadowMap.enabled = true; r.shadowMap.type = T3.PCFShadowMap;
-    S3.renderer = r;
-  } catch (e) { S3.err = 'WebGL is not available (' + (e && e.message || e) + ')'; s3warn(S3.err); }
+  try { S3.renderer = s3LookRenderer(T3); }
+  catch (e) { S3.err = 'WebGL is not available (' + (e && e.message || e) + ')'; s3warn(S3.err); }
   return S3.renderer;
 }
 function s3Geo(key, make) {
@@ -3157,13 +3162,16 @@ function s3Grad(T3) {
 }
 function s3MatFn(T3, style) {
   return (hex, o = {}) => {
-    const key = [style, hex, o.basic ? 'b' : '', o.side || '', o.map ? o.map.uuid : '', o.own ? Math.random() : ''].join('|');
+    const key = [style, hex, o.basic ? 'b' : '', o.side || '', o.map ? o.map.uuid : '', o.tex || '', o.own ? Math.random() : ''].join('|');
     let m = o.own ? null : S3.mats.get(key); if (m) return m;
     const col = new T3.Color(hex);
     if (o.basic) m = new T3.MeshBasicMaterial({ color: col, map: o.map || null });
     else if (style === 'flat') m = new T3.MeshLambertMaterial({ color: col, flatShading: true, map: o.map || null });
     else m = new T3.MeshToonMaterial({ color: col, gradientMap: s3Grad(T3), map: o.map || null });
     if (o.side) m.side = o.side;
+    // look hints (46e): the source colour, and an optional surface texture for retro looks ('brick', 'asphalt', 'grass',
+    // 'fabric', 'paving', 'wood', 'plaster', 'tile', 'leaf', 'none'); without one the world palette decides
+    m.userData.hex = String(hex); if (o.tex) m.userData.rxTex = String(o.tex);
     if (!o.own) S3.mats.set(key, m);
     return m;
   };
@@ -3184,6 +3192,7 @@ function s3TextTex(T3, text, o = {}) {
 
 // ---------- kit: a tiny procedural toolbox bound to one world ----------
 function s3Kit(Wd) {
+  if (!Wd.look) s3LookWorld(Wd);   // 46e: resolves "look" for this world (outline, shadow size, fog) before anything is built
   const T3 = Wd.T3, G = s3Geos(T3), M = s3MatFn(T3, Wd.style), pal = Wd.pal;
   const mesh = (parent, geo, col, sx, sy, sz, x = 0, y = 0, z = 0, o = {}) => {
     const m = new T3.Mesh(geo, typeof col === 'string' ? M(col, o) : col);
@@ -3216,9 +3225,13 @@ function s3Bake(K, grp) {
   return grp;
 }
 
-// ---------- scene3d cast: jointed low-poly people (our own chunky, big-head proportions), creatures, hand props ----------
+// ---------- scene3d cast: jointed low-poly people, creatures, hand props, wardrobe presets and the "always alive" layer ----------
 // Skeleton (three.js groups, no skinning): root(yaw) → body → pelvis → hips/knees/ankles, spine → shoulders/elbows/hands, neck → head(face).
-// Pose = Float32Array of raw joint angles (degrees) + offsets; actions blend poses by time.
+// Pose = Float32Array of raw joint angles (degrees) + offsets; actions blend poses by time (46d). After 46d has posed every rig,
+// s3CastLive (registered in Wd.anims) layers idle life on top: breathing, weight shifts, glances at whoever talks, blinks/gaze,
+// idle gestures (phone, watch, scratch head, adjust tie, sip, cross arms…), talk beats on stressed words, face extras
+// (tears, sweat, vein, glint) and secondary motion (hair, tie, chain, hood, bags). Pure function of time + seed.
+// Body styles: chunky (default, big head), blocky (toy-like boxes, our own proportions), ps2 (realistic ~7 heads, smooth low-poly).
 const S3_BODY = {
   base: { s: 1, legT: .3, legS: .28, legW: .19, pelW: .46, torH: .5, torTop: .54, torBot: .5, torD: .32, armU: .25, armL: .23, armW: .14, head: [.62, .56, .54], neck: .06, hunch: 0 },
   round: { torTop: .56, torBot: .72, torD: .46, pelW: .6, legW: .21, armW: .15 },
@@ -3227,7 +3240,23 @@ const S3_BODY = {
   broad: { torTop: .74, torBot: .54, torD: .38, armW: .17, armU: .27, armL: .25, pelW: .5, legW: .2 },
   kid: { s: .72, head: [.68, .62, .58], legT: .25, legS: .23, torH: .42, torTop: .5, torBot: .5 },
   elder: { hunch: 12, torTop: .5, torBot: .56, torD: .34, legT: .28, legS: .26, head: [.6, .55, .52] },
+  jacked: { torTop: .8, torBot: .54, torD: .42, torH: .55, armW: .21, armU: .27, armL: .25, pelW: .46, legW: .21, head: [.56, .52, .5], neck: .03 },
+  lanky: { s: 1.05, legT: .41, legS: .39, torH: .6, torTop: .43, torBot: .37, torD: .25, armU: .32, armL: .3, armW: .11, legW: .15, pelW: .37, head: [.55, .56, .5] },
+  boss: { torTop: .64, torBot: .84, torD: .54, pelW: .66, legW: .22, armW: .16, torH: .55, head: [.64, .56, .56] },
+  intern: { s: .9, torTop: .45, torBot: .41, torD: .27, legW: .16, armW: .12, pelW: .4, head: [.63, .58, .55], hunch: 5 },
 };
+// realistic ("ps2") proportions: ~7 heads tall, metres
+const S3_CAST_BODY_PS2 = {
+  base: { s: 1, legT: .43, legS: .41, legW: .13, pelW: .32, torH: .58, torTop: .44, torBot: .34, torD: .23, armU: .3, armL: .27, armW: .09, head: [.215, .27, .24], neck: .035, hunch: 0 },
+  round: { torTop: .46, torBot: .46, torD: .32, pelW: .42, legW: .15 }, slim: { torTop: .38, torBot: .3, torD: .2, legW: .115, armW: .08 },
+  tall: { s: 1.06 }, broad: { torTop: .52, torBot: .38, torD: .26, armW: .105 }, kid: { s: .7, head: [.2, .25, .22] },
+  elder: { hunch: 10, torBot: .38, torD: .25 }, jacked: { torTop: .58, torBot: .38, torD: .28, armW: .12, legW: .15, neck: .06 },
+  lanky: { s: 1.08, torTop: .38, torBot: .3, torD: .2, armW: .075, legW: .11 }, boss: { torTop: .46, torBot: .5, torD: .36, pelW: .44, legW: .155 },
+  intern: { s: .95, torTop: .38, torBot: .32, hunch: 4 },
+};
+const S3_CAST_BODY_ALIAS = { chubby: 'round', big: 'round', plump: 'round', fat: 'round', thin: 'slim', skinny: 'slim', gangly: 'lanky', strong: 'broad', muscular: 'broad',
+  buff: 'jacked', ripped: 'jacked', swole: 'jacked', bodybuilder: 'jacked', huge: 'jacked', child: 'kid', small: 'kid', old: 'elder', grandma: 'elder', grandpa: 'elder',
+  heavy: 'boss', portly: 'boss', young: 'intern', average: 'base', normal: 'base' };
 const Q = { by: 0, bz: 1, brx: 2, bry: 3, brz: 4, hy: 5, spx: 6, spy: 7, spz: 8, nkx: 9, nky: 10, nkz: 11, lsx: 12, lsy: 13, lsz: 14, lex: 15, lez: 16,
   rsx: 17, rsy: 18, rsz: 19, rex: 20, rez: 21, lhx: 22, lhy: 23, lhz: 24, lkx: 25, lax: 26, rhx: 27, rhy: 28, rhz: 29, rkx: 30, rax: 31, bx: 32 };
 const NQ = 33;
@@ -3242,18 +3271,26 @@ function legP(q, side, sw, out, knee, ankle) {
 }
 function s3Rest(q, B) { q.fill(0); armP(q, 1, 0, 7, 10); armP(q, -1, 0, 7, 10); legP(q, 1, 0, 2, 0, 0); legP(q, -1, 0, 2, 0, 0); if (B && B.hunch) { q[Q.spx] = B.hunch; q[Q.nkx] = -B.hunch * .7; } }
 // expressions: eye scale, lid (0 open … 1 shut), brow angle (+ = worried), brow lift, asym, mouth, mouth size, blush, closed (^ ^)
+// live-layer extras (46b): wh = whites with a small pupil (pup = pupil size), gx = gaze sideways (-1 … 1, + = their left),
+// tears, sweat, vein (anger mark), flush (red cheeks), shake (head tremble)
 const S3_EXPR = {
   neutral: { e: 1, lid: .05, bl: 0, by: 0, m: 'smile', ms: .75 },
   happy: { e: 1, lid: 0, bl: 6, by: .02, m: 'grin', ms: 1, blush: 1 },
-  smug: { e: 1, lid: .45, bl: -6, by: -.01, ba: .03, m: 'smirk', ms: 1 },
+  smug: { e: 1, lid: .45, bl: -6, by: -.01, ba: .04, m: 'smirk', ms: 1.1 },
+  smirk: { e: 1, lid: .22, bl: -2, by: 0, ba: .05, m: 'smirk', ms: 1.2 },
   bored: { e: 1, lid: .55, bl: 0, by: -.02, m: 'flat', ms: 1 },
-  deadpan: { e: .95, lid: .32, bl: 0, by: -.01, m: 'flat', ms: .9 },
+  deadpan: { e: .95, lid: .42, bl: 0, by: -.015, m: 'flat', ms: .95 },
   confused: { e: 1, lid: .1, bl: 8, by: .01, ba: .05, m: 'wavy', ms: .8 },
-  shock: { e: 1.3, lid: 0, bl: 10, by: .05, m: 'open', ms: 1.25 },
-  surprised: { e: 1.18, lid: 0, bl: 6, by: .04, m: 'o', ms: 1.1 },
-  panic: { e: 1.25, lid: 0, bl: 22, by: .04, m: 'wavy', ms: 1.2 },
+  shock: { e: 1.3, lid: 0, bl: 12, by: .06, m: 'open', ms: 1.3, wh: 1, pup: .34 },
+  surprised: { e: 1.18, lid: 0, bl: 6, by: .04, m: 'o', ms: 1.1, wh: 1, pup: .5 },
+  panic: { e: 1.25, lid: 0, bl: 22, by: .04, m: 'wavy', ms: 1.2, wh: 1, pup: .38, sweat: 1 },
   angry: { e: .95, lid: .25, bl: -24, by: -.03, m: 'frown', ms: 1 },
+  rage: { e: 1.05, lid: .15, bl: -34, by: -.045, m: 'teeth', ms: 1.25, wh: 1, pup: .36, vein: 1, flush: 1, shake: 1 },
   sad: { e: .95, lid: .3, bl: 20, by: 0, m: 'frown', ms: .9 },
+  crying: { e: 1, lid: .42, bl: 26, by: .01, m: 'wail', ms: 1.15, tears: 1 },
+  sus: { e: 1, lid: .52, bl: -12, by: -.015, ba: .07, m: 'flat', ms: .75, wh: 1, pup: .62, gx: .85 },
+  side_eye: { e: 1, lid: .4, bl: -5, by: -.01, m: 'flat', ms: .7, wh: 1, pup: .6, gx: -.9 },
+  sweat: { e: 1.12, lid: 0, bl: 16, by: .025, m: 'teeth', ms: .95, wh: 1, pup: .5, sweat: 1 },
   determined: { e: 1, lid: .22, bl: -14, by: -.015, m: 'flat', ms: 1 },
   sleepy: { e: 1, lid: .82, bl: 4, by: -.02, m: 'o', ms: .6 },
   asleep: { e: 1, lid: 1, bl: 2, by: -.02, m: 'o', ms: .5 },
@@ -3263,10 +3300,18 @@ const S3_EXPR = {
   proud: { e: 1, lid: .3, bl: -4, by: .01, m: 'smile', ms: 1.1, blush: 1 },
 };
 const S3_EXPR_ALIAS = { smile: 'happy', smiling: 'happy', glad: 'happy', joy: 'happy', excited: 'happy', cheerful: 'happy', delighted: 'happy', calm: 'neutral', normal: 'neutral',
-  shocked: 'shock', surprise: 'surprised', gasp: 'shock', scared: 'panic', afraid: 'panic', fear: 'panic', worried: 'panic', nervous: 'panic', mad: 'angry', furious: 'angry', annoyed: 'angry',
-  upset: 'sad', crying: 'sad', tired: 'sleepy', sleeping: 'asleep', love: 'in_love', blush: 'in_love', laughing: 'laugh', gross: 'disgusted', disgust: 'disgusted', unimpressed: 'deadpan',
-  flat: 'deadpan', serious: 'determined', focused: 'determined', puzzled: 'confused', thinking: 'confused', smirk: 'smug', cocky: 'smug', satisfied: 'proud' };
-const s3Expr = n => { const k = s3n(n).replace(/^(look|looks|feel|feels|be|is)/, ''); for (const nm of [k, S3_EXPR_ALIAS[k]]) if (nm && S3_EXPR[nm]) return nm; const hit = Object.keys(S3_EXPR).find(x => s3n(x) === k) || Object.keys(S3_EXPR_ALIAS).find(x => k.startsWith(x)); return hit ? (S3_EXPR[hit] ? hit : S3_EXPR_ALIAS[hit]) : null; };
+  shocked: 'shock', surprise: 'surprised', gasp: 'shock', scared: 'panic', afraid: 'panic', fear: 'panic', worried: 'panic', mad: 'angry', annoyed: 'angry',
+  furious: 'rage', rage: 'rage', raging: 'rage', livid: 'rage', fuming: 'rage', enraged: 'rage', upset: 'sad', crying: 'crying', cry: 'crying', sobbing: 'crying', tears: 'crying', weeping: 'crying',
+  tired: 'sleepy', sleeping: 'asleep', love: 'in_love', blush: 'in_love', laughing: 'laugh', gross: 'disgusted', disgust: 'disgusted', unimpressed: 'deadpan',
+  flat: 'deadpan', serious: 'determined', focused: 'determined', puzzled: 'confused', thinking: 'confused', smirking: 'smirk', cocky: 'smug', satisfied: 'proud',
+  sus: 'sus', suspicious: 'sus', skeptical: 'sus', doubtful: 'sus', sideeye: 'side_eye', sideeyes: 'side_eye', judging: 'side_eye', judgy: 'side_eye',
+  sweating: 'sweat', sweaty: 'sweat', nervous: 'sweat', anxious: 'sweat', awkward: 'sweat', cringe: 'sweat' };
+const S3_CAST_SUFFIX = ['', 's', 'd', 'ed', 'ing', 'ly', 'y', 'ish'];
+const s3Expr = n => { const k = s3n(n).replace(/^(look|looks|feel|feels|be|is)/, ''); if (!k) return null; for (const nm of [k, S3_EXPR_ALIAS[k]]) if (nm && S3_EXPR[nm]) return nm;
+  const full = Object.keys(S3_EXPR).find(x => s3n(x) === k); if (full) return full;
+  // prefix matches only with a real word ending ("smugly", "panicked"), never "made" → mad or "sushi" → sus
+  const hit = Object.keys(S3_EXPR).concat(Object.keys(S3_EXPR_ALIAS)).find(x => { const sx = s3n(x); return sx.length >= 3 && k.startsWith(sx) && S3_CAST_SUFFIX.includes(k.slice(sx.length)) || (sx.length >= 5 && k.startsWith(sx) && k.length - sx.length <= 3); });
+  return hit ? (S3_EXPR[hit] ? hit : S3_EXPR_ALIAS[hit]) : null; };
 
 function s3color(x, pal, fb) {
   if (x == null || x === '') return fb;
@@ -3288,113 +3333,387 @@ function s3Hull(K, m, t) {
   hm.scale.set(m.scale.x + 2 * t, m.scale.y + 2 * t, m.scale.z + 2 * t); hm.castShadow = false; hm.receiveShadow = false;
   m.parent.add(hm); return hm;
 }
+// ps2 style: smooth-shaded (indexed, averaged normals) low-poly shapes and plain Lambert materials (no outline, no toon bands)
+function s3CastSmoothGeo(T3, key, make) { let g = S3.geos.get('sm|' + key); if (!g) { g = make(); g.computeVertexNormals(); g.computeBoundingSphere(); S3.geos.set('sm|' + key, g); } return g; }
+function s3CastPs2Mat(K, hex) { const key = 'ps2|' + hex; let m = S3.mats.get(key); if (!m) { m = new K.T3.MeshLambertMaterial({ color: new K.T3.Color(hex) }); S3.mats.set(key, m); } return m; }
+
+// ---------- wardrobe ----------
+const S3_CAST_OUTFIT = {
+  casual: {}, dress: { dress: 1 },
+  suit: { top: ['#1f2430', '#2b2f3a', '#3a3f4f', '#4a3f3a'], bottom: 'top', sleeves: 'long', shirt: ['#f4f1ea'], lapels: 1, tie: 1, shoes: ['#1f1b1f', '#3a2a22'] },
+  blazer: { top: ['#3a4a6a', '#6a4a3a', '#2f3640', '#7a6a58', '#5a3f5e'], bottom: ['#2f3a55', '#26262c', '#3b4a6e'], sleeves: 'long', shirt: ['#f4f1ea', '#1f1f24', '#e9d6c0'], lapels: 1, shoes: ['#3a2a22', '#f2efe8'] },
+  tweed: { top: ['#7a5a3a', '#6b5a48', '#5a5040'], bottom: ['#4a4038', '#3b3a40'], sleeves: 'long', shirt: ['#e8e4da', '#cfd8e0'], lapels: 1, patches: '#4a3426', tie: 1, shoes: ['#3a2a22'] },
+  sweater: { top: ['#4a5a7a', '#7a3a3a', '#5a6a4a', '#8a7a5a', '#3a4a5a'], bottom: ['#4a4a50', '#5a5048', '#2f3640'], sleeves: 'long', collarPts: ['#f4f1ea', '#cfdcea'], knit: 1, shoes: ['#3a2a22', '#2b2630'] },
+  quarterzip: { top: ['#2b2f3a', '#3a4a6a', '#5a5f66', '#6a7a5a'], bottom: ['#c9b48a', '#3b4a5e'], sleeves: 'long', zipCollar: 1, shoes: ['#5a3f2e', '#2b2630'] },
+  hoodie: { sleeves: 'long', hood: 1, pocket: 1, strings: 1 },
+  tracksuit: { top: ['#3a3a8a', '#2b2630', '#a63a3a', '#2f6a5a'], bottom: 'top', sleeves: 'long', stripes: '#f4f1ea', zip: 1, shoes: ['#f2efe8'] },
+  gym: { top: ['#2b2630', '#d4574e', '#3c8db3', '#5a5a64', '#f2efe6'], sleeves: 'none', shorts: 1, bottom: ['#2b2630', '#3a3a44', '#3c5a8d'], shoes: ['#f2efe8', '#d4574e'] },
+  finance: { top: ['#bcd6ea', '#f2efe6', '#e9c9d3', '#d8e2ea'], sleeves: 'long', vest: ['#2b2f3a', '#3a4a6a', '#5a5f66', '#1f2430'], collar: 1, bottom: ['#c9b48a', '#3b4a5e', '#5a5f66'], shoes: ['#5a3f2e', '#2b2630'] },
+  polo: { sleeves: 'short', collar: 1, bottom: ['#c9b48a', '#3b4a5e'] },
+  turtleneck: { top: ['#1f1f24', '#2b2630', '#3a3a44'], sleeves: 'long', turtle: 1, bottom: ['#26262c', '#3b4a6e'], shoes: ['#f2efe8', '#2b2630'] },
+  streetwear: { top: ['#e98a5b', '#f0c43f', '#8a6fb0', '#f4f1ea', '#2b2630'], sleeves: 'short', baggy: 1, graphic: 1, bottom: ['#5a5a4a', '#3a3a44', '#6b5a48'], cargo: 1, shoes: ['#f2efe8'], chunky: 1 },
+  cardigan: { top: ['#c9567a', '#9a8a6a', '#5a7a8a', '#a8693a'], sleeves: 'long', shirt: ['#f4f1ea', '#f2e6c8'], open: 1, bottom: ['#3b4a5e', '#5a4a3a'] },
+  longcoat: { top: ['#3a3a40', '#4a3f38', '#2b2f3a', '#5a4a3a'], sleeves: 'long', coat: 1, lapels: 1, shirt: ['#e8e4da'], bottom: ['#2b2630', '#3a3a40'], shoes: ['#1f1b1f'] },
+  trench: { top: ['#b89a6a', '#a88a5a', '#c9ad7a'], sleeves: 'long', coat: 1, lapels: 1, belt: 1, shirt: ['#e8e4da'], bottom: ['#2b2630', '#3a3a40'], shoes: ['#3a2a22'] },
+  labcoat: { top: ['#f6f6f2'], sleeves: 'long', coat: 1, lapels: 1, shirt: ['#bcd6ea', '#f4f1ea'], tie: 1, pen: 1, bottom: ['#4a4a50', '#3b4a5e'], shoes: ['#2b2630'] },
+  chef: { top: ['#fbfaf6'], sleeves: 'long', buttons: 1, bottom: ['#2f2f36', '#3a3a44'], hat: 'chef', shoes: ['#2b2630'] },
+  barista: { top: ['#f4f1ea', '#2b2630', '#3a3a44'], sleeves: 'short', apron: ['#5a3a2a', '#2b2630', '#6a4a3a'], bottom: ['#2b2630', '#3b4a5e'] },
+  courier: { top: ['#f0a43a', '#3a8a5a', '#d4574e', '#3a6ab0'], sleeves: 'short', reflect: 1, thermal: 1, bottom: ['#2b2630', '#3a3a44'], hat: 'cap' },
+  security: { top: ['#1f2228'], bottom: 'top', sleeves: 'short', badge: 1, armband: '#f0c43f', shoes: ['#1f1b1f'] },
+  cop: { top: ['#2f4060', '#24304a'], bottom: ['#1f2838'], sleeves: 'short', badge: 1, belt: 1, hat: 'peaked', shoes: ['#1f1b1f'] },
+};
+const S3_CAST_OUTFIT_ALIAS = { suitandtie: 'suit', business: 'suit', formal: 'suit', tux: 'suit', tuxedo: 'suit', jacket: 'blazer', sportcoat: 'blazer', openblazer: 'blazer',
+  hood: 'hoodie', sweatshirt: 'hoodie', athleisure: 'tracksuit', sweats: 'tracksuit', tank: 'gym', tanktop: 'gym', gymwear: 'gym', workout: 'gym', fleece: 'finance', vest: 'finance',
+  financevest: 'finance', quarterzipvest: 'finance', financebro: 'finance', quarter: 'quarterzip', halfzip: 'quarterzip', zip: 'quarterzip', street: 'streetwear', hypebeast: 'streetwear',
+  guard: 'security', bouncer: 'security', police: 'cop', officer: 'cop', delivery: 'courier', rider: 'courier', cook: 'chef', knit: 'sweater', jumper: 'sweater', pullover: 'sweater',
+  sweateroveracollar: 'sweater', sweateroveracollaredshirt: 'sweater', overcoat: 'longcoat', coat: 'longcoat', topcoat: 'longcoat', raincoat: 'trench', trenchcoat: 'trench',
+  lab: 'labcoat', scientist: 'labcoat', doctor: 'labcoat', professor: 'tweed', tweedjacket: 'tweed', tshirt: 'casual', tee: 'casual', plain: 'casual', shirt: 'casual', gown: 'dress', skirt: 'dress' };
+const s3CastOutfitKey = x => { const k = s3n(x); if (!k) return null; return S3_CAST_OUTFIT[k] ? k : S3_CAST_OUTFIT_ALIAS[k] || null; };
+// presets: a sensible outfit/look/item for a type; any field in the cast entry overrides (accessories add up). Arrays = seeded pick.
+const S3_CAST_PRESET = {
+  hustler: { outfit: 'blazer', accessory: ['chain', 'watch', 'sunglasses'], hair: ['slick', 'fade'], holds: 'phone', expression: 'smug' },
+  ceo: { outfit: 'suit', body: 'boss', tie: ['#b83a3a', '#2f5a9a', '#7a2f5a'], hair: ['slick', 'short', 'bald'], accessory: ['watch'], holds: 'coffee', expression: 'smug' },
+  intern: { outfit: 'casual', body: 'intern', top: ['#bcd6ea', '#f2efe6', '#e9d6c0'], bottom: ['#c9b48a', '#3b4a5e'], sleeves: 'long', accessory: ['lanyard', 'glasses'], hair: ['short', 'curly', 'bob'], holds: 'coffee', expression: 'sweat' },
+  gymbro: { outfit: 'gym', body: 'jacked', hair: ['fade', 'buzz'], accessory: ['earbuds', 'chain'], holds: 'shaker', expression: 'determined' },
+  podcaster: { outfit: 'hoodie', top: ['#3a3a44', '#5a6e8a', '#7a5a48'], hair: ['manbun', 'slick'], accessory: ['headphones', 'beard'], holds: 'mic', expression: 'smug' },
+  investor: { outfit: 'finance', hair: ['slick', 'short'], accessory: ['watch'], holds: 'phone', expression: 'deadpan' },
+  barista: { outfit: 'barista', hair: ['bun', 'ponytail', 'short'], holds: 'coffee', expression: 'deadpan' },
+  landlord: { outfit: 'polo', body: 'boss', top: ['#e9e2d0', '#bcd6ea', '#d8c8e0'], hair: 'bald', accessory: ['mustache', 'watch', 'sunglasses'], holds: 'clipboard', expression: 'smug' },
+  mom: { outfit: 'cardigan', hair: ['ponytail', 'bob'], holds: 'phone', expression: 'deadpan' },
+  dad: { outfit: 'polo', body: 'round', hair: ['short', 'bald'], accessory: ['sunglasses', 'mustache'], holds: 'carkeys', expression: 'proud' },
+  grandpa: { outfit: 'cardigan', body: 'elder', hair: ['bald', 'short'], hairColor: '#d8d8dc', hat: 'flatcap', accessory: ['glasses', 'mustache'], holds: 'newspaper', expression: 'neutral' },
+  grandma: { outfit: 'cardigan', body: 'elder', hair: 'bun', hairColor: '#e8e4dc', accessory: ['glasses'], holds: 'cup', expression: 'happy' },
+  cop: { outfit: 'cop', hair: 'short', accessory: ['sunglasses'], expression: 'deadpan' },
+  mayor: { outfit: 'suit', body: 'boss', tie: '#c9a23a', accessory: ['sash', 'watch'], hair: ['short', 'slick'], expression: 'proud' },
+  influencer: { outfit: 'streetwear', hair: ['long', 'ponytail', 'fade'], accessory: ['sunglasses', 'earbuds'], holds: 'phone', expression: 'happy' },
+  courier: { outfit: 'courier', hair: 'short', holds: 'box', expression: 'determined' },
+  chef: { outfit: 'chef', hat: 'chef', expression: 'determined' },
+  security: { outfit: 'security', body: 'jacked', accessory: ['earpiece', 'sunglasses'], hair: 'buzz', expression: 'deadpan' },
+  founder: { outfit: 'turtleneck', hair: ['short', 'slick'], accessory: ['glasses'], holds: 'laptop', expression: 'smug' },
+  guru: { outfit: 'blazer', hair: 'manbun', accessory: ['beard', 'watch'], holds: 'mindset', expression: 'smug' },
+  kid: { body: 'kid', outfit: 'hoodie', hat: 'backwards', holds: 'phone', expression: 'happy' },
+  professor: { outfit: ['sweater', 'tweed'], hair: ['short', 'bald'], hairColor: ['#c9c9cf', '#e8e4dc'], accessory: ['glasses'], bottom: ['#4a4a50', '#5a5048'], holds: 'marker', expression: 'neutral' },
+  trader: { outfit: 'finance', accessory: ['headset', 'watch'], hair: ['slick', 'short'], holds: 'phone', expression: 'panic' },
+  analyst: { outfit: 'quarterzip', accessory: ['glasses'], hair: ['short', 'bob'], holds: 'laptop', expression: 'deadpan' },
+  dean: { outfit: 'suit', body: 'boss', hair: ['short', 'bald'], hairColor: ['#c9c9cf', '#a8a8b0'], accessory: ['glasses'], tie: '#7a2f3a', expression: 'proud' },
+  student: { outfit: 'hoodie', body: 'slim', accessory: ['backpack', 'earbuds'], hair: ['curly', 'short', 'ponytail'], holds: 'book', expression: 'bored' },
+  recruiter: { outfit: 'blazer', hair: ['bob', 'ponytail', 'slick'], accessory: ['lanyard'], holds: 'clipboard', expression: 'happy' },
+  banker: { outfit: 'suit', hair: ['slick', 'short'], accessory: ['watch'], tie: '#2f5a9a', holds: 'briefcase', expression: 'deadpan' },
+  scientist: { outfit: 'labcoat', hair: ['short', 'bun'], accessory: ['glasses'], holds: 'clipboard', expression: 'confused' },
+  commuter: { outfit: ['longcoat', 'trench'], hat: ['fedora', 'fedora', 'flatcap', ''], hair: 'short', holds: ['briefcase', 'newspaper', ''], expression: 'deadpan' },
+};
+const S3_CAST_PRESET_ALIAS = { entrepreneur: 'hustler', grindset: 'hustler', hustle: 'hustler', boss: 'ceo', executive: 'ceo', exec: 'ceo', gym: 'gymbro', bro: 'gymbro', lifter: 'gymbro',
+  host: 'podcaster', podcast: 'podcaster', vc: 'investor', financebro: 'investor', finbro: 'investor', techbro: 'founder', startup: 'founder', police: 'cop', officer: 'cop',
+  grandfather: 'grandpa', grandmother: 'grandma', granny: 'grandma', mother: 'mom', father: 'dad', delivery: 'courier', guard: 'security', bouncer: 'security', coach: 'guru',
+  lifecoach: 'guru', teacher: 'professor', prof: 'professor', lecturer: 'professor', stockbroker: 'trader', broker: 'trader', quant: 'analyst', hr: 'recruiter', pedestrian: 'commuter', passerby: 'commuter', businessman: 'banker' };
+const s3CastPresetKey = x => { const k = s3n(x); if (!k) return null; return S3_CAST_PRESET[k] ? k : S3_CAST_PRESET_ALIAS[k] || null; };
+const S3_CAST_PICK_KEYS = new Set(['outfit', 'body', 'top', 'bottom', 'hair', 'hairColor', 'hat', 'holds', 'tie', 'shoes', 'expression', 'vest']);
+// fill a cast entry from its preset in place (46d reads holds/expression from the same entry after the rig is built)
+function s3CastApplyPreset(def, key) {
+  const P = S3_CAST_PRESET[key]; if (!P) return;
+  const r = rng(s3hash('pre:' + key + ':' + (def.look_seed ?? def.name ?? '')));
+  for (const k in P) {
+    if (k === 'accessory') { const have = asArr(def.accessory ?? def.accessories).map(String); def.accessory = [...new Set([...P.accessory, ...have])]; delete def.accessories; continue; }
+    if (k === 'expression') { if (def.face == null && def.expression == null && def.mood == null) def.expression = P.expression; continue; }
+    if (k === 'holds') { if (def.holds === undefined && def.item == null && def.items == null && def.carry == null && def.carries == null && def.holding == null) { const v = Array.isArray(P.holds) ? P.holds[Math.floor(r() * P.holds.length)] : P.holds; if (v) def.holds = v; } continue; }
+    if (k === 'hairColor' && (def.hair_color != null)) continue;
+    if (def[k] == null) { const v = Array.isArray(P[k]) && S3_CAST_PICK_KEYS.has(k) ? P[k][Math.floor(r() * P[k].length)] : P[k]; if (v !== '') def[k] = v; }
+  }
+}
+// visual-level cast options (read from the world's scenes): "castStyle", crowd {"preset(s)", "outfits", "style"}
+function s3CastCfg(Wd) {
+  if (Wd._castCfg) return Wd._castCfg;
+  const cfg = { style: null, crowdStyle: null, presets: [], outfits: [] };
+  ((Wd.chain && Wd.chain.scenes) || []).forEach(s => { const v = (s.spec && s.spec.visual) || {};
+    const st = v.castStyle ?? v.cast_style; if (st != null && cfg.style == null) cfg.style = st;
+    const cr = v.crowd; if (cr && typeof cr === 'object' && !Array.isArray(cr)) {
+      if (cr.style != null && cfg.crowdStyle == null) cfg.crowdStyle = cr.style;
+      asArr(cr.preset ?? cr.presets ?? cr.types).forEach(p => { const k = s3CastPresetKey(p); if (k) cfg.presets.push(k); else if (p) s3warn(`unknown crowd preset "${String(p).slice(0, 30)}"`); });
+      asArr(cr.outfit ?? cr.outfits).forEach(p => { const k = s3CastOutfitKey(p); if (k) cfg.outfits.push(k); else if (p) s3warn(`unknown crowd outfit "${String(p).slice(0, 30)}"`); });
+    } });
+  return (Wd._castCfg = cfg);
+}
+const s3CastStyleKey = (x, warn) => { const k = s3n(x); if (!k) return null; if (/^(blocky|block|blocks|toy|boxy|cubic)$/.test(k)) return 'blocky'; if (/^(ps2|ps1|realistic|real|retro|console|cutscene|ps2style|lowpolyreal)$/.test(k)) return 'ps2'; if (/^(chunky|default|cute|bighead|classic)$/.test(k)) return 'chunky'; if (warn) s3warn(`unknown cast style "${String(x).slice(0, 20)}" (chunky, blocky, ps2)`); return null; };
+// creature kinds by name (S-DIRECT may route kinds through this)
+function s3CastCreatureKind(x) { const k = s3n(x); if (!k || k === 'person' || k === 'human') return null;
+  if (/^(rat|rats|mouse|mice|rodent|hamster)$/.test(k)) return 'rat'; if (/^(goat|goats|billygoat|sheep|ram|lamb)$/.test(k)) return 'goat';
+  if (/^(pigeon|dove)/.test(k)) return 'bird'; if (/gull|bird|duck|crow|chicken|parrot/.test(k)) return 'bird'; if (/^(cat|kitten|kitty)/.test(k)) return 'cat'; if (/^(dog|puppy|doggo|pup)/.test(k)) return 'dog'; return null; }
+const S3_CAST_HAIRS = ['short', 'buzz', 'bob', 'long', 'bun', 'ponytail', 'spiky', 'curly', 'afro', 'bald', 'none', 'slick', 'fade', 'manbun', 'pompadour', 'mohawk'];
+const S3_CAST_HAIR_ALIAS = { slicked: 'slick', slickback: 'slick', slickedback: 'slick', greased: 'slick', combover: 'slick', crew: 'fade', crewcut: 'fade', taper: 'fade', skinfade: 'fade', topknot: 'manbun', samurai: 'manbun', quiff: 'pompadour', buzzcut: 'buzz', shaved: 'bald', ponytails: 'ponytail', pigtail: 'ponytail' };
+const S3_CAST_ACCS = new Set(['glasses', 'specs', 'sunglasses', 'shades', 'scarf', 'backpack', 'apron', 'tie', 'bowtie', 'mustache', 'moustache', 'beard', 'fullbeard', 'stubble', 'goatee', 'chinstrap', 'badge', 'cape',
+  'chain', 'goldchain', 'watch', 'rolex', 'earbuds', 'airpods', 'headset', 'headphones', 'podcastheadphones', 'laptopbag', 'messengerbag', 'briefcase', 'gymbag', 'duffel', 'duffelbag', 'lanyard', 'sash', 'earpiece', 'thermalbag', 'deliverybag', 'none']);
 
 function s3Person(K, def) {
-  const T3 = K.T3, pal = K.pal, r = rng(s3hash('p:' + (def.look_seed ?? def.name ?? '') + ':' + (def.seed || 0)));
-  const pick = a => a[Math.floor(r() * a.length) % a.length];
+  const ck = s3CastCreatureKind(def.kind ?? def.species ?? def.type);
+  if (ck === 'rat' || ck === 'goat') return s3CastCreatureShim(K, def, ck);
+  const T3 = K.T3, pal = K.pal, Wd = K.Wd, cfg = s3CastCfg(Wd);
+  const isExtra = /^x/.test(String(def.look_seed ?? '')) && /^extra/.test(String(def.name ?? ''));
+  // crowd presets / outfits from the visual, then the entry's own preset
+  if (isExtra && def.preset == null && cfg.presets.length) def.preset = cfg.presets[s3hash(def.look_seed) % cfg.presets.length];
+  if (isExtra && def.outfit == null && cfg.outfits.length) def.outfit = cfg.outfits[s3hash('o' + def.look_seed) % cfg.outfits.length];
+  if (def.preset != null) { const pk = s3CastPresetKey(def.preset); if (pk) s3CastApplyPreset(def, pk); else s3warn(`unknown cast preset "${String(def.preset).slice(0, 30)}" (presets: ${Object.keys(S3_CAST_PRESET).join(' ')})`); }
+  const r = rng(s3hash('p:' + (def.look_seed ?? def.name ?? '') + ':' + (def.seed || 0)));
+  const pick = a => Array.isArray(a) ? a[Math.floor(r() * a.length) % a.length] : a;
+  const style = s3CastStyleKey(def.style ?? def.bodyStyle ?? def.body_style, true) || s3CastStyleKey(isExtra ? (cfg.crowdStyle ?? cfg.style) : cfg.style, true) || 'chunky';
+  const blk = style === 'blocky', ps2 = style === 'ps2';
   const role = s3n(def.role);
   let bk = s3n(def.body || def.build || def.shape);
-  bk = { chubby: 'round', big: 'round', plump: 'round', thin: 'slim', skinny: 'slim', lanky: 'tall', strong: 'broad', muscular: 'broad', child: 'kid', small: 'kid', old: 'elder', grandma: 'elder', grandpa: 'elder' }[bk] || bk;
+  bk = S3_CAST_BODY_ALIAS[bk] || bk;
+  if (bk && !S3_BODY[bk]) s3warn(`unknown body "${String(def.body ?? def.build ?? def.shape).slice(0, 20)}" (${Object.keys(S3_BODY).join(' ')})`);
   if (!S3_BODY[bk]) bk = ['kid', 'child'].includes(role) ? 'kid' : /grand|elder|old/.test(role + s3n(def.name)) ? 'elder' : pick(['base', 'base', 'round', 'slim', 'tall', 'broad', 'base']);
-  const B = { ...S3_BODY.base, ...S3_BODY[bk] };
+  const B = ps2 ? { ...S3_CAST_BODY_PS2.base, ...(S3_CAST_BODY_PS2[bk] || {}) } : { ...S3_BODY.base, ...S3_BODY[bk] };
+  B.head = B.head.slice(); B.style = style;
+  if (blk) { B.head = [B.head[0] * 1.2, B.head[1] * 1.28, B.head[2] * 1.2]; B.legT *= .78; B.legS *= .78; const tw = Math.max(B.torTop, B.torBot); B.torTop = B.torBot = tw * 1.02; B.armW *= 1.18; B.legW *= 1.12; B.torH *= .9; B.neck = .015; }
+  // outfit
+  let ok = s3CastOutfitKey(def.outfit || def.wear || def.clothes);
+  if (!ok && (def.outfit || def.clothes)) s3warn(`unknown outfit "${String(def.outfit || def.clothes).slice(0, 24)}" (${Object.keys(S3_CAST_OUTFIT).join(' ')})`);
+  if (!ok) { const x = r(); ok = x < .16 && bk !== 'broad' && bk !== 'jacked' ? 'dress' : x < .26 ? 'hoodie' : x < .31 ? 'blazer' : x < .34 ? 'sweater' : 'casual'; }
+  const O = S3_CAST_OUTFIT[ok];
+  if (O.baggy) { B.torTop += .06; B.torBot += .08; B.torD += .04; B.armW *= 1.12; }
   const sc = s3num(def.scale, 1) * B.s;
   const skin = typeof def.skin === 'number' ? S3_SKIN[clamp(def.skin | 0, 0, 5)] : s3color(def.skin, pal, pick(S3_SKIN));
   const hairC = s3color(def.hairColor ?? def.hair_color, pal, bk === 'elder' ? pick(['#c9c9cf', '#a8a8b0', '#e8e4dc']) : pick(S3_HAIRC));
-  const top = s3color(def.top ?? def.shirt ?? def.color ?? def.colour, pal, pick(pal.cloth));
-  const bottom = s3color(def.bottom ?? def.pants ?? def.trousers, pal, pick(['#3b4a5e', '#4a4038', '#2f3640', '#5a6e8a', '#6b5a48', s3dark(pick(pal.cloth), .35)]));
-  const shoes = s3color(def.shoes, pal, pick(['#2b2630', '#5a3f2e', '#f2efe8', '#7a2f2f', '#2f4a5e']));
-  const sleeves = def.sleeves || (r() < .45 ? 'short' : 'long');
-  const outfit = s3n(def.outfit || (r() < .16 && bk !== 'broad' ? 'dress' : ''));
-  const OUT = .022;
+  const top = s3color(def.top ?? def.shirt ?? def.color ?? def.colour, pal, O.top ? pick(O.top) : pick(pal.cloth));
+  const bottom = s3color(def.bottom ?? def.pants ?? def.trousers, pal, O.bottom === 'top' ? top : O.bottom ? pick(O.bottom) : pick(['#3b4a5e', '#4a4038', '#2f3640', '#5a6e8a', '#6b5a48', s3dark(pick(pal.cloth), .35)]));
+  const shoes = s3color(def.shoes, pal, O.shoes ? pick(O.shoes) : pick(['#2b2630', '#5a3f2e', '#f2efe8', '#7a2f2f', '#2f4a5e']));
+  const sleeves = def.sleeves || O.sleeves || (r() < .45 ? 'short' : 'long');
+  const shorts = !!(def.shorts || O.shorts), dress = !!O.dress;
+  const OUT = ps2 ? 0 : .022;
   const root = new T3.Group(); root.rotation.order = 'YXZ';
   const body = K.grp(root); body.rotation.order = 'YXZ'; body.scale.setScalar(sc);
-  const ankleH = .09, legLen = B.legT + B.legS, hipY = legLen + ankleH;
+  const ankleH = ps2 ? .07 : .09, legLen = B.legT + B.legS, hipY = legLen + ankleH;
   const pelvis = K.grp(body, 0, hipY, 0);
-  const parts = [];
-  const add = m => { parts.push(m); s3Hull(K, m, OUT); return m; };
+  const parts = [], sway = [];
+  const mc = col => ps2 && typeof col === 'string' ? s3CastPs2Mat(K, col) : col;
+  const add = m => { parts.push(m); if (!ps2) s3Hull(K, m, OUT); return m; };
   const J = g => { g.rotation.order = 'YXZ'; return g; };
-  if (outfit === 'dress') add(K.mesh(pelvis, K.G.taper(.78), top, B.pelW * 1.12, .34, B.torD * 1.15, 0, -.06, 0));
-  else add(K.box(pelvis, bottom, B.pelW, .2, B.torD * .94, 0, .02, 0));
+  // shape helpers per style: limb segments, blocks, tapered torso, ball (hands)
+  const G = K.G;
+  const gLimb = ps2 ? s3CastSmoothGeo(T3, 'limb', () => new T3.CylinderGeometry(.5, .5, 1, 7, 1)) : blk ? G.cham(.05) : G.cham();
+  const seg = (p, col, w, h, d, x, y, z) => add(K.mesh(p, gLimb, mc(col), w, h, d, x, y, z));
+  const blkG = blk ? G.cham(.05) : G.cham();
+  const block = (p, col, w, h, d, x, y, z) => add(K.mesh(p, ps2 ? s3CastSmoothGeo(T3, 'rbox', () => new T3.BoxGeometry(1, 1, 1, 1, 1, 1)) : blkG, mc(col), w, h, d, x, y, z));
+  const flat = (p, col, w, h, d, x, y, z, o) => K.box(p, mc(col), w, h, d, x, y, z, { cast: false, ...(o || {}) });   // thin overlays: no hull, no shadow
+  const kTor = blk ? 1 : B.torTop / B.torBot;
+  const torGeo = blk ? G.cham(.05) : ps2 ? s3CastSmoothGeo(T3, 'tor' + kTor.toFixed(3), () => new T3.CylinderGeometry(kTor * .5, .5, 1, 8, 1, false, Math.PI / 8)) : G.taper(kTor);
+  // legs / skirt
+  const longCoat = !!O.coat;
+  if (dress) add(K.mesh(pelvis, G.taper(.78), mc(top), B.pelW * 1.12, .34, B.torD * 1.15, 0, -.06, 0));
+  else block(pelvis, bottom, B.pelW * (ps2 ? .92 : 1), .2, B.torD * (ps2 ? .82 : .94), 0, .02, 0);
   const hip = [], kn = [], an = [], sh = [], el = [], hand = [];
+  const shoeW = O.chunky ? 1.3 : 1.12;
   [1, -1].forEach((sd, k) => {
-    const hg = J(K.grp(pelvis, sd * (B.legW / 2 + .035), 0, 0)); hip[k] = hg;
-    add(K.cham(hg, outfit === 'dress' ? skin : bottom, B.legW, B.legT + .02, B.legW, 0, -B.legT / 2, 0));
+    const hg = J(K.grp(pelvis, sd * (B.legW / 2 + .035 * (ps2 ? .5 : 1)), 0, 0)); hip[k] = hg;
+    seg(hg, dress ? skin : bottom, B.legW, B.legT + .02, B.legW * (ps2 ? 1.05 : 1), 0, -B.legT / 2, 0);
+    if (O.cargo) flat(hg, s3dark(bottom, .15), .03, .14, .13, sd * (B.legW / 2 + .012), -B.legT * .55, 0);
+    if (O.stripes) flat(hg, O.stripes, .012, B.legT, .04, sd * (B.legW / 2 + .006), -B.legT / 2, 0);
     const kg = J(K.grp(hg, 0, -B.legT, 0)); kn[k] = kg;
-    add(K.cham(kg, outfit === 'dress' || def.shorts ? skin : bottom, B.legW * .9, B.legS + .02, B.legW * .9, 0, -B.legS / 2, 0));
+    seg(kg, dress || shorts ? skin : bottom, B.legW * .9, B.legS + .02, B.legW * (ps2 ? .95 : .9), 0, -B.legS / 2, 0);
+    if (O.stripes && !shorts) flat(kg, O.stripes, .012, B.legS, .04, sd * (B.legW * .45 + .006), -B.legS / 2, 0);
     const ag = J(K.grp(kg, 0, -B.legS, 0)); an[k] = ag;
-    add(K.cham(ag, shoes, B.legW * 1.12, .12, .32, 0, -ankleH + .06, .05));
+    block(ag, shoes, B.legW * shoeW, ps2 ? .08 : .12 * (O.chunky ? 1.15 : 1), ps2 ? .26 : .32 * (O.chunky ? 1.08 : 1), 0, -ankleH + (ps2 ? .04 : .06), ps2 ? .04 : .05);
   });
+  // torso
   const spine = J(K.grp(pelvis, 0, .08, 0));
-  add(K.mesh(spine, K.G.taper(B.torTop / B.torBot), top, B.torBot, B.torH, B.torD, 0, B.torH / 2, 0));
+  add(K.mesh(spine, torGeo, mc(top), B.torBot, B.torH, B.torD, 0, B.torH / 2, 0));
+  const zf = y => B.torD / 2 * (1 + (kTor - 1) * y / B.torH) * (ps2 ? .93 : 1) + .006, rxF = Math.atan((B.torD / 2) * (kTor - 1) / B.torH), wAt = y => B.torBot * (1 + (kTor - 1) * y / B.torH);
+  const front = (col, w, h, yc, o = {}) => flat(spine, col, w, h, .02, o.x || 0, yc, zf(yc) + (o.dz || 0), { rx: rxF, rz: o.rz, basic: o.basic });
+  const back = (col, w, h, yc, o = {}) => flat(spine, col, w, h, .02, o.x || 0, yc, -zf(yc) - (o.dz || 0), { rx: -rxF, rz: o.rz });
+  const swayG = (parent, x, y, z, k, o = {}) => { const g = K.grp(parent, x, y, z); g.rotation.order = 'XYZ'; if (o.bx) g.rotation.x = o.bx; sway.push({ g, k, kz: o.kz ?? .6, bx: o.bx || 0, bz: 0, front: !!o.front }); return g; };
+  const shirtC = O.shirt ? s3color(def.shirtColor ?? def.shirt_color, pal, pick(O.shirt)) : null;
+  const H = B.torH;
+  // coat skirt (long coat / trench / lab coat): hangs from the waist to the knees, sways with the walk
+  if (longCoat) { const cg = swayG(pelvis, 0, .06, 0, .12, { kz: .2 }); add(K.mesh(cg, G.taper(1 / 1.18), mc(top), B.pelW * 1.28, B.legT * .95, B.torD * 1.12, 0, -B.legT * .45, 0)); if (O.belt) flat(spine, s3dark(top, .2), wAt(.06) + .02, .06, B.torD + .03, 0, .06, 0); }
+  if (shirtC && O.lapels) { // V of shirt between lapels
+    front(shirtC, B.torTop * .3, H * .42, H * .76);
+    [1, -1].forEach(sd => front(s3dark(top, .22), .07, H * .5, H * .72, { x: sd * B.torTop * .16, rz: sd * .32, dz: .006 }));
+  }
+  if (shirtC && O.open) { front(shirtC, B.torTop * .22, H * .95, H * .5); for (let i = 0; i < 3; i++) front('#2a2430', .025, .025, H * (.25 + i * .22), { x: B.torTop * .14, dz: .004, basic: true }); }
+  const tieWanted = O.tie || asArr(def.accessory ?? def.accessories).map(s3n).includes('tie');
+  let tieG = null;
+  if (tieWanted && (O.tie || shirtC)) { const tc = s3color(def.tie, pal, pal.awn[0]); tieG = swayG(spine, 0, H - .035, zf(H - .035) + .012, .5, { front: true, kz: .5 }); flat(tieG, s3dark(tc, .1), .06, .05, .025, 0, -.02, 0); flat(tieG, tc, .065, H * .5, .018, 0, -H * .27, 0); }
+  if (O.collar) [1, -1].forEach(sd => front(top === '#f2efe6' ? '#e6e2d8' : s3mix(top, '#ffffff', .25), .1, .06, H - .03, { x: sd * .06, rz: sd * .5, dz: .006 }));
+  if (O.collarPts) { const cc = pick(O.collarPts); [1, -1].forEach(sd => front(cc, .08, .05, H - .035, { x: sd * .05, rz: sd * .55, dz: .008 })); flat(spine, s3dark(top, .1), B.torTop * .5, .05, B.torD * .55, 0, H - .015, 0); }
+  if (O.knit) { front(s3dark(top, .12), wAt(.05) * .98, .05, .05); }
+  if (O.vest) { const vc = s3color(def.vest, pal, pick(O.vest)); add(K.mesh(spine, torGeo, mc(vc), B.torBot + .045, H * .86, B.torD + .05, 0, H * .45, 0)); front(s3dark(vc, .25), .012, H * .8, H * .45, { dz: .03 }); }
+  if (O.zipCollar) { flat(spine, top, B.torTop * .55, .09, B.torD * .7, 0, H + .02, 0); front('#c9ccd2', .014, H * .3, H * .82, { dz: .004 }); }
+  if (O.turtle) add(K.cyl(spine, mc(top), .11 * (ps2 ? .5 : 1), .13, 0, H + .04, 0, 8));
+  if (O.hood) { const hg = swayG(spine, 0, H - .02, -zf(H) - .02, .25, { kz: .3 }); add(K.cham(hg, mc(s3dark(top, .06)), B.torTop * .62, .2, .16, 0, .05, -.04)); }
+  if (O.strings) [1, -1].forEach(sd => { const g = swayG(spine, sd * .06, H - .06, zf(H - .06) + .01, .7, { front: true }); flat(g, '#f4f1ea', .02, .14, .02, 0, -.07, 0); });
+  if (O.pocket) front(s3dark(top, .08), wAt(.18) * .62, H * .24, H * .18);
+  if (O.zip) front(O.stripes || '#f4f1ea', .014, H * .95, H * .5);
+  if (O.graphic) { const gc = s3mix(top, top === '#2b2630' ? '#f0c43f' : '#2a2430', .8); front(gc, B.torTop * .42, H * .3, H * .62); front(s3mix(top, '#ffffff', .6), B.torTop * .2, H * .14, H * .62, { dz: .004, rz: .785 }); }
+  if (O.buttons) [1, -1].forEach(sd => { for (let i = 0; i < 3; i++) front('#d8d2c4', .035, .035, H * (.38 + i * .18), { x: sd * B.torTop * .14, dz: .004 }); });
+  if (O.apron) { const ac = pick(O.apron); front(ac, wAt(.3) * .8, H * .7, H * .38); flat(pelvis, ac, B.pelW * .9, .3, .02, 0, -.12, B.torD / 2 + .01); flat(spine, ac, .03, .1, .02, -.08, H + .01, zf(H) * .9); flat(spine, ac, .03, .1, .02, .08, H + .01, zf(H) * .9); }
+  if (O.reflect) { front('#e8eef2', wAt(H * .42) * .98, .05, H * .42); back('#e8eef2', wAt(H * .42) * .98, .05, H * .42); }
+  if (O.thermal) { const bg = swayG(spine, 0, H * .95, -zf(H * .5) - .02, .12, { kz: .25 }); add(K.cham(bg, mc(pick(['#3a8a5a', '#d4574e', '#f0a43a']).replace(top, '#2b2630')), B.torTop * 1.05, .48, .36, 0, -.24, -.18)); }
+  if (O.badge || O.belt) {
+    if (O.badge) K.mesh(spine, G.circ(6), '#f0c43f', .08, .09, 1, B.torTop * .22, H * .72, zf(H * .72) + .008, { basic: true, cast: false });
+    if (O.belt && !longCoat) { flat(pelvis, '#1f1b1f', B.pelW + .02, .06, B.torD * .98, 0, .1, 0); flat(pelvis, '#c9ccd2', .06, .045, .02, 0, .1, B.torD * .49 + .01); }
+  }
+  if (O.pen) front('#3c5a8d', .02, .1, H * .66, { x: B.torTop * .24, dz: .01 });
+  // arms
+  function el_(sd) { return el[sd > 0 ? 0 : 1] || spine; }
   [1, -1].forEach((sd, k) => {
-    const sg = J(K.grp(spine, sd * (B.torTop / 2 + B.armW / 2 - .005), B.torH - B.armW * .55, 0)); sh[k] = sg;
-    add(K.cham(sg, top, B.armW, B.armU + .02, B.armW, 0, -B.armU / 2 + .01, 0));
+    const sg = J(K.grp(spine, sd * (ps2 ? B.torTop / 2 * .9 + B.armW / 2 - .01 : B.torTop / 2 + B.armW / 2 - .005), H - B.armW * .55, 0)); sh[k] = sg;
+    seg(sg, sleeves === 'none' ? skin : top, B.armW, B.armU + .02, B.armW, 0, -B.armU / 2 + .01, 0);
+    if (O.stripes) flat(sg, O.stripes, .012, B.armU, .04, sd * (B.armW / 2 + .006), -B.armU / 2, 0);
+    if (O.reflect) flat(sg, '#e8eef2', B.armW + .012, .04, B.armW + .012, 0, -B.armU * .55, 0);
+    if (O.armband && sd > 0) flat(sg, O.armband, B.armW + .014, .05, B.armW + .014, 0, -B.armU * .4, 0);
     const eg = J(K.grp(sg, 0, -B.armU, 0)); el[k] = eg;
-    add(K.cham(eg, sleeves === 'short' ? skin : top, B.armW * .92, B.armL + .02, B.armW * .92, 0, -B.armL / 2, 0));
-    const hgp = J(K.grp(eg, 0, -B.armL - .04, 0)); hand[k] = hgp;
-    add(K.ico(hgp, skin, .085, 0, 0, 0));
+    seg(eg, sleeves === 'short' || sleeves === 'none' ? skin : top, B.armW * .92, B.armL + .02, B.armW * .92, 0, -B.armL / 2, 0);
+    if (O.stripes && sleeves === 'long') flat(eg, O.stripes, .012, B.armL, .04, sd * (B.armW * .46 + .006), -B.armL / 2, 0);
+    const hgp = J(K.grp(eg, 0, -B.armL - .04 * (ps2 ? .6 : 1), 0)); hand[k] = hgp;
+    if (blk) block(hgp, skin, .15, .14, .15, 0, .01, 0);
+    else if (ps2) add(K.mesh(hgp, s3CastSmoothGeo(T3, 'hand', () => new T3.IcosahedronGeometry(.5, 1)), mc(skin), .075, .1, .06, 0, -.01, 0));
+    else add(K.ico(hgp, skin, .085, 0, 0, 0));
   });
-  const neck = J(K.grp(spine, 0, B.torH, 0));
-  K.cyl(neck, skin, .085, .14, 0, .02, 0, 8);
+  if (O.patches) [1, -1].forEach(sd => flat(el_(sd), O.patches, B.armW * .7, .09, .03, 0, -B.armL * .35, -B.armW * .45));
+  if (O.collarPts) [1, -1].forEach(sd => flat(el_(sd), s3mix(top, '#ffffff', .1), B.armW, .035, B.armW, 0, -B.armL + .03, 0));
+  const neck = J(K.grp(spine, 0, H, 0));
+  add(K.cyl(neck, mc(skin), ps2 ? .045 : .085, .14, 0, .02, 0, 8));
   const [hw, hh, hd] = B.head;
   const head = J(K.grp(neck, 0, B.neck + hh / 2, 0));
-  add(K.cham(head, skin, hw, hh, hd, 0, 0, 0));
-  // ---- face (unlit painted features on the flat front of the head) ----
+  if (ps2) add(K.mesh(head, s3CastSmoothGeo(T3, 'head', () => { const g = new T3.IcosahedronGeometry(.5, 1); return g; }), mc(skin), hw, hh, hd, 0, 0, 0));
+  else if (blk) add(K.mesh(head, G.cham(.07), skin, hw, hh, hd, 0, 0, 0));
+  else add(K.cham(head, skin, hw, hh, hd, 0, 0, 0));
+  if (ps2) { add(K.mesh(head, s3CastSmoothGeo(T3, 'jaw', () => new T3.IcosahedronGeometry(.5, 1)), mc(skin), hw * .78, hh * .42, hd * .82, 0, -hh * .26, hd * .06)); [1, -1].forEach(sd => add(K.mesh(head, s3CastSmoothGeo(T3, 'ear', () => new T3.IcosahedronGeometry(.5, 0)), mc(s3dark(skin, .05)), .03, .06, .04, sd * hw * .5, 0, 0))); }
+  // ---- face (unlit painted features on the front of the head; bold so they survive low-res looks) ----
   const ink = '#2a2430', FB = { basic: true, cast: false, recv: false };
-  const F = K.grp(head, 0, 0, hd / 2 + .004);
-  K.cham(F, s3dark(skin, .08), .07, .06, .06, 0, -.045, .01);   // nose
-  const eyes = [], hl = [], caret = [], brow = [];
+  const fs = ps2 ? hw / .52 : hw / .62;
+  const F = K.grp(head, 0, ps2 ? hh * .02 : 0, hd / 2 + (ps2 ? -.005 : .004)); F.scale.setScalar(fs);
+  if (!ps2) K.cham(F, s3dark(skin, .08), .07, .06, .06, 0, -.045, .01);   // nose
+  else K.box(F, s3dark(skin, .12), .05, .09, .04, 0, -.05, .0, { cast: false });
+  const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
+  const eW = ps2 ? .09 : .105, eH = ps2 ? .1 : .135, eX = ps2 ? .1 : .14, eZ = 0;
   [1, -1].forEach((sd, k) => {
-    const eg = K.grp(F, sd * .13, .035, .002); eyes[k] = eg;
-    K.mesh(eg, K.G.circ(14), ink, .085, .11, 1, 0, 0, 0, FB);
-    hl[k] = K.mesh(eg, K.G.circ(8), '#ffffff', .03, .03, 1, .016 * sd * -1 + .012, .026, .001, FB);
-    const cg = K.grp(F, sd * .13, .035, .002); cg.visible = false; caret[k] = cg;
-    K.box(cg, ink, .07, .022, .004, -.024, -.012, 0, { ...FB, rz: .6 }); K.box(cg, ink, .07, .022, .004, .024, -.012, 0, { ...FB, rz: -.6 });
-    brow[k] = K.box(F, s3dark(hairC, .25), .12, .028, .006, sd * .13, .15, .003, FB);
+    const eg = K.grp(F, sd * eX, .035, .002 + eZ); eyes[k] = eg;
+    scl[k] = K.grp(eg); K.mesh(scl[k], G.circ(14), '#fbfbf6', eW * 1.6, eH * 1.3, 1, 0, 0, 0, FB); K.mesh(scl[k], G.ring(.4, 14), ink, eW * 1.75, eH * 1.42, 1, 0, 0, .0005, FB); scl[k].visible = false;
+    pup[k] = K.mesh(eg, G.circ(14), ink, eW, eH, 1, 0, 0, .001, FB);
+    hlx[k] = .02 * sd * -1 + .014; hl[k] = K.mesh(eg, G.circ(8), '#ffffff', .038 * (ps2 ? .7 : 1), .038 * (ps2 ? .7 : 1), 1, hlx[k], .032, .002, FB);
+    const cg = K.grp(F, sd * eX, .035, .002 + eZ); cg.visible = false; caret[k] = cg;
+    K.box(cg, ink, .085, .028, .004, -.028, -.014, 0, { ...FB, rz: .6 }); K.box(cg, ink, .085, .028, .004, .028, -.014, 0, { ...FB, rz: -.6 });
+    brow[k] = K.box(F, s3dark(hairC, .3), ps2 ? .12 : .15, ps2 ? .03 : .042, .006, sd * eX, .15, .003 + eZ, FB);
   });
-  const mouths = {}, mg = K.grp(F, 0, -.13, .003), mink = '#5b2834';
-  mouths.smile = K.mesh(mg, K.G.ring(.3, 10, Math.PI, Math.PI), ink, .16, .16, 1, 0, .045, 0, FB);
-  mouths.frown = K.mesh(mg, K.G.ring(.3, 10, 0, Math.PI), ink, .15, .15, 1, 0, -.04, 0, FB);
+  const mouths = {}, mg = K.grp(F, 0, ps2 ? -.16 : -.13, ps2 ? .012 : .003), mink = '#5b2834';
+  if (!ps2) mg.scale.setScalar(1.15);
+  mouths.smile = K.mesh(mg, G.ring(.3, 10, Math.PI, Math.PI), ink, .16, .16, 1, 0, .045, 0, FB);
+  mouths.frown = K.mesh(mg, G.ring(.3, 10, 0, Math.PI), ink, .15, .15, 1, 0, -.04, 0, FB);
   mouths.flat = K.box(mg, ink, .12, .026, .004, 0, 0, 0, FB);
-  mouths.o = K.mesh(mg, K.G.ring(.25, 12), ink, .075, .085, 1, 0, -.005, 0, FB);
-  mouths.open = K.mesh(mg, K.G.circ(14), mink, .11, .09, 1, 0, -.01, 0, FB);
-  { const g = K.grp(mg); K.mesh(g, K.G.circ(12, Math.PI, Math.PI), mink, .17, .17, 1, 0, .03, 0, FB); K.box(g, '#ffffff', .12, .024, .002, 0, .018, .001, FB); mouths.grin = g; }
-  mouths.smirk = K.mesh(mg, K.G.ring(.3, 8, Math.PI * 1.2, Math.PI * .65), ink, .15, .15, 1, .03, .04, 0, { ...FB, rz: .22 });
+  mouths.o = K.mesh(mg, G.ring(.25, 12), ink, .075, .085, 1, 0, -.005, 0, FB);
+  mouths.open = K.mesh(mg, G.circ(14), mink, .11, .09, 1, 0, -.01, 0, FB);
+  { const g = K.grp(mg); K.mesh(g, G.circ(12, Math.PI, Math.PI), mink, .17, .17, 1, 0, .03, 0, FB); K.box(g, '#ffffff', .12, .024, .002, 0, .018, .001, FB); mouths.grin = g; }
+  mouths.smirk = K.mesh(mg, G.ring(.3, 8, Math.PI * 1.2, Math.PI * .65), ink, .15, .15, 1, .03, .04, 0, { ...FB, rz: .22 });
   { const g = K.grp(mg); [-1, 0, 1].forEach(i => K.box(g, ink, .05, .022, .004, i * .04, 0, 0, { ...FB, rz: i === 0 ? -.55 : .55 })); mouths.wavy = g; }
+  { const g = K.grp(mg); K.box(g, ink, .2, .09, .002, 0, 0, 0, FB); K.box(g, '#fbfbf6', .17, .06, .002, 0, 0, .001, FB); [-1, 1].forEach(i => K.box(g, ink, .012, .06, .002, i * .045, 0, .002, FB)); K.box(g, ink, .17, .01, .002, 0, 0, .002, FB); mouths.teeth = g; }
+  { const g = K.grp(mg); K.mesh(g, G.circ(5, Math.PI / 2 + Math.PI / 5), mink, .22, .17, 1, 0, -.02, 0, FB); K.box(g, '#fbfbf6', .13, .028, .002, 0, .035, .001, FB); mouths.wail = g; }
   Object.values(mouths).forEach(m => { m.visible = false; });
-  const blush = [1, -1].map(sd => K.mesh(F, K.G.circ(10), '#f29a96', .08, .05, 1, sd * .2, -.065, .001, FB));
+  const cx = ps2 ? .14 : .2; const blush = [1, -1].map(sd => K.mesh(F, G.circ(10), '#f29a96', .08, .05, 1, sd * cx, -.065, .001 + eZ * .5, FB));
+  // live face extras (hidden until an expression asks)
+  const xf = {};
+  xf.flush = [1, -1].map(sd => K.mesh(F, G.circ(10), '#e0544e', .13, .08, 1, sd * cx, -.06, .0015 + eZ * .5, FB));
+  xf.tears = [1, -1].map(sd => { const g = K.grp(F, sd * eX, -.02, .004 + eZ); K.box(g, '#6fc3f0', .05, .2, .002, 0, -.1, 0, FB); K.box(g, '#bfe6fb', .018, .16, .002, -.012 * sd, -.09, .001, FB); return g; });
+  xf.sweat = K.grp(F, ps2 ? -.19 : -.27, .17, .01); K.mesh(xf.sweat, G.circ(10), '#8fd3f5', .07, .1, 1, 0, 0, 0, FB); K.mesh(xf.sweat, G.circ(3, Math.PI / 2), '#8fd3f5', .07, .07, 1, 0, .05, 0, FB); K.mesh(xf.sweat, G.circ(6), '#ffffff', .022, .03, 1, -.012, .008, .001, FB);
+  xf.vein = K.grp(F, ps2 ? .13 : .2, .23, .01); [[0, .02, .5], [0, -.02, -.5], [.02, 0, -.5 + Math.PI / 2], [-.02, 0, .5 + Math.PI / 2]].forEach(([x, y, a]) => K.box(xf.vein, '#d23c3c', .055, .02, .002, x * 1.4, y * 1.4, 0, { ...FB, rz: a }));
+  [...xf.flush, ...xf.tears, xf.sweat, xf.vein].forEach(m => { m.visible = false; });
   // ---- hair, hats, accessories ----
-  const hairS = s3n(def.hair || (bk === 'elder' ? pick(['bun', 'short', 'bald']) : pick(['short', 'short', 'bob', 'bun', 'spiky', 'curly', 'long', 'ponytail', 'bald'])));
-  const hatS = s3n(def.hat || '');
-  s3Hair(K, head, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add);
-  if (hatS && hatS !== 'none') s3Hat(K, head, hatS, s3color(def.hatColor ?? def.hat_color, pal, pick(pal.awn)), hw, hh, hd, add);
+  let hairS = s3n(def.hair || (bk === 'elder' ? pick(['bun', 'short', 'bald']) : pick(['short', 'short', 'bob', 'bun', 'spiky', 'curly', 'long', 'ponytail', 'bald', 'fade', 'slick'])));
+  hairS = S3_CAST_HAIR_ALIAS[hairS] || hairS;
+  if (!S3_CAST_HAIRS.includes(hairS)) { s3warn(`unknown hair "${String(def.hair).slice(0, 20)}" (${S3_CAST_HAIRS.join(' ')})`); hairS = 'short'; }
+  let hatS = s3n(def.hat || O.hat || '');
+  if (def.backwards && /cap|snapback|baseball/.test(hatS)) hatS = 'backwards';
+  const P = { head, spine, neck, F, el, sh, pelvis, hand, swayG, sway, front, back, zf, flat, block, mc, ps2, blk, skin, hairC, top, isExtra };
+  if (ps2) s3CastHairPs2(K, P, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add);
+  else s3Hair(K, head, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add, P);
+  if (hatS && hatS !== 'none') s3Hat(K, head, hatS, s3color(def.hatColor ?? def.hat_color, pal, hatS === 'fedora' ? pick(['#3a3a40', '#5a4a3a', '#2b2f3a']) : pick(pal.awn)), hw, hh, hd, add, P);
   const acc = asArr(def.accessory ?? def.accessories ?? def.extras).map(s3n);
   if (def.glasses) acc.push('glasses');
-  acc.forEach(a => s3Acc(K, { head, spine, neck, F }, a, def, B, hw, hh, hd, add, top));
-  const height = (hipY + .08 + B.torH + B.neck + hh) * sc;
-  return { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height,
-    face: { eyes, hl, caret, brow, mouths, blush, mg }, parts, q: new Float32Array(NQ), held: {}, propG: {} };
+  if (def.beard) acc.push(typeof def.beard === 'string' ? s3n(def.beard) + (/beard$/.test(s3n(def.beard)) ? '' : s3n(def.beard) === 'full' ? 'beard' : '') : 'beard');
+  const R = { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height: 0, style,
+    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
+    sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null };
+  acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
+  // idle phone (left hand) for the "check phone" idle gesture
+  { const g = K.grp(hand[0], 0, -.04, .03); g.rotation.set(-1.2, Math.PI, 0); K.box(g, '#2b2630', .09, .17, .02, 0, .06, .05); K.box(g, '#9fd0e6', .075, .14, .004, 0, .06, .062, { basic: true, cast: false }); g.visible = false; R.iphone = g; if (ps2) g.scale.setScalar(.75); }
+  R.height = (hipY + .08 + B.torH + B.neck + hh) * sc;
+  R.shB = sh.map(g => g.position.y);
+  // the gesture menu for idle life (what fits this character)
+  R.gests = ['phone', 'scratch', 'lookaround', 'neckroll', 'behind', 'shift', 'cross', 'watch', 'nod'];
+  if (R.tie) R.gests.push('tie', 'tie');
+  if (R.watch) R.gests.push('watch', 'watch');
+  if (/blazer|suit|tweed/.test(ok)) R.gests.push('cuffs');
+  // author override: "idle": ["phone", "watch"] (menu of idle gestures) or "idle": "none"
+  if (def.idle != null) { const ls = asArr(def.idle).map(s3n).filter(x => S3_CAST_GESTS.includes(x)); if (def.idle === false || s3n(def.idle) === 'none') R.gests = []; else if (ls.length) { R.gests = ls; R.idleForce = true; } else s3warn(`unknown idle gesture "${String(def.idle).slice(0, 24)}" (${S3_CAST_GESTS.join(' ')})`); }
+  // fewer draw calls: merge the static meshes of each joint (one mesh per material + one outline per joint)
+  s3CastMergeRig(K, [pelvis, ...hip, ...kn, ...an, spine, ...sh, ...el, ...hand, neck, head, ...sway.map(s => s.g)]);
+  s3CastLiveInstall(K, R);
+  return R;
 }
-function s3Hair(K, head, st, col, hw, hh, hd, hat, add) {
+function s3CastMergeRig(K, groups) {
+  const T3 = K.T3; if (!T3.mergeGeometries) return;
+  for (const g of groups) {
+    const buckets = new Map();
+    for (const o of g.children) {
+      if (!o.isMesh || o.userData.live) continue;
+      o.updateMatrix();
+      const geo = o.geometry, key = o.material.uuid + (o.castShadow ? 'c' : '') + (o.receiveShadow ? 'r' : '') + (geo.index ? 'i' : 'n') + Object.keys(geo.attributes).sort().join(',');
+      let b = buckets.get(key); if (!b) buckets.set(key, b = { mat: o.material, cast: o.castShadow, recv: o.receiveShadow, list: [] }); b.list.push(o);
+    }
+    buckets.forEach(b => {
+      if (b.list.length < 2) return;
+      const gs = b.list.map(o => o.geometry.clone().applyMatrix4(o.matrix));
+      let m = null; try { m = T3.mergeGeometries(gs, false); } catch (e) { m = null; }
+      gs.forEach(x => x.dispose()); if (!m) return;
+      const mesh = new T3.Mesh(m, b.mat); mesh.castShadow = b.cast; mesh.receiveShadow = b.recv;
+      b.list.forEach(o => g.remove(o)); g.add(mesh);
+    });
+  }
+}
+function s3Hair(K, head, st, col, hw, hh, hd, hat, add, P) {
   const top = hh / 2;
-  if (st === 'bald' || st === 'none') { if (!hat) return; return; }
-  const cap = () => add(K.cham(head, col, hw + .05, .14, hd + .05, 0, top + .01, -.005));
+  if (st === 'bald' || st === 'none') return;
+  const cap = (h = .14) => add(K.cham(head, col, hw + .05, h, hd + .05, 0, top + .01 - (.14 - h) / 2, -.005));
   const back = (h = .55) => add(K.box(head, col, hw + .05, hh * h, .09, 0, hh * (.5 - h / 2) - .005, -hd / 2 - .02));
-  const sides = (h = .34) => [1, -1].forEach(sd => add(K.box(head, col, .07, hh * h, hd * .62, sd * (hw / 2 + .022), hh * (.5 - h / 2) - .01, -hd * .14)));
+  const sides = (h = .34, c = col) => [1, -1].forEach(sd => add(K.box(head, c, .07, hh * h, hd * .62, sd * (hw / 2 + .022), hh * (.5 - h / 2) - .01, -hd * .14)));
   const fringe = (w = .7) => add(K.box(head, col, hw * w, .075, .06, -hw * (1 - w) / 4, top - .045, hd / 2 + .012));
+  const sw = (x, y, z, k, o) => P ? P.swayG(head, x, y, z, k, o) : K.grp(head, x, y, z);
+  if (st === 'fade') { if (!hat) cap(.1); back(.35); sides(.28, s3mix(col, P ? P.skin : '#c9a080', .45)); return; }
+  if (st === 'slick') { if (!hat) { add(K.cham(head, col, hw + .06, .16, hd + .07, 0, top + .02, -.02)); K.box(head, s3mix(col, '#ffffff', .35), hw * .5, .02, hd * .6, -hw * .12, top + .1, -.02, { cast: false }); } back(.55); sides(.3); return; }
+  if (st === 'pompadour' || st === 'mohawk') { if (!hat) cap(.1); back(.45); if (st === 'pompadour') sides(.3); if (!hat) add(K.cham(head, col, st === 'mohawk' ? .14 : hw * .8, .2, hd * .8, 0, top + .1, .03)); return; }
   if (!hat) cap();
   if (st === 'short' || st === 'buzz') { back(.5); sides(.3); if (!hat) fringe(.62); }
-  else if (st === 'bob' || st === 'long') { back(st === 'long' ? 1.25 : .92); sides(st === 'long' ? .9 : .78); if (!hat) fringe(.9); }
-  else if (st === 'bun') { back(.6); sides(.4); if (!hat) add(K.ico(head, col, .14, 0, top + .1, -hd * .22)); }
-  else if (st === 'ponytail') { back(.55); sides(.3); if (!hat) fringe(.5); const g = K.grp(head, 0, top - .05, -hd / 2 - .06); g.rotation.x = -.5; add(K.cham(g, col, .14, .32, .13, 0, -.14, 0)); }
+  else if (st === 'bob' || st === 'long') { const h = st === 'long' ? 1.25 : .92; const g = sw(0, top, -hd / 2 - .02, st === 'long' ? .3 : .15, { kz: .2 }); add(K.box(g, col, hw + .05, hh * h, .09, 0, -hh * h / 2 - .005, 0)); sides(st === 'long' ? .9 : .78); if (!hat) fringe(.9); }
+  else if (st === 'bun' || st === 'manbun') { back(st === 'manbun' ? .45 : .6); sides(st === 'manbun' ? .26 : .4); if (!hat || st === 'manbun') { const g = sw(0, top + .02, -hd * .2, .35, { bx: 0 }); add(K.ico(g, col, st === 'manbun' ? .1 : .14, 0, .08, -.02)); } }
+  else if (st === 'ponytail') { back(.55); sides(.3); if (!hat) fringe(.5); const g = sw(0, top - .05, -hd / 2 - .06, .8, { bx: -.5, kz: .9 }); add(K.cham(g, col, .14, .32, .13, 0, -.14, 0)); }
   else if (st === 'spiky') { back(.5); sides(.28); if (!hat) for (let i = 0; i < 5; i++) { const m = K.cone(head, col, .085, .2, (i - 2) * .11, top + .1, -.02 - Math.abs(i - 2) * .03, 5); m.rotation.x = -.35; m.rotation.z = (i - 2) * -.18; add(m); } }
   else if (st === 'curly' || st === 'afro') { back(.6); sides(.4); const n = st === 'afro' ? 9 : 7, R = st === 'afro' ? .15 : .1; for (let i = 0; i < n; i++) { const a = (i / (n - 1) - .5) * 2.6; add(K.ico(head, col, R, Math.sin(a) * hw * .45, top + .03 + Math.cos(a) * .05, -.05 - Math.abs(Math.sin(a)) * .08)); } }
   else { back(.5); sides(.3); }
 }
-function s3Hat(K, head, st, col, hw, hh, hd, add) {
-  const top = hh / 2;
+// ps2 hair: smooth shells around a realistic head
+function s3CastHairPs2(K, P, st, col, hw, hh, hd, hat, add) {
+  if (st === 'none') return;
+  const T3 = K.T3, sg = s3CastSmoothGeo(T3, 'hair', () => new T3.IcosahedronGeometry(.5, 1)), m = P.mc(col), head = P.head;
+  const shell = (sx, sy, sz, x, y, z) => add(K.mesh(head, sg, m, sx, sy, sz, x, y, z));
+  if (st === 'bald') { shell(hw * 1.04, hh * .45, hd * .9, 0, -hh * .02, -hd * .08); return; }   // a fringe of hair around the back and sides
+  if (!hat) shell(hw * 1.08, hh * (st === 'fade' || st === 'buzz' ? .62 : .72), hd * 1.06, 0, hh * (st === 'slick' ? .32 : .29), -hd * .06);
+  shell(hw * 1.05, hh * .7, hd * .8, 0, hh * .04, -hd * .14);
+  if (st === 'long' || st === 'bob') { const g = P.swayG(head, 0, hh * .2, -hd * .3, .25, { kz: .2 }); add(K.mesh(g, sg, m, hw * 1.1, hh * (st === 'long' ? 1.1 : .75), hd * .45, 0, -hh * (st === 'long' ? .45 : .3), 0)); }
+  if (st === 'bun' || st === 'manbun') { const g = P.swayG(head, 0, hh * .4, -hd * .38, .3); add(K.mesh(g, sg, m, .08, .08, .08, 0, .02, -.02)); }
+  if (st === 'ponytail') { const g = P.swayG(head, 0, hh * .2, -hd * .48, .8, { bx: -.4, kz: .9 }); add(K.mesh(g, sg, m, .06, .2, .06, 0, -.09, 0)); }
+  if (st === 'curly' || st === 'afro') shell(hw * 1.3, hh * .8, hd * 1.2, 0, hh * .28, -hd * .1);
+  if (st === 'spiky' || st === 'pompadour' || st === 'mohawk') shell(hw * .7, hh * .35, hd * .6, 0, hh * .48, hd * .1);
+}
+function s3Hat(K, head, st, col, hw, hh, hd, add, P) {
+  const top = hh / 2, mc = P ? P.mc : (c => c), ps2 = P && P.ps2;
+  if (ps2) { const k = hw / .62; const g = K.grp(head, 0, top * .35, 0); g.scale.setScalar(k * 1.05); const P2 = { ...P, ps2: false }; return s3Hat(K, g, st, col, .62, .56, .54, add, P2); }
   if (st === 'beanie') { add(K.cham(head, col, hw + .07, .22, hd + .07, 0, top + .05, 0)); add(K.box(head, s3dark(col, .15), hw + .09, .07, hd + .09, 0, top - .05, 0)); add(K.ico(head, '#fbf7ef', .07, 0, top + .19, 0)); }
-  else if (st === 'cap' || st === 'baseball') { add(K.cham(head, col, hw + .05, .16, hd + .05, 0, top + .04, 0)); add(K.box(head, s3dark(col, .12), hw * .8, .03, .24, 0, top - .02, hd / 2 + .1)); }
+  else if (st === 'cap' || st === 'baseball' || st === 'snapback') { add(K.cham(head, col, hw + .05, .16, hd + .05, 0, top + .04, 0)); add(K.box(head, s3dark(col, .12), hw * .8, .03, .24, 0, top - .02, hd / 2 + .1)); }
+  else if (st === 'backwards' || st === 'backwardscap' || st === 'capbackwards') { add(K.cham(head, col, hw + .05, .16, hd + .05, 0, top + .04, 0)); add(K.box(head, s3dark(col, .12), hw * .7, .03, .2, 0, top + .0, -hd / 2 - .08)); }
+  else if (st === 'peaked' || st === 'police' || st === 'policehat' || st === 'officer') { const c = col === '#2f4060' ? col : '#24304a'; add(K.cyl(head, c, .32, .16, 0, top + .08, 0, 10)); add(K.box(head, '#1f1b1f', hw * .8, .03, .22, 0, top - .01, hd / 2 + .08)); add(K.cyl(head, '#1f1b1f', .325, .04, 0, top + .01, 0, 10)); K.mesh(head, K.G.circ(6), '#f0c43f', .08, .09, 1, 0, top + .09, .325, { basic: true, cast: false }); }
+  else if (st === 'flatcap' || st === 'newsboy') { add(K.cham(head, col, hw + .08, .12, hd + .1, 0, top + .02, .02)); add(K.box(head, s3dark(col, .1), hw * .75, .03, .14, 0, top - .01, hd / 2 + .06)); }
+  else if (st === 'fedora' || st === 'trilby') { add(K.cyl(head, col, .26, .2, 0, top + .1, 0, 10)); add(K.cyl(head, col, .42, .03, 0, top + .0, 0, 12)); add(K.cyl(head, s3dark(col, .35), .262, .05, 0, top + .04, 0, 10)); }
+  else if (st === 'headband' || st === 'sweatband') { add(K.box(head, col, hw + .03, .07, hd + .03, 0, top - .07, 0)); }
+  else if (st === 'visor') { add(K.box(head, col, hw + .03, .07, hd + .03, 0, top - .05, 0)); add(K.box(head, s3dark(col, .12), hw * .8, .03, .24, 0, top - .07, hd / 2 + .1)); }
   else if (st === 'tophat') { add(K.cyl(head, '#2b2630', .22, .38, 0, top + .22, 0, 10)); add(K.cyl(head, '#2b2630', .33, .03, 0, top + .03, 0, 12)); add(K.cyl(head, col, .225, .06, 0, top + .09, 0, 10)); }
   else if (st === 'chef') { add(K.cyl(head, '#fbfaf6', .27, .22, 0, top + .1, 0, 10)); add(K.ico(head, '#fbfaf6', .3, 0, top + .28, 0, { sy: .7 })); }
   else if (st === 'hardhat') { add(K.mesh(head, K.G.sph(10), '#f2c53d', hw + .08, .34, hd + .08, 0, top + .02, 0)); add(K.box(head, '#e0b02f', hw + .16, .03, hd + .2, 0, top - .02, .03)); }
@@ -3406,28 +3725,57 @@ function s3Hat(K, head, st, col, hw, hh, hd, add) {
   else if (st === 'helmet') { add(K.mesh(head, K.G.sph(10), col, hw + .1, .4, hd + .1, 0, top - .02, 0)); }
   else { const p = s3Prop(K, st, {}); p.position.set(0, top + .08, 0); head.add(p); }
 }
-function s3Acc(K, P, a, def, B, hw, hh, hd, add, top) {
-  const ink = '#2a2430';
-  if (a === 'glasses' || a === 'specs') { [1, -1].forEach(sd => K.mesh(P.F, K.G.ring(.36, 10), ink, .16, .15, 1, sd * .13, .035, .004, { basic: true, cast: false })); K.box(P.F, ink, .08, .02, .004, 0, .05, .004, { basic: true, cast: false }); }
-  else if (a === 'sunglasses') { [1, -1].forEach(sd => K.box(P.F, ink, .15, .1, .01, sd * .12, .04, .006, { basic: true, cast: false })); K.box(P.F, ink, .08, .02, .004, 0, .07, .006, { basic: true, cast: false }); }
-  else if (a === 'scarf') { const c = s3color(def.scarf ?? def.scarfColor, K.pal, K.pal.awn[0]); add(K.cham(P.spine, c, B.torTop + .08, .13, B.torD + .08, 0, B.torH - .02, 0)); add(K.box(P.spine, c, .13, .3, .05, B.torTop * .22, B.torH - .2, B.torD / 2 + .04)); }
-  else if (a === 'backpack') { add(K.cham(P.spine, s3color(def.bag, K.pal, K.pal.awn[1]), B.torTop * .8, B.torH * .8, .18, 0, B.torH * .52, -B.torD / 2 - .09)); }
-  else if (a === 'apron') { K.box(P.spine, '#fbf7ef', B.torBot * .78, B.torH * .95, .02, 0, B.torH * .42, B.torD / 2 + .015, { cast: false }); }
-  else if (a === 'tie') { K.box(P.spine, s3color(def.tie, K.pal, K.pal.awn[0]), .07, .3, .02, 0, B.torH - .2, B.torD / 2 + .012, { cast: false }); }
-  else if (a === 'bowtie') { [1, -1].forEach(sd => K.box(P.spine, s3color(def.tie, K.pal, K.pal.awn[0]), .09, .07, .03, sd * .05, B.torH - .05, B.torD / 2 + .02)); }
-  else if (a === 'mustache' || a === 'moustache') { K.box(P.F, s3dark(s3color(def.hairColor, K.pal, '#4a3226'), .1), .17, .045, .02, 0, -.085, .012); }
-  else if (a === 'beard') { add(K.cham(P.head, s3color(def.hairColor, K.pal, '#4a3226'), hw * .8, .2, .12, 0, -hh / 2 + .02, hd / 2 - .03)); }
-  else if (a === 'badge') { K.mesh(P.spine, K.G.circ(10), '#f0c43f', .09, .09, 1, B.torTop * .22, B.torH * .72, B.torD / 2 + .01, { basic: true, cast: false }); }
-  else if (a === 'cape') { add(K.box(P.spine, s3color(def.cape, K.pal, K.pal.awn[0]), B.torTop + .1, B.torH + .5, .04, 0, B.torH * .1, -B.torD / 2 - .04)); }
+function s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R) {
+  const ink = '#2a2430', FB = { basic: true, cast: false }, ps2 = P.ps2, H = B.torH, pal = K.pal;
+  const hairC = P.hairC, gold = '#e8b830';
+  if (!S3_CAST_ACCS.has(a)) { s3warn(`unknown accessory "${a}"`); return; }
+  if (a === 'glasses' || a === 'specs') { [1, -1].forEach(sd => K.mesh(P.F, K.G.ring(.36, 10), ink, ps2 ? .17 : .19, ps2 ? .15 : .18, 1, sd * (ps2 ? .1 : .14), .035, .004 + 0, FB)); K.box(P.F, ink, .08, .02, .004, 0, .05, .004 + 0, FB); }
+  else if (a === 'sunglasses' || a === 'shades') { const z = .006 + 0; [1, -1].forEach(sd => K.box(P.F, ink, .18, .12, .01, sd * .13, .04, z, FB)); K.box(P.F, ink, .1, .025, .004, 0, .075, z, FB); const g = K.grp(P.F, .13, .04, z + .007); K.box(g, '#ffffff', .03, .16, .002, 0, 0, 0, { ...FB, rz: .6 }); K.box(g, '#ffffff', .012, .16, .002, .035, 0, 0, { ...FB, rz: .6 }); g.visible = false; R.glint = g; }
+  else if (a === 'scarf') { const c = s3color(def.scarf ?? def.scarfColor, pal, pal.awn[0]); add(K.cham(P.spine, c, B.torTop + .08, .13, B.torD + .08, 0, H - .02, 0)); const g = P.swayG(P.spine, B.torTop * .22, H - .06, B.torD / 2 + .04, .5, { front: true }); add(K.box(g, c, .13, .3, .05, 0, -.14, 0)); }
+  else if (a === 'backpack') { const g = P.swayG(P.spine, 0, H * .92, -B.torD / 2 - .02, .15, { kz: .3 }); add(K.cham(g, P.mc(s3color(def.bag, pal, pal.awn[1])), B.torTop * .8, H * .8, .18, 0, -H * .4, -.07)); }
+  else if (a === 'apron') { K.box(P.spine, '#fbf7ef', B.torBot * .78, H * .95, .02, 0, H * .42, B.torD / 2 + .015, { cast: false }); }
+  else if (a === 'tie') { const g = P.swayG(P.spine, 0, H - .035, P.zf(H - .035) + .012, .5, { front: true }); K.box(g, s3color(def.tie, pal, pal.awn[0]), .07, .3, .02, 0, -.15, 0, { cast: false }); R.tie = true; }
+  else if (a === 'bowtie') { [1, -1].forEach(sd => K.box(P.spine, s3color(def.tie, pal, pal.awn[0]), .09, .07, .03, sd * .05, H - .05, B.torD / 2 + .02)); }
+  else if (a === 'mustache' || a === 'moustache') { K.box(P.F, s3dark(s3color(def.hairColor, pal, hairC), .1), .2, .05, .02, 0, -.09, .012 + 0); }
+  else if (a === 'beard' || a === 'fullbeard') { const c = s3color(def.beardColor ?? def.hairColor, pal, hairC); if (ps2) add(K.mesh(P.head, s3CastSmoothGeo(K.T3, 'hair', () => new K.T3.IcosahedronGeometry(.5, 1)), P.mc(c), hw * .82, hh * .42, hd * .7, 0, -hh * .3, hd * .2)); else { add(K.cham(P.head, c, hw * .86, .22, .13, 0, -hh / 2 + .03, hd / 2 - .02)); [1, -1].forEach(sd => add(K.box(P.head, c, .07, hh * .45, hd * .5, sd * (hw / 2 + .01), -hh * .12, hd * .2))); K.box(P.F, c, .2, .05, .02, 0, -.085, .012); } }
+  else if (a === 'stubble') { K.box(P.F, s3mix(P.skin, hairC, .45), ps2 ? .38 : .44, .14, .002, 0, -.15, .0005, FB); }
+  else if (a === 'goatee') { K.box(P.F, s3dark(hairC, .05), .1, .1, .02, 0, -.22, .012 + 0); K.box(P.F, s3dark(hairC, .05), .18, .04, .02, 0, -.09, .012 + 0); }
+  else if (a === 'chinstrap') { [1, -1].forEach(sd => K.box(P.F, hairC, .05, .22, .006, sd * .26, -.12, .0005, FB)); K.box(P.F, hairC, .46, .05, .006, 0, -.24, .0005, FB); }
+  else if (a === 'badge') { K.mesh(P.spine, K.G.circ(10), '#f0c43f', .09, .09, 1, B.torTop * .22, H * .72, B.torD / 2 + .01, FB); }
+  else if (a === 'cape') { const g = P.swayG(P.spine, 0, H, -B.torD / 2 - .04, .5, { kz: .4 }); add(K.box(g, s3color(def.cape, pal, pal.awn[0]), B.torTop + .1, H + .5, .04, 0, -(H + .5) / 2 + .02, 0)); }
+  else if (a === 'chain' || a === 'goldchain') { const g = P.swayG(P.spine, 0, H - .02, P.zf(H - .02) + .01, .35, { front: true, kz: .4 }); const n = 7; for (let i = 0; i < n; i++) { const u = i / (n - 1) - .5, x = u * B.torTop * .5, y = -(1 - 4 * u * u) * H * .26 - .01; K.box(g, gold, .045, .03, .02, x, y, 0, { cast: false, rz: -u * 1.6 }); } K.box(g, gold, .07, .08, .025, 0, -H * .3, .004, { cast: false }); }
+  else if (a === 'watch' || a === 'rolex') { const e = P.el[0]; K.box(e, def.watch === 'silver' ? '#c9ccd2' : gold, B.armW * 1.02, .06, B.armW * 1.02, 0, -B.armL + .035, 0, { cast: false }); K.box(e, '#1f2a3a', .02, .07, .07, B.armW * .52, -B.armL + .035, 0, { cast: false }); R.watch = true; }
+  else if (a === 'earbuds' || a === 'airpods') { [1, -1].forEach(sd => K.box(P.head, '#fbfbf6', .04, .07, .04, sd * (hw / 2 + .015), -hh * .08, hd * .05, { cast: false })); }
+  else if (a === 'earpiece') { K.box(P.head, '#1f1b1f', .04, .06, .04, -(hw / 2 + .015), -hh * .05, hd * .05, { cast: false }); K.box(P.head, '#d8d2c4', .012, .2, .012, -(hw / 2 + .01), -hh * .3, -hd * .05, { cast: false }); }
+  else if (a === 'headset') { add(K.box(P.head, '#2b2630', .04, hh * .45, .05, -(hw / 2 + .03), hh * .12, 0)); add(K.box(P.head, '#2b2630', hw + .08, .04, .05, 0, hh / 2 + .02, 0)); add(K.box(P.head, '#2b2630', .07, .12, .1, -(hw / 2 + .03), -hh * .06, 0)); const m = K.box(P.head, '#2b2630', .025, .025, hd * .55, -(hw / 2 - .02), -hh * .25, hd * .3, { cast: false }); m.rotation.y = .5; K.box(P.head, '#2b2630', .05, .04, .05, -hw * .18, -hh * .28, hd / 2 + .02, { cast: false }); }
+  else if (a === 'headphones' || a === 'podcastheadphones') { [1, -1].forEach(sd => add(K.cyl(P.head, '#2b2630', .11 * (ps2 ? .5 : 1), .1 * (ps2 ? .6 : 1), sd * (hw / 2 + .04 * (ps2 ? .5 : 1)), -hh * .02, 0, 10, { rz: Math.PI / 2 }))); add(K.box(P.head, '#2b2630', hw + .1 * (ps2 ? .5 : 1), .06 * (ps2 ? .6 : 1), .07, 0, hh / 2 + .05 * (ps2 ? .5 : 1), 0)); [1, -1].forEach(sd => add(K.box(P.head, '#2b2630', .05, hh * .5, .06, sd * (hw / 2 + .04 * (ps2 ? .5 : 1)), hh * .28, 0))); }
+  else if (a === 'laptopbag' || a === 'messengerbag' || a === 'gymbag' || a === 'duffel' || a === 'duffelbag') {
+    const gym = /gym|duffel/.test(a), c = s3color(def.bag, pal, gym ? pick2(['#2b2630', '#d4574e', '#3c5a8d'], R.seed) : pick2(['#3a3a44', '#5a3f2e', '#2f3640'], R.seed));
+    [1, -1].forEach(z => K.box(P.spine, '#2b2630', .045, H * 1.25, .02, 0, H * .5, z * (P.zf(H * .5) + .008), { cast: false, rz: .72, rx: z * 0 }));
+    const g = P.swayG(P.pelvis, -(B.pelW / 2 + .1), .12, 0, .1, { kz: .5 });
+    if (gym) add(K.cyl(g, P.mc(c), .13, .42, 0, -.05, 0, 8, { rx: Math.PI / 2 })); else add(K.cham(g, P.mc(c), .08, .28, .36, 0, -.08, 0));
+  }
+  else if (a === 'briefcase') { if (def.holds === undefined) def.holds = 'briefcase'; }
+  else if (a === 'lanyard') { const g = P.swayG(P.spine, 0, H - .01, P.zf(H) + .008, .4, { front: true }); [1, -1].forEach(sd => K.box(g, '#3c5a8d', .02, H * .4, .01, sd * .05, -H * .2, 0, { cast: false, rz: -sd * .14 })); K.box(g, '#fbfbf6', .1, .13, .01, 0, -H * .44, .005, { cast: false }); K.box(g, '#3c8db3', .1, .035, .012, 0, -H * .4, .006, { cast: false }); }
+  else if (a === 'sash') { [1, -1].forEach(z => K.box(P.spine, '#c9392f', .09, H * 1.2, .02, 0, H * .5, z * (P.zf(H * .5) + .01), { cast: false, rz: -.6 })); }
+  else if (a === 'thermalbag' || a === 'deliverybag') { const g = P.swayG(P.spine, 0, H * .95, -B.torD / 2 - .02, .12, { kz: .25 }); add(K.cham(g, '#3a8a5a', B.torTop * 1.05, .48, .36, 0, -.24, -.18)); }
 }
 
 // ---------- props (hand-held or placed). Origin = grip; long axis +z, up +y ----------
-const S3_PROP_ALIAS = { fishes: 'fish', salmon: 'fish', tuna: 'fish', cellphone: 'phone', smartphone: 'phone', mobile: 'phone', coffee: 'cup', tea: 'cup', mug: 'cup', drink: 'cup',
+const S3_PROP_ALIAS = { fishes: 'fish', salmon: 'fish', tuna: 'fish', cellphone: 'phone', smartphone: 'phone', mobile: 'phone', tea: 'cup', mug: 'cup', drink: 'cup',
+  coffee: 'coffee', latte: 'coffee', espresso: 'coffee', coffeecup: 'coffee', takeaway: 'coffee', icedcoffee: 'coffee', americano: 'coffee',
   novel: 'book', notebook: 'book', id: 'card', idcard: 'card', librarycard: 'card', ticket: 'card', bread: 'baguette', loaf: 'baguette', parcel: 'box', package: 'box', crate: 'box', present: 'box', gift: 'box',
-  suitcase: 'briefcase', bag: 'briefcase', handbag: 'briefcase', placard: 'sign', poster: 'sign', computer: 'laptop', flowers: 'flower', bouquet: 'flower', icecream: 'icecream', cone: 'icecream', paper: 'newspaper', letter: 'newspaper' };
-function s3PropKind(x) { const k = s3n(String(x ?? '').toLowerCase().replace(/^\s*(a|an|the|his|her|my|their|some)\s+/, '')); if (S3_PROP_KINDS.includes(k)) return k; if (S3_PROP_ALIAS[k]) return S3_PROP_ALIAS[k]; const s = k.replace(/(es|s)$/, ''); if (S3_PROP_KINDS.includes(s)) return s; const hit = S3_PROP_KINDS.find(p => k.includes(p)); return hit || k || 'box'; }
-const S3_PROP_KINDS = ['fish', 'phone', 'cup', 'book', 'card', 'umbrella', 'balloon', 'baguette', 'box', 'briefcase', 'ball', 'flower', 'sign', 'laptop', 'broom', 'icecream', 'banana', 'newspaper', 'trophy', 'key', 'guitar', 'pizza', 'apple', 'lantern', 'kettle', 'plant'];
-const S3_TWO_HANDED = new Set(['box', 'guitar', 'pizza', 'laptop', 'plant', 'trophy']);
+  suitcase: 'briefcase', bag: 'briefcase', handbag: 'briefcase', placard: 'sign', poster: 'sign', computer: 'laptop', macbook: 'laptop', flowers: 'flower', bouquet: 'flower', icecream: 'icecream', cone: 'icecream', paper: 'newspaper', letter: 'newspaper',
+  proteinshaker: 'shaker', shake: 'shaker', protein: 'shaker', proteinshake: 'shaker', weight: 'dumbbell', weights: 'dumbbell', dumbell: 'dumbbell', kettlebell: 'dumbbell',
+  money: 'cash', bills: 'cash', stackofcash: 'cash', cashstack: 'cash', dollars: 'cash', bankroll: 'cash', moneystack: 'cash', wad: 'cash',
+  briefcaseofcash: 'cashcase', moneycase: 'cashcase', cashbriefcase: 'cashcase', briefcasefullofcash: 'cashcase', briefcaseofmoney: 'cashcase',
+  microphone: 'mic', mike: 'mic', whiteboardmarker: 'marker', pen: 'marker', sharpie: 'marker', mindsetbook: 'mindset', selfhelp: 'mindset', selfhelpbook: 'mindset', bestseller: 'mindset',
+  carkey: 'carkeys', keys: 'carkeys', keyfob: 'carkeys', energydrink: 'energy', can: 'energy', soda: 'energy', energycan: 'energy', award: 'trophy', cup_trophy: 'trophy',
+  none: '', nothing: '', false: '', empty: '', null: '' };
+function s3PropKind(x) { const k = s3n(String(x ?? '').toLowerCase().replace(/^\s*(a|an|the|his|her|my|their|some)\s+/, '')); if (S3_PROP_ALIAS[k] !== undefined) return S3_PROP_ALIAS[k]; if (S3_PROP_KINDS.includes(k)) return k; const s = k.replace(/(es|s)$/, ''); if (S3_PROP_KINDS.includes(s)) return s; if (S3_PROP_ALIAS[s]) return S3_PROP_ALIAS[s]; const hit = S3_PROP_KINDS.find(p => p.length > 2 && k.includes(p)); return hit || k || 'box'; }
+const S3_PROP_KINDS = ['fish', 'phone', 'cup', 'coffee', 'book', 'mindset', 'card', 'umbrella', 'balloon', 'baguette', 'box', 'cashcase', 'briefcase', 'ball', 'flower', 'sign', 'laptop', 'broom', 'icecream', 'banana', 'newspaper', 'trophy', 'carkeys', 'key', 'guitar', 'pizza', 'apple', 'lantern', 'kettle', 'plant',
+  'shaker', 'dumbbell', 'cash', 'mic', 'marker', 'clipboard', 'energy'];
+const S3_TWO_HANDED = new Set(['box', 'guitar', 'pizza', 'laptop', 'plant', 'trophy', 'cashcase']);
 function s3Prop(K, kind, o = {}) {
   const T3 = K.T3, g = new T3.Group(), k = s3PropKind(kind), pal = K.pal, c = o.color ? s3color(o.color, pal, '#888') : null;
   const ink = '#2a2430';
@@ -3440,6 +3788,18 @@ function s3Prop(K, kind, o = {}) {
     [1, -1].forEach(sd => { K.mesh(g, K.G.circ(8), ink, .05, .05, 1, sd * .058, .04, .5, { basic: true, cast: false, ry: sd * Math.PI / 2 }); });
   } else if (k === 'phone') { K.box(g, '#2b2630', .09, .17, .02, 0, .06, .05); K.box(g, '#9fd0e6', .075, .14, .004, 0, .06, .062, { basic: true, cast: false }); }
   else if (k === 'cup') { K.cyl(g, c || '#fbf7ef', .055, .12, 0, .04, .07, 10); K.cyl(g, '#6b4430', .048, .01, 0, .1, .07, 10, { cast: false }); const hd = K.box(g, c || '#fbf7ef', .02, .06, .05, .06, .04, .07); hd.userData.k = 1; }
+  else if (k === 'coffee') { K.cyl(g, c || '#fbf7ef', .055, .17, 0, .05, .07, 10); K.cyl(g, '#a8754f', .058, .065, 0, .04, .07, 10, { cast: false }); K.cyl(g, '#3a3a40', .06, .03, 0, .145, .07, 10, { cast: false }); }
+  else if (k === 'shaker') { K.cyl(g, c || '#e8eef2', .06, .2, 0, .06, .07, 10); K.cyl(g, '#d8c8b0', .058, .1, 0, .01, .07, 10, { cast: false }); K.cyl(g, '#2b2630', .063, .05, 0, .18, .07, 10); K.cyl(g, '#2b2630', .02, .04, 0, .22, .07, 6, { cast: false }); }
+  else if (k === 'energy') { K.cyl(g, c || pick2(['#7ad04a', '#8a4ad0', '#d04a6a', '#2b2630'], o.seed || 0), .042, .15, 0, .05, .07, 10); K.cyl(g, '#c9ccd2', .04, .015, 0, .13, .07, 10, { cast: false }); K.box(g, '#f0f0f0', .05, .06, .002, 0, .05, .112, { basic: true, cast: false, rz: .5 }); }
+  else if (k === 'dumbbell') { const b = K.cyl(g, '#5a5a64', .02, .34, 0, 0, .04, 6); b.rotation.z = Math.PI / 2; [1, -1].forEach(sd => { const p = K.cyl(g, '#2b2630', .075, .07, sd * .14, 0, .04, 8); p.rotation.z = Math.PI / 2; }); }
+  else if (k === 'cash') { K.box(g, '#7fae6a', .17, .07, .09, 0, .03, .07); K.box(g, '#5f8f4e', .175, .005, .095, 0, .05, .07, { cast: false }); K.box(g, '#f2efe6', .04, .075, .095, 0, .03, .07, { cast: false }); }
+  else if (k === 'cashcase') { K.cham(g, c || '#2b2630', .54, .09, .34, 0, 0, 0); const lid = K.grp(g, 0, .04, -.17); lid.rotation.x = -.35; K.cham(lid, c || '#2b2630', .54, .32, .06, 0, .16, 0); K.box(lid, '#c9ccd2', .5, .28, .004, 0, .16, .032, { cast: false });
+    for (let i = 0; i < 8; i++) { const x = (i % 4 - 1.5) * .12, z = (Math.floor(i / 4) - .5) * .13; K.box(g, '#7fae6a', .11, .05, .11, x, .065, z, { cast: false }); K.box(g, '#f2efe6', .03, .052, .112, x, .065, z, { cast: false }); } }
+  else if (k === 'mic') { K.cyl(g, '#2b2630', .022, .2, 0, 0, .1, 8, { rx: Math.PI / 2 }); K.ico(g, '#8a8f98', .05, 0, 0, .22); }
+  else if (k === 'marker') { K.cyl(g, '#f4f1ea', .016, .14, 0, 0, .07, 6, { rx: Math.PI / 2 }); K.cyl(g, c || '#2f5a9a', .018, .04, 0, 0, .15, 6, { rx: Math.PI / 2 }); }
+  else if (k === 'mindset') { K.box(g, c || pick2(['#d4574e', '#f0c43f', '#2b2630'], o.seed || 0), .06, .26, .19, 0, .06, .08); K.box(g, '#fbf7ef', .062, .05, .19, 0, .1, .08, { cast: false }); K.box(g, '#fbf7ef', .054, .24, .18, .004, .06, .08, { cast: false }); }
+  else if (k === 'clipboard') { K.box(g, '#a8754f', .02, .3, .22, 0, .08, .08); K.box(g, '#fbfbf6', .022, .24, .19, .002, .06, .08, { cast: false }); K.box(g, '#c9ccd2', .03, .04, .08, 0, .22, .08, { cast: false }); [0, 1, 2].forEach(i => K.box(g, '#8a8f98', .024, .012, .14, .002, .12 - i * .05, .08, { cast: false })); }
+  else if (k === 'carkeys') { K.cham(g, '#2b2630', .03, .09, .05, 0, 0, .05); K.box(g, '#c9ccd2', .012, .02, .08, 0, 0, .12); K.mesh(g, K.G.ring(.3, 8), '#c9ccd2', .06, .06, 1, 0, .05, .03, { ry: Math.PI / 2 }); }
   else if (k === 'book') { K.box(g, c || pick2(pal.awn, o.seed), .05, .22, .17, 0, .05, .08); K.box(g, '#fbf7ef', .044, .2, .16, .006, .05, .08); }
   else if (k === 'card') { K.box(g, '#fbf7ef', .01, .09, .14, 0, .04, .08); K.box(g, c || pal.awn[1], .012, .03, .14, 0, .06, .08, { cast: false }); }
   else if (k === 'umbrella') { K.cyl(g, '#2b2630', .015, 1.0, 0, .45, 0, 6); K.cone(g, c || pal.awn[0], .55, .3, 0, 1.02, 0, 8); }
@@ -3455,7 +3815,7 @@ function s3Prop(K, kind, o = {}) {
   else if (k === 'icecream') { const cn = K.cone(g, '#d9a35a', .06, .18, 0, .05, .06, 7); cn.rotation.x = Math.PI; K.ico(g, c || '#f2b5c4', .075, 0, .17, .06); }
   else if (k === 'banana') { const m = K.cyl(g, '#f2d04a', .035, .3, 0, .03, .1, 6); m.rotation.x = 1.2; }
   else if (k === 'newspaper') { K.box(g, '#f2efe6', .02, .3, .22, 0, .08, .08); }
-  else if (k === 'trophy') { K.cyl(g, '#f0c43f', .1, .18, 0, .18, .12, 8); K.cyl(g, '#f0c43f', .03, .1, 0, .05, .12, 6); K.box(g, '#6b4430', .14, .05, .14, 0, 0, .12); }
+  else if (k === 'trophy') { K.cyl(g, '#f0c43f', .1, .18, 0, .18, .12, 8); K.cyl(g, '#f0c43f', .03, .1, 0, .05, .12, 6); K.box(g, '#6b4430', .14, .05, .14, 0, 0, .12); [1, -1].forEach(sd => K.box(g, '#f0c43f', .03, .1, .03, sd * .12, .2, .12)); }
   else if (k === 'key') { K.box(g, '#f0c43f', .02, .03, .12, 0, 0, .06); K.mesh(g, K.G.ring(.25, 8), '#f0c43f', .08, .08, 1, 0, 0, .13, { ry: Math.PI / 2 }); }
   else if (k === 'guitar') { K.cham(g, c || '#c0563f', .1, .4, .3, 0, -.05, .15); K.box(g, '#6b4430', .05, .5, .05, 0, .35, .1); }
   else if (k === 'pizza') { K.box(g, '#e8b86a', .4, .03, .4, 0, .02, .18); K.box(g, '#d4574e', .34, .01, .34, 0, .04, .18, { cast: false }); }
@@ -3470,40 +3830,247 @@ function s3Prop(K, kind, o = {}) {
 }
 const pick2 = (a, s) => a[Math.abs((s | 0) % a.length)];
 
-// ---------- creatures: birds (seagull, pigeon, duck) and four-legged pets (cat, dog) ----------
+// ---------- creatures: birds (seagull, pigeon, duck) and four-legged animals (cat, dog, rat, goat) ----------
 function s3Creature(K, def, kind) {
-  const T3 = K.T3, r = rng(s3hash('c:' + (def.name || kind))), root = new T3.Group(); root.rotation.order = 'YXZ';
+  const T3 = K.T3, root = new T3.Group(); root.rotation.order = 'YXZ';
   const sc = s3num(def.scale, 1), body = K.grp(root); body.scale.setScalar(sc); body.rotation.order = 'YXZ';
   const ink = '#2a2430', parts = [], add = m => { parts.push(m); s3Hull(K, m, .018); return m; };
-  const R = { kind, def, root, body, sc, parts, q: {}, held: {}, propG: {}, height: .7 * sc };
+  const nm = s3n(def.species || def.kind || def.name);
+  const R = { kind, def, root, body, sc, parts, q: {}, held: {}, propG: {}, height: .7 * sc, seed: s3hash('live:' + (def.name || kind)) };
   if (kind === 'bird') {
-    const isPigeon = /pigeon|dove/.test(s3n(def.species || def.name)), isDuck = /duck/.test(s3n(def.species || def.name));
+    const isPigeon = /pigeon|dove/.test(nm), isDuck = /duck/.test(nm);
     const bc = s3color(def.color, K.pal, isPigeon ? '#9aa0ae' : isDuck ? '#f2d04a' : '#f6f4ef'), wc = s3color(def.wing, K.pal, isPigeon ? '#7b8090' : isDuck ? '#e0b83a' : '#a9b2bc');
     const torso = K.grp(body, 0, .3, 0); torso.rotation.order = 'YXZ';
     add(K.ico(torso, bc, .5, 0, 0, 0, { sx: .3, sy: .3, sz: .5 }));
     const tail = K.grp(torso, 0, .03, -.22); add(K.box(tail, wc, .16, .04, .2, 0, 0, -.08)); tail.rotation.x = -.35;
     const head = K.grp(torso, 0, .17, .19); head.rotation.order = 'YXZ';
     add(K.ico(head, bc, .13, 0, 0, 0)); add(K.cone(head, isDuck ? '#e98a3b' : '#f0b43f', .045, .16, 0, -.02, .16, 5)).rotation.x = Math.PI / 2;
-    [1, -1].forEach(sd => K.mesh(head, K.G.circ(8), ink, .045, .05, 1, sd * .1, .03, .06, { basic: true, cast: false, ry: sd * 1.2 }));
+    if (isPigeon) { add(K.ico(head, '#6a8f86', .12, 0, -.09, -.01, { sx: 1.05, sy: .7 })); K.mesh(head, K.G.circ(8), '#e98a3b', .06, .065, 1, .1, .03, .055, { basic: true, cast: false, ry: 1.2 }); K.mesh(head, K.G.circ(8), '#e98a3b', .06, .065, 1, -.1, .03, .055, { basic: true, cast: false, ry: -1.2 }); }
+    [1, -1].forEach(sd => K.mesh(head, K.G.circ(8), ink, .045, .05, 1, sd * .1, .03, .06 + (isPigeon ? .002 : 0), { basic: true, cast: false, ry: sd * 1.2 }));
     const wings = [1, -1].map(sd => { const wg = K.grp(torso, sd * .14, .06, 0); wg.rotation.order = 'ZYX'; add(K.box(wg, wc, .3, .03, .3, sd * .15, 0, -.02)); K.box(wg, '#3a3a44', .1, .032, .22, sd * .32, 0, -.05); return wg; });
-    const legs = [1, -1].map(sd => { const lg = K.grp(body, sd * .07, .2, 0); K.cyl(lg, '#f0b43f', .015, .2, 0, -.1, 0, 4); K.box(lg, '#f0b43f', .08, .015, .1, 0, -.2, .03); return lg; });
-    Object.assign(R, { torso, head, tail, wings, legs, beak: head, height: .6 * sc });
+    const legs = [1, -1].map(sd => { const lg = K.grp(body, sd * .07, .2, 0); K.cyl(lg, isPigeon ? '#d4574e' : '#f0b43f', .015, .2, 0, -.1, 0, 4); K.box(lg, isPigeon ? '#d4574e' : '#f0b43f', .08, .015, .1, 0, -.2, .03); return lg; });
+    Object.assign(R, { torso, head, tail, wings, legs, beak: head, height: .6 * sc, pigeon: isPigeon });
   } else {
-    const dog = kind === 'dog', bc = s3color(def.color, K.pal, dog ? '#c99a62' : pick2(['#e9a25a', '#3a3a44', '#d8d2c8', '#9a8a7a'], s3hash(def.name || 'cat')));
-    const L = dog ? 1.25 : 1;
+    const V = { dog: { L: 1.25, col: '#c99a62' }, cat: { L: 1, col: pick2(['#e9a25a', '#3a3a44', '#d8d2c8', '#9a8a7a'], s3hash(def.name || 'cat')) }, rat: { L: .55, col: '#8a8580' }, goat: { L: 1.35, col: '#e8e2d6' } }[kind] || { L: 1, col: '#9a8a7a' };
+    const L = V.L, bc = s3color(def.color, K.pal, V.col), rat = kind === 'rat', goat = kind === 'goat', dog = kind === 'dog';
     const torso = K.grp(body, 0, .26 * L, 0); torso.rotation.order = 'YXZ';
-    add(K.cham(torso, bc, .26 * L, .24 * L, .5 * L, 0, 0, 0));
-    const head = K.grp(torso, 0, .14 * L, .27 * L); head.rotation.order = 'YXZ';
-    add(K.cham(head, bc, .3 * L, .26 * L, .24 * L, 0, 0, .04));
-    [1, -1].forEach(sd => { if (dog) { const e = K.box(head, s3dark(bc, .2), .07, .16, .1, sd * .16 * L, .02, 0); e.rotation.z = sd * .2; } else add(K.cone(head, bc, .065, .13, sd * .09, .16, .02, 4)); });
-    const F = K.grp(head, 0, 0, .04 + .12 * L + .003); const eyes = [1, -1].map(sd => K.mesh(F, K.G.circ(10), ink, .055, .07, 1, sd * .07, .03, 0, { basic: true, cast: false }));
-    K.mesh(F, K.G.circ(6), '#d97a7a', .04, .03, 1, 0, -.03, .001, { basic: true, cast: false });
-    const tail = []; let tp = K.grp(torso, 0, .06 * L, -.25 * L);
-    for (let i = 0; i < 3; i++) { tp.rotation.order = 'YXZ'; add(K.box(tp, bc, .06, .06, .16, 0, 0, -.08)); tail.push(tp); tp = K.grp(tp, 0, 0, -.15); }
-    const legs = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => { const lg = K.grp(torso, sx * .08 * L, -.08 * L, sz * .17 * L); lg.rotation.order = 'YXZ'; add(K.box(lg, bc, .08, .2 * L, .08, 0, -.1 * L, 0)); return lg; });
-    Object.assign(R, { torso, head, tail, legs, eyes, L, height: .5 * sc * L });
+    add(K.cham(torso, bc, (rat ? .32 : goat ? .3 : .26) * L, (rat ? .26 : .24) * L, (rat ? .62 : .5) * L, 0, 0, 0));
+    const head = K.grp(torso, 0, (rat ? .06 : goat ? .2 : .14) * L, (rat ? .32 : .27) * L); head.rotation.order = 'YXZ';
+    add(K.cham(head, bc, (rat ? .26 : goat ? .22 : .3) * L, (rat ? .22 : .26) * L, (goat ? .3 : .24) * L, 0, 0, .04));
+    const ears = [];
+    [1, -1].forEach(sd => {
+      if (dog) { const e = K.box(head, s3dark(bc, .2), .07, .16, .1, sd * .16 * L, .02, 0); e.rotation.z = sd * .2; ears.push(e); }
+      else if (rat) { const e = K.mesh(head, K.G.circ(10), '#e8a8a8', .14, .14, 1, sd * .11, .12, -.02, { ry: sd * .3 }); ears.push(e); add(K.ico(head, bc, .07, sd * .11, .12, -.04, { sz: .4 })); }
+      else if (goat) { const e = K.box(head, bc, .14, .05, .08, sd * .16 * L, .06, -.02); e.rotation.z = sd * -.4; ears.push(e); const h = K.cone(head, '#8a7a62', .035, .2, sd * .06, .2, -.05, 5); h.rotation.x = -.6; add(h); }
+      else { const e = add(K.cone(head, bc, .065, .13, sd * .09, .16, .02, 4)); ears.push(e); }
+    });
+    if (rat) { add(K.cone(head, bc, .07, .14, 0, -.02, .2, 6)).rotation.x = Math.PI / 2; K.ico(head, '#e8a8a8', .025, 0, -.02, .27); }
+    if (goat) { add(K.box(head, s3dark(bc, .15), .07, .14, .06, 0, -.16, .14)); K.box(head, '#c8bfb0', .2, .1, .1, 0, -.05, .22); }
+    const F = K.grp(head, 0, 0, (rat ? .03 : .04) + (rat ? .12 * L : goat ? .15 * L : .12 * L) + .003);
+    const eyes = [1, -1].map(sd => K.mesh(F, K.G.circ(10), goat ? '#7a5a2a' : ink, .055, .07, 1, sd * (rat ? .06 : goat ? .09 : .07), rat ? .05 : .03, rat ? -.05 : 0, { basic: true, cast: false }));
+    if (!rat && !goat) K.mesh(F, K.G.circ(6), '#d97a7a', .04, .03, 1, 0, -.03, .001, { basic: true, cast: false });
+    if (goat) eyes.forEach(e => K.box(e.parent, '#2a2430', .04, .012, .002, e.position.x, e.position.y, .001, { basic: true, cast: false }));
+    const tail = []; let tp = K.grp(torso, 0, (rat ? 0 : .06) * L, -(rat ? .31 : .25) * L);
+    const nT = rat ? 4 : goat ? 1 : 3;
+    for (let i = 0; i < nT; i++) { tp.rotation.order = 'YXZ'; add(K.box(tp, rat ? '#d8a0a0' : bc, rat ? .03 : .06, rat ? .03 : .06, rat ? .14 : .16, 0, 0, -.08)); tail.push(tp); tp = K.grp(tp, 0, 0, rat ? -.13 : -.15); }
+    const legs = [[1, 1], [-1, 1], [1, -1], [-1, -1]].map(([sx, sz]) => { const lg = K.grp(torso, sx * (rat ? .1 : .08) * L, -.08 * L, sz * (rat ? .2 : .17) * L); lg.rotation.order = 'YXZ'; add(K.box(lg, rat ? '#d8a0a0' : bc, .08 * (rat ? .7 : 1), .2 * L, .08 * (rat ? .7 : 1), 0, -.1 * L, 0)); if (goat) K.box(lg, '#3a3030', .085, .05, .085, 0, -.2 * L + .02, 0); return lg; });
+    Object.assign(R, { torso, head, tail, legs, eyes, ears, L, height: .5 * sc * L, quad: true });
   }
+  if (kind !== 'person') s3CastLiveInstall(K, R);
   return R;
+}
+// rat/goat routed as "person" by the director: a creature rig wearing the person interface (dummy joints and face)
+const S3_CAST_MOUTH_KEYS = ['smile', 'frown', 'flat', 'o', 'open', 'grin', 'smirk', 'wavy', 'teeth', 'wail'];
+function s3CastCreatureShim(K, def, kind) {
+  const T3 = K.T3, R = s3Creature(K, def, kind), g = () => new T3.Group(), d2 = () => [g(), g()];
+  const mouths = {}; S3_CAST_MOUTH_KEYS.forEach(k => { mouths[k] = g(); });
+  Object.assign(R, { shim: true, B: { ...S3_BODY.base }, q: new Float32Array(NQ), pelvis: g(), spine: g(), neck: g(), hip: d2(), kn: d2(), an: d2(), sh: d2(), el: d2(), hand: d2(), hipY: .4, ankleH: .09,
+    face: { eyes: d2(), hl: d2(), caret: d2(), brow: d2(), mouths, blush: d2(), mg: g() } });
+  return R;
+}
+
+// ---------- the "always alive" layer (runs after the director has posed every rig; pure function of time + seed) ----------
+function s3CastLiveInstall(K, R) {
+  const Wd = K.Wd; if (!Wd || !Array.isArray(Wd.anims) || R._live) return; R._live = true;
+  Wd.anims.push(t => { try { s3CastLive(Wd, R, t); } catch (e) { if (!R._lerr) { R._lerr = 1; s3warn('cast live layer: ' + (e && e.message || e)); console.error(e); } } });
+}
+const S3_CAST_LQ = new Float32Array(NQ), S3_CAST_LS = { i: 0, u: 0, p: 1, N: 0 };
+const s3CastHash01 = (a, b) => { let x = Math.imul((a ^ Math.imul((b | 0) + 0x632BE5AB, 0x9E3779B1)) >>> 0, 0x85EBCA6B); x ^= x >>> 13; x = Math.imul(x, 0xC2B2AE35); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
+// time slots: a repeating window whose length divides a loop (so loops stay seamless); i = slot index, u = 0..1 inside it
+function s3CastSlot(Wd, t, P) { const p = Wd.per(P); let i = Math.floor(t / p); S3_CAST_LS.u = t / p - i; S3_CAST_LS.N = 0; if (Wd.loopP) { const N = Math.max(1, Math.round(Wd.loopP / p)); i = ((i % N) + N) % N; S3_CAST_LS.N = N; } S3_CAST_LS.i = i; S3_CAST_LS.p = p; return S3_CAST_LS; }
+const s3CastSlotPrev = (S, i) => S.N ? (i - 1 + S.N) % S.N : i - 1;
+function s3CastSpeakers(Wd, t) {
+  if (Wd._lvT === t) return Wd._lvS;
+  const a = Wd._lvS || (Wd._lvS = []); a.length = 0;
+  for (const c of Wd.chars) for (const l of c.layers) if (l.kind === 'talk' && t >= l.t0 && t <= l.t1) { a.push(c); break; }
+  Wd._lvT = t; return a;
+}
+function s3CastWordAt(t) {
+  if (typeof s3Words !== 'function') return -1;
+  const ws = s3Words(); let lo = 0, hi = ws.length - 1, k = -1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (ws[m].s <= t) { k = m; lo = m + 1; } else hi = m - 1; }
+  return k;
+}
+// arms: blend a temp pose (S3_CAST_LQ, armP semantics) into the rig's joint rotations
+function s3CastBlendArm(R, side, e) {
+  if (e <= 0) return; const q = S3_CAST_LQ, r = D2R;
+  if (side > 0) { const a = R.sh[0].rotation, b = R.el[0].rotation; a.x = lerp(a.x, q[Q.lsx] * r, e); a.y = lerp(a.y, q[Q.lsy] * r, e); a.z = lerp(a.z, q[Q.lsz] * r, e); b.x = lerp(b.x, q[Q.lex] * r, e); b.z = lerp(b.z, q[Q.lez] * r, e); }
+  else { const a = R.sh[1].rotation, b = R.el[1].rotation; a.x = lerp(a.x, q[Q.rsx] * r, e); a.y = lerp(a.y, q[Q.rsy] * r, e); a.z = lerp(a.z, q[Q.rsz] * r, e); b.x = lerp(b.x, q[Q.rex] * r, e); b.z = lerp(b.z, q[Q.rez] * r, e); }
+}
+const S3_CAST_DRINKS = new Set(['cup', 'coffee', 'shaker', 'energy']);
+const S3_CAST_GESTS = ['phone', 'watch', 'scratch', 'tie', 'cuffs', 'sip', 'cross', 'behind', 'neckroll', 'lookaround', 'nod', 'shift'];
+// idle gesture → arm pose + head offsets (degrees). side: free hand (+1 left / -1 right). Exposed for the director (verbs may call it).
+function s3CastIdleGesture(R, g, e, u, side, t) {
+  if (e <= 0) return; const N = R.neck.rotation, q = S3_CAST_LQ, r = D2R; let arms = 0;
+  switch (g) {
+    case 'phone': armP(q, side, 62, 6, 112, -14); N.x += 18 * e * r; N.y += side * 6 * e * r; arms = side; if (side > 0 && R.iphone) R.iphone.visible = e > .35; break;
+    case 'watch': armP(q, side, 52, 24, 108, -42); N.x += 16 * e * r; N.y += side * 20 * e * r; arms = side; break;
+    case 'scratch': armP(q, side, 108, 38, 148 + 8 * Math.sin(TAU * 5 * u), -6); N.z += -side * 9 * e * r; N.x -= 4 * e * r; arms = side; break;
+    case 'tie': { const p2 = R.style === 'ps2', s0 = p2 ? 12 : 72, e0 = p2 ? 140 : 144; armP(q, 1, s0, 4, e0 + 4 * Math.sin(TAU * 3 * u), -40); armP(q, -1, s0, 4, e0 - 4 * Math.sin(TAU * 3 * u), -40); } N.x -= 10 * e * r; N.z += 4 * Math.sin(TAU * 1.5 * u) * e * r; arms = 2; break;
+    case 'cuffs': armP(q, 1, 40, 8, 100, -45); armP(q, -1, 46, 8, 96 + 6 * Math.sin(TAU * 2.5 * u), -35); N.x += 12 * e * r; N.y += 10 * e * r; arms = 2; break;
+    case 'sip': armP(q, -1, 98, 6, 138, -22); N.x -= 12 * e * r; arms = -1; break;
+    case 'cross': armP(q, 1, 46, 14, 118, -62); armP(q, -1, 50, 14, 112, -60); arms = 2; break;
+    case 'behind': armP(q, 1, -26, 10, 38); armP(q, -1, -26, 10, 38); R.spine.rotation.x -= 3 * e * r; arms = 2; break;
+    case 'neckroll': N.z += 14 * Math.sin(TAU * u / 1.6) * e * r; N.x += 6 * Math.cos(TAU * u / 1.6) * e * r; break;
+    case 'lookaround': N.y += 38 * Math.sin(TAU * u / 2.4) * e * r; break;
+    case 'nod': N.x += 9 * Math.max(0, Math.sin(TAU * 1.8 * u)) * e * r; break;
+    case 'shift': R.pelvis.position.x += .03 * e * side; { const a = Math.atan2(.03 * e * side, R.hipY); R.hip[0].rotation.z -= a; R.hip[1].rotation.z -= a; R.spine.rotation.z -= a * .8; } N.z += side * 6 * e * r; break;
+  }
+  if (arms === 2) { s3CastBlendArm(R, 1, e); s3CastBlendArm(R, -1, e); } else if (arms) s3CastBlendArm(R, arms, e);
+}
+function s3CastLive(Wd, R, t) {
+  if (!R.root.visible) return;
+  const c = R._c || (R._c = Wd.chars.find(x => x.rig === R)); if (!c) return;
+  if (R.kind !== 'person') return s3CastLiveCreature(Wd, R, c, t);
+  const per = Wd.per, sd = R.seed, ph = (sd % 1000) / 1000, r = D2R, N = R.neck.rotation, F = R.face;
+  const ps = typeof s3PosAt === 'function' ? s3PosAt(c, t) : null;
+  const mv = ps ? clamp(ps.mv * 1.5) : 0;
+  const pst = typeof s3PostAt === 'function' ? s3PostAt(c, t) : null, pk = pst ? pst.kind : 'stand';
+  const down = pk === 'lie' || pk === 'fall' || pk === 'fallback' || pk === 'gone', sit = pk === 'sit';
+  let busy = 0, talking = false, crying = false;
+  for (const l of c.layers) { if (t < l.t0 - .3 || t > l.t1 + .4) continue; if (l.kind === 'talk') { if (t >= l.t0 && t <= l.t1) talking = true; } else if (l.kind !== 'look' && l.kind !== 'react' && l.kind !== 'idle' && l.kind !== 'bubble' && l.kind !== 'sticker') busy = 1; if (l.kind === 'cry' && t >= l.t0 && t <= l.t1) crying = true; }
+  const act = c.activity && c.activity !== 'idle' && c.activity !== 'look' ? c.activity : null;
+  const held = typeof s3Held === 'function' ? s3Held(c, t) : { R: null, both: null };
+  const lookE = c._look ? c._look.e : 0;
+  let en = c.expr0; for (const e of c.expr) { if (e.t > t) break; if (t <= e.t + e.d) en = e.name; }
+  const E = S3_EXPR[en] || S3_EXPR.neutral;
+  if (R.iphone) R.iphone.visible = false;
+  // 1. breathing (shoulders rise, chest) and weight shift with planted feet
+  const still = (1 - mv) * (down ? 0 : 1);
+  const br = Math.sin(TAU * t / per(3.4 + ph * .8) + ph * 9);
+  R.sh[0].position.y = R.shB[0] + .009 * br * (1 - mv * .5); R.sh[1].position.y = R.shB[1] + .009 * br * (1 - mv * .5);
+  R.spine.rotation.x += 1.2 * br * still * r;
+  R.pelvis.position.x = 0;
+  if (!sit && still > .01) { const dx = .024 * Math.sin(TAU * t / per(7.1 + 2.3 * ph) + ph * 4) * still; R.pelvis.position.x = dx; const a = Math.atan2(dx, R.hipY); R.hip[0].rotation.z -= a; R.hip[1].rotation.z -= a; R.spine.rotation.z -= a * .7; N.z += a * .4; }
+  // 2. glances: at whoever is talking nearby, else wander; seeded windows, smooth turns
+  let yawD = 0;
+  if (!down && en !== 'asleep') {
+    const spk = s3CastSpeakers(Wd, t), me = R.root.position; let tgt = null, best = 81;
+    for (const s of spk) { if (s === c) continue; const p = s.rig.root.position, d2 = (p.x - me.x) ** 2 + (p.z - me.z) ** 2; if (d2 < best) { best = d2; tgt = s; } }
+    const S = s3CastSlot(Wd, t + ph * 7, 2.4 + 2.4 * s3CastHash01(sd, 1)), i1 = S.i, i0 = s3CastSlotPrev(S, i1), k = sst(S.u * S.p / .45);
+    const yawOf = j => { if (tgt && s3CastHash01(sd, j * 3 + 11) < (c.extra ? .6 : .85)) { const p = tgt.rig.root.position; return clamp(wrapA(Math.atan2(p.x - me.x, p.z - me.z) - R.root.rotation.y) / r, -75, 75); } return s3CastHash01(sd, j * 3 + 13) < .35 ? 0 : (s3CastHash01(sd, j * 3 + 12) - .5) * 90; };
+    yawD = lerp(yawOf(i0), yawOf(i1), k) * (1 - lookE) * (1 - .55 * mv) * (busy || act ? .35 : 1) * (talking ? .45 : 1);
+    N.y += yawD * .8 * r; R.spine.rotation.y += yawD * .2 * r;
+  }
+  // 3. idle gestures (phone, watch, scratch head, tie, sip, cross arms, …) in seeded slots, never in unison
+  if (!down && !busy && !act && mv < .25 && !talking && en !== 'asleep') {
+    const S = s3CastSlot(Wd, t + ph * 13, 5.5 + 4.5 * s3CastHash01(sd, 2)), gi = S.i;
+    if (R.gests.length && s3CastHash01(sd, gi * 7 + 3) < (R.idleForce ? .97 : c.extra ? .75 : .6)) {
+      const D = Math.min(S.p * .85, 1.8 + 1.8 * s3CastHash01(sd, gi * 7 + 4)), st0 = (S.p - D) * s3CastHash01(sd, gi * 7 + 5), u = S.u * S.p - st0;
+      if (u > 0 && u < D) {
+        const e = sst(u / .4) * (1 - sst((u - D + .45) / .45)) * (1 - mv * 4);
+        let list = R.gests, g;
+        const drink = held.R && S3_CAST_DRINKS.has(held.R);
+        if (drink && !R.idleForce && s3CastHash01(sd, gi * 7 + 8) < .55) g = 'sip';
+        else g = list[Math.floor(s3CastHash01(sd, gi * 7 + 6) * list.length) % list.length];
+        let side = s3CastHash01(sd, gi * 7 + 9) < .5 ? 1 : -1;
+        if (held.both) { if (!['neckroll', 'lookaround', 'nod', 'shift'].includes(g)) g = 'lookaround'; }
+        else if (held.R && g !== 'sip') { side = 1; if (['tie', 'cross', 'behind', 'cuffs'].includes(g)) g = 'watch'; }
+        if (sit && (g === 'shift' || g === 'behind')) g = 'neckroll';
+        if (g === 'nod' && !s3CastSpeakers(Wd, t).length) g = 'lookaround';
+        s3CastIdleGesture(R, g, e, u, side, t);
+      }
+    }
+  }
+  // small hand fidgets
+  if (!held.R) R.hand[1].rotation.x = .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(4.3 + ph) + ph * 3)), 6) * Math.sin(TAU * t / per(0.3226));
+  R.hand[0].rotation.x = .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(5.1 + ph) + ph * 5)), 6) * Math.sin(TAU * t / per(0.3704));
+  // 4. talking: beats on stressed words (nod, brows, an open-hand gesture alternating hands), head bob
+  let browUp = 0;
+  if (talking) {
+    const k = s3CastWordAt(t), ws = k >= 0 ? s3Words() : null, w = ws && ws[k];
+    if (w && t <= w.e + .3) {
+      const stress = w.w.length >= 6 || /[!?]/.test(w.w) || s3CastHash01(s3hash(w.k || w.w), 5) < .25, u = t - w.s, env = Math.sin(Math.PI * clamp(u / Math.max(.3, w.e - w.s + .22)));
+      N.x += (stress ? 8 : 3) * env * r; browUp = (stress ? .04 : .014) * env;
+      if (stress && !held.both) { const side = held.R ? 1 : (k % 2 ? 1 : -1); armP(S3_CAST_LQ, side, 38 + 18 * env, 26, 72 - 22 * env, 34, 0); s3CastBlendArm(R, side, env * .85); }
+    }
+    N.z += 3 * Math.sin(TAU * t / per(1.1111) + ph * 5) * r; N.y += 4 * Math.sin(TAU * t / per(2.2222) + ph * 2) * r;
+  }
+  // 5. face extras: gaze, whites, brows, tears, sweat, vein, flush, shake, sunglasses glint
+  if (F.pup) {
+    const gx = clamp((E.gx || 0) + yawD / 60, -1, 1), wh = !!E.wh, pz = wh ? (E.pup || .5) : 1, dx = gx * (wh ? .045 : .02);
+    for (let k = 0; k < 2; k++) { F.scl[k].visible = wh; F.pup[k].scale.set(F.eW * pz, F.eH * pz, 1); F.pup[k].position.x = dx; F.hl[k].position.x = F.hlx[k] * (wh ? .5 : 1) + dx; F.hl[k].scale.setScalar(.038 * (wh ? .6 : 1)); }
+    const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
+    F.brow[0].position.y += browUp + flick; F.brow[1].position.y += browUp + flick * .6;
+    const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
+    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = .7 + .35 * frac(t / per(.8) + k * .5);
+    const sw = !!E.sweat || en === 'panic'; F.sweat.visible = sw; if (sw) { const u = frac(t / per(1.4) + ph); F.sweat.position.y = .17 - .16 * u; F.sweat.scale.setScalar(.6 + .5 * Math.min(1, u * 3)); }
+    F.vein.visible = !!E.vein; if (E.vein) F.vein.scale.setScalar(1 + .3 * Math.max(0, Math.sin(TAU * t / per(0.4167))));
+    F.flush[0].visible = F.flush[1].visible = !!E.flush;
+    if (E.shake) { N.z += 2.5 * Math.sin(TAU * t / per(0.0769)) * r; N.x += 1.5 * Math.sin(TAU * t / per(0.1111) + 1) * r; }
+    if (R.glint) { const S = s3CastSlot(Wd, t + ph * 3, 4.2 + 2 * ph), u = S.u * S.p; R.glint.visible = u < .4; if (u < .4) R.glint.position.x = -.1 + .55 * (u / .4) - .13; }
+  }
+  // 6. secondary motion: hair, tie, chain, hood strings, bags lag behind moves and bounce with steps
+  if (R.sway.length && ps) {
+    const dt = .1, p0 = s3PosAt(c, t - dt), pm = s3PosAt(c, t - 2 * dt), fx = Math.sin(ps.yaw), fz = Math.cos(ps.yaw);
+    const v1 = ((ps.x - p0.x) * fx + (ps.z - p0.z) * fz) / dt, v0 = ((p0.x - pm.x) * fx + (p0.z - pm.z) * fz) / dt;
+    const acc = (v1 - v0) / dt, yawR = wrapA(ps.yaw - p0.yaw) / dt;
+    const bob = mv * Math.sin(TAU * (ps.d || 0) / (.62 * R.sc)), idle = Math.sin(TAU * t / per(2.9) + ph * 6) * (1 - mv);
+    const drag = clamp(v1 * .22 + acc * .05, -.6, .9), side = clamp(-yawR * .12, -.5, .5);
+    for (const s of R.sway) {
+      const a = s.front ? -(Math.abs(bob) * .22 + Math.max(0, -drag) * .5 + .03 * (idle + 1)) * s.k : s.k * (drag + .18 * Math.abs(bob) + .06 * idle);
+      s.g.rotation.x = s.bx + a; s.g.rotation.z = s.bz + (side + .1 * bob) * s.kz;
+    }
+  }
+}
+// creatures: idle extras on top of the director (dog/cat sniff + ear twitch + tail wag, pigeon pecks and jerky head turns);
+// rat/goat routed as people get their whole animation here
+function s3CastLiveCreature(Wd, R, c, t) {
+  const per = Wd.per, sd = R.seed, ph = (sd % 1000) / 1000;
+  const ps = typeof s3PosAt === 'function' ? s3PosAt(c, t) : { mv: 0, d: 0, yaw: 0 }, mv = ps.mv || 0;
+  if (R.shim) { R.body.rotation.set(0, 0, 0); R.body.position.set(0, 0, 0); }
+  let talking = false; for (const l of c.layers) if (l.kind === 'talk' && t >= l.t0 && t <= l.t1) talking = true;
+  if (R.quad) {
+    const L = R.L, sleep = c.post && c.post.length && typeof s3PostAt === 'function' && /lie|sit/.test((s3PostAt(c, t) || {}).kind || '');
+    if (R.shim) {   // full gait + idle for rigs the director treats as people
+      R.torso.position.y = .26 * L + (mv > .05 ? .015 * L * Math.abs(Math.sin(TAU * ps.d / (.5 * L))) : 0);
+      R.legs.forEach((lg, i) => { lg.rotation.x = mv > .05 ? .6 * Math.sin(TAU * ps.d / (.5 * L) + (i === 0 || i === 3 ? 0 : Math.PI)) : 0; });
+      R.head.rotation.set(0, .4 * Math.sin(TAU * t / per(4.1) + ph * 3), 0);
+      R.tail.forEach((tg, i) => { tg.rotation.x = R.kind === 'goat' ? -.9 : -.15 + .05 * i; tg.rotation.y = (R.kind === 'rat' ? .35 : .25) * Math.sin(TAU * t / per(2.2) - i * .7 + ph); });
+      R.eyes.forEach(e => { const bu = frac(t / per(3.4) + ph); e.scale.y = bu < .04 ? .012 : .07; });
+    }
+    if (sleep) return;
+    // sniff / graze: head dips in seeded slots while standing still
+    const S = s3CastSlot(Wd, t + ph * 5, 3.2 + 2 * s3CastHash01(sd, 1)), u = S.u * S.p;
+    if (mv < .1 && s3CastHash01(sd, S.i * 5 + 2) < .6 && u < 1.4) { const e = Math.sin(Math.PI * u / 1.4); R.head.rotation.x += (R.kind === 'goat' ? .6 : .4) * e; R.head.rotation.y *= 1 - e; if (R.kind !== 'cat') R.head.position.y -= 0; R.head.rotation.z += .06 * Math.sin(TAU * t / per(0.1429)) * e; }
+    if (R.kind === 'rat') R.head.rotation.x += .05 * Math.sin(TAU * t / per(0.1111)) * (1 - mv);
+    if (R.kind === 'goat') R.head.rotation.z += .04 * Math.sin(TAU * t / per(0.3333)) * (1 - mv);   // chewing sway
+    R.ears && R.ears.forEach((e, k) => { const tw = Math.pow(Math.max(0, Math.sin(TAU * t / per(2.7 + k * .9) + ph * 7 + k)), 16); e.rotation.x = .5 * tw; });
+    if (R.kind === 'dog') R.tail.forEach((tg, i) => { tg.rotation.y += .45 * Math.sin(TAU * t / per(0.2222) - i * .6) * (s3CastSpeakers(Wd, t).length ? 1 : .35); });
+    if (talking) R.head.rotation.x -= .25 * Math.max(0, Math.sin(TAU * t / per(0.3333)));
+    // look at a speaker
+    const spk = s3CastSpeakers(Wd, t); if (spk.length && spk[0] !== c) { const p = spk[0].rig.root.position, me = R.root.position, a = clamp(wrapA(Math.atan2(p.x - me.x, p.z - me.z) - R.root.rotation.y), -1.1, 1.1); R.head.rotation.y = lerp(R.head.rotation.y, a, .6); }
+  } else if (R.kind === 'bird') {
+    const fly = ps.y > .05 || (ps.m && ps.m.fly);
+    if (!fly && mv < .05) {
+      // jerky head turns (holds, then snaps to a new angle) and quick pecks
+      const S = s3CastSlot(Wd, t + ph * 3, .9 + .8 * s3CastHash01(sd, 4)), j = S.i, ang = (s3CastHash01(sd, j * 3 + 1) - .5) * 1.6;
+      R.head.rotation.y = lerp((s3CastHash01(sd, s3CastSlotPrev(S, j) * 3 + 1) - .5) * 1.6, ang, sst(S.u * S.p / .08));
+      const P2 = s3CastSlot(Wd, t + ph * 11, 2.6 + 1.5 * s3CastHash01(sd, 5)), u = P2.u * P2.p;
+      if (s3CastHash01(sd, P2.i * 3 + 7) < (R.pigeon ? .8 : .45) && u < .9) { const pk = Math.max(0, Math.sin(TAU * u / .3)); R.torso.rotation.x = .55 * pk * Math.sin(Math.PI * u / .9); R.head.rotation.x = .5 * pk; }
+      if (R.pigeon) R.torso.scale.set(1, 1 + .04 * Math.sin(TAU * t / per(1.3) + ph), 1);
+    }
+  }
 }
 
 // ---------- scene3d sets: town kit (houses, shops, town hall, plaza, bus stop, street furniture), interior room kit, sky, weather ----------
@@ -3540,7 +4107,7 @@ function s3Tree(K, p, x, z, o = {}) {
   K.cyl(g, pal.trunk, .13 * s, 1.5 * s, 0, .75 * s, 0, 6);
   if (kind === 'pine') [0, 1, 2].forEach(i => K.cone(g, pal.leaf[(i + (r() * 3 | 0)) % pal.leaf.length], (1.05 - i * .25) * s, 1.3 * s, 0, (1.7 + i * .75) * s, 0, 7));
   else { const c = pal.leaf[r() * pal.leaf.length | 0]; K.ico(g, c, .95 * s, 0, 2.15 * s, 0); K.ico(g, s3dark(c, .06), .7 * s, .45 * s, 2.55 * s, .2 * s); K.ico(g, s3mix(c, '#ffffff', .08), .62 * s, -.45 * s, 2.4 * s, -.3 * s); }
-  s3Bake(K, g); s3Reg(K.Wd, g, { solid: false }); return g;
+  s3Bake(K, g); s3Reg(K.Wd, g, { solid: false }); s3SetSway(K, g, .018, 3.8); return g;
 }
 function s3Bench(K, p, x, z, ry, o = {}) {
   const g = K.grp(p, x, o.y || 0, z, ry), wood = K.pal.wood, met = K.pal.metal;
@@ -3569,8 +4136,9 @@ function s3House(K, o) {
   const pal = K.pal, r = rng(o.seed), Wd = K.Wd;
   const g = K.grp(null), w = o.w, d = o.d, fl = o.floors, h = fl * 2.6 + .3, wall = o.wall, roof = o.roof, door = o.door;
   K.box(g, wall, w, h, d, 0, h / 2, 0); K.box(g, s3dark(wall, .12), w + .08, .3, d + .08, 0, .15, 0);
-  const rh = Math.min(2.4, w * .38), roofKind = o.roofKind || (r() < .7 ? 'gable' : 'hip');
-  if (roofKind === 'gable') { K.mesh(g, K.G.prism(), roof, w + .55, rh, d + .6, 0, h, 0); K.box(g, wall, w - .1, .01, d - .1, 0, h, 0, { cast: false }); }
+  const rh = o.variant === 'flat' ? 0 : Math.min(2.4, w * .38), roofKind = o.roofKind || (r() < .7 ? 'gable' : 'hip');
+  if (o.variant === 'flat') { }
+  else if (roofKind === 'gable') { K.mesh(g, K.G.prism(), roof, w + .55, rh, d + .6, 0, h, 0); K.box(g, wall, w - .1, .01, d - .1, 0, h, 0, { cast: false }); }
   else K.mesh(g, K.G.pyr(), roof, (w + .6) * Math.SQRT2 * .72, rh * .8, (d + .6) * Math.SQRT2 * .72, 0, h, 0);
   if (r() < .6) K.box(g, s3dark(wall, .25), .5, 1.2, .5, w * .25, h + rh * .55, -d * .15);
   const dx = (r() < .5 ? -1 : 1) * w * .22, fz = d / 2;
@@ -3584,6 +4152,8 @@ function s3House(K, o) {
   }
   if (o.side !== false) for (let f = 0; f < fl; f++) [1, -1].forEach(sd => { const wg = K.grp(g, sd * (w / 2 + .01), 0, 0, sd * Math.PI / 2); s3Win(K, wg, 0, 1.45 + f * 2.6, 0, .8, .95, s3hash(`${o.seed}s${f}${sd}`) % 100 < Wd.lit * 60); });
   if (o.number != null) K.sign(g, String(o.number), .34, .26, dx, 2.25, fz + .05, { bg: pal.trim, size: .75 });
+  if (o.variant === 'porch') { K.box(g, pal.trim, w * .9, .12, 1.6, 0, 2.55, fz + .8); [-1, 1].forEach(sd => K.box(g, pal.trim, .12, 2.5, .12, sd * w * .42, 1.25, fz + 1.5)); K.box(g, s3dark(pal.walk, .1), w * .9, .16, 1.6, 0, .08, fz + .8); }
+  if (o.variant === 'flat') { K.box(g, s3dark(wall, .18), w + .2, .5, d + .2, 0, h + .25, 0); K.box(g, '#8e9aa6', 1.2, .6, 1, -w * .2, h + .6, -d * .2); }
   [-1, 1].forEach(sd => { if (r() < .7) K.ico(g, pal.leaf[r() * 3 | 0], .42, sd * w * .38, .3, fz + .55, { sy: .8 }); });
   return { g, h: h + rh, door: [dx, fz + .7] };
 }
@@ -3657,12 +4227,15 @@ function s3Hills(K, sc) {
   const T = K.Wd.tod, r = rng(K.Wd.seed * 13 + 1), far = T.far, near = s3mix(far, K.pal.grass, .45);
   for (let i = 0; i < 26; i++) { const a = i / 26 * TAU + r() * .2, R = 95 + r() * 25, s = 18 + r() * 22; K.mesh(sc, K.G.ico(0), i % 2 ? far : s3mix(far, T.sky, .25), s * 2, s * (.55 + r() * .4), s * 2, Math.sin(a) * R, -2, Math.cos(a) * R, { basic: true, cast: false, recv: false, ry: r() * 3 }); }
   for (let i = 0; i < 18; i++) { const a = i / 18 * TAU + r() * .3, R = 68 + r() * 10, s = 9 + r() * 9; K.mesh(sc, K.G.ico(0), near, s * 2, s * (.5 + r() * .35), s * 2, Math.sin(a) * R, -1.5, Math.cos(a) * R, { basic: true, cast: false, recv: false, ry: r() * 3 }); }
-  if (T.clouds) for (let i = 0; i < 9; i++) { const cg = K.grp(sc, (r() - .5) * 160, 26 + r() * 10, (r() - .5) * 160); for (let k = 0; k < 4; k++) K.mesh(cg, K.G.ico(0), T.clouds, 7 - k, 4 - k * .5, 5 - k * .6, (k - 1.5) * 3.2, Math.sin(k) * .6, (r() - .5) * 2, { basic: true, cast: false, recv: false }); }
+  if (T.clouds) for (let i = 0; i < 9; i++) { const cg = K.grp(sc, (r() - .5) * 160, 26 + r() * 10, (r() - .5) * 160); for (let k = 0; k < 4; k++) K.mesh(cg, K.G.ico(0), T.clouds, 7 - k, 4 - k * .5, 5 - k * .6, (k - 1.5) * 3.2, Math.sin(k) * .6, (r() - .5) * 2, { basic: true, cast: false, recv: false }); s3SetCloudDrift(K, cg, i); }
   if (T.stars) { const geo = K.G.box(), m = new K.T3.InstancedMesh(geo, K.M('#f4f0dc', { basic: true }), 160), mx = new K.T3.Matrix4(); for (let i = 0; i < 160; i++) { const a = r() * TAU, e = .12 + r() * 1.2, R = 160, s = .35 + r() * .5; mx.makeScale(s, s, s).setPosition(Math.sin(a) * Math.cos(e) * R, Math.sin(e) * R, Math.cos(a) * Math.cos(e) * R); m.setMatrixAt(i, mx); } m.frustumCulled = false; sc.add(m);
     K.mesh(sc, K.G.circ(20), '#f5efd8', 12, 12, 1, -60, 70, -110, { basic: true, cast: false, recv: false }).lookAt(0, 0, 0); }
 }
 
 function s3SetTown(K, set) {
+  { const k0 = s3n(set.kind || 'town'), sk = S3SET_SET_KINDS[k0]; K.Wd.amb = s3SetAmbOf(K.Wd, set);
+    if (sk && sk !== 'town' && S3SET_BUILD[sk]) return s3SetBuildSet(K, set, sk);
+    if (!sk) s3warn(`unknown set kind "${String(set.kind).slice(0, 30)}" — using town (kinds: ${Object.keys(S3SET_BUILD).join(', ')}, town)`); }
   const Wd = K.Wd, pal = K.pal, sc = Wd.scene, r = rng(Wd.seed * 31 + 7), X = 52;
   const statics = K.grp(sc);
   K.box(statics, pal.grass, 400, .1, 400, 0, -.05, 0, { cast: false });
@@ -3710,8 +4283,8 @@ function s3SetTown(K, set) {
       s3Place(Wd, set.hall || 'town hall', { kind: 'hall', p: at(0, 3.25 + 3.4), face: ry + Math.PI, view: side > 0 ? Math.PI : 0, r: 5.5, aliases: ['hall', 'townhall', 'council', 'mayor', 'cityhall', 'clock', 'steps'], spots: { steps: { p: at(0, 3.25 + 2.0), face: ry } } });
       return;
     }
-    const fl = rr() < .55 ? 2 : 1, w = 5.2 + rr() * 1.4, d = 4.8 + rr() * .8;
-    const o = s3House(K, { w, d, floors: fl, wall: pick2(pal.walls, Math.floor(rr() * 97)), roof: pick2(pal.roofs, Math.floor(rr() * 89)), door: pick2(pal.doors, Math.floor(rr() * 83)), seed: s3hash(`${x}h${side}`), number: kind === 'home' ? 12 : (num++ % 9 === 0 ? null : num) });
+    const fl = rr() < .55 ? 2 : 1, w = 5.2 + rr() * 1.4, d = 4.8 + rr() * .8, vr = rr(), variant = kind === 'home' ? null : vr < .22 ? 'porch' : vr < .36 ? 'flat' : null;
+    const o = s3House(K, { variant, w, d, floors: variant === 'flat' ? 3 : fl, wall: pick2(pal.walls, Math.floor(rr() * 97)), roof: pick2(pal.roofs, Math.floor(rr() * 89)), door: pick2(pal.doors, Math.floor(rr() * 83)), seed: s3hash(`${x}h${side}`), number: kind === 'home' ? 12 : (num++ % 9 === 0 ? null : num) });
     o.g.position.set(x, 0, side * (front + d / 2)); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: side * (front + d / 2), hx: w / 2, hz: d / 2 } });
     if (kind === 'home') { const p = s3L2W(x, side * (front + d / 2), ry, o.door[0], o.door[1] + .6); s3Place(Wd, 'home', { kind: 'home', p, face: ry + Math.PI, view: side > 0 ? Math.PI : 0, r: 3.5, aliases: ['house', 'myhouse', 'door', 'homes'] }); }
   };
@@ -3737,11 +4310,23 @@ function s3SetTown(K, set) {
   [[-36, 1], [-4.5, 1], [19, 1], [-22, -1], [12, -1], [36, -1], [44, 1]].forEach(([cx, sd], i) => s3Car(K, sc, cx, sd * 2.25, sd > 0 ? -Math.PI / 2 : Math.PI / 2, carCols[i % carCols.length]));
   // one car drives through town on a fixed (loop-snapped) period: life in the background, and a 'vehicle' sound event
   if (set.traffic !== false) { const ns = Wd.solids.length, no = Wd.occ.length, mc = s3Car(K, sc, 0, -1.45, Math.PI / 2, carCols[3 % carCols.length]); Wd.solids.length = ns; Wd.occ.length = no;
-    const veh = { P: Wd.per(17), ph: .23, x0: -62, x1: 62, z: -1.45 }; Wd.vehicles = [veh]; Wd.movers = [mc];
+    const veh = { P: Wd.per(17), ph: .23, x0: -62, x1: 62, z: -1.45 }; (Wd.vehicles = Wd.vehicles || []).push(veh); (Wd.movers = Wd.movers || []).push(mc);
     Wd.anims.push(t => { mc.position.x = veh.x0 + (veh.x1 - veh.x0) * frac(t / veh.P + veh.ph); }); }
   [[-11, 5.0, 'trash'], [3.5, -5.0, 'hydrant'], [13, 5.0, 'mail'], [-30, -5.0, 'trash'], [29, 5.0, 'hydrant']].forEach(([x, z, k]) => { const g = K.grp(sc, x, .08, z); if (k === 'trash') { K.cyl(g, pal.metal, .3, .9, 0, .45, 0, 8); K.cyl(g, s3dark(pal.metal, .2), .33, .08, 0, .92, 0, 8); } else if (k === 'hydrant') { K.cyl(g, '#d4574e', .16, .6, 0, .3, 0, 8); K.sph(g, '#d4574e', .17, 0, .62, 0); K.box(g, '#d4574e', .42, .1, .1, 0, .4, 0); } else { K.cyl(g, pal.metal, .05, 1.0, 0, .5, 0, 6); K.cham(g, pal.awn[1], .45, .4, .6, 0, 1.15, 0); } s3Bake(K, g); });
   Wd.lanes = { kind: 'loop', xs: [-21, 27], zs: [3.75, 4.55], y: .08 };
   Wd.home = Wd.places.street.p;
+  const n0 = Wd.anims.length, unwrap = s3SetTexWrap(K); try { s3SetTownExtras(K, set); } finally { unwrap(); }
+  { const uw = s3SetTexWrap(K); try { s3SetSpecVehicles(K, set); } finally { uw(); } } s3SetFreeze(Wd, n0); s3SetLightDrift(Wd); s3SetAutoSpots(Wd);
+}
+// make sure the crowd planner has enough standing spots inside the set (it falls back to town-plaza coordinates otherwise)
+function s3SetAutoSpots(Wd) {
+  const have = Wd.placeList.reduce((n, p) => n + (p.kind === 'shop' ? (p.spots.queue || []).length : 0), 0); if (have >= 18) return;
+  const R = Wd.room, inside = (x, z) => !R || (Math.abs(x) < R.w / 2 - .5 && Math.abs(z) < R.d / 2 - .5);
+  const free = (x, z) => inside(x, z) && !Wd.solids.some(b => x > b.min.x - .3 && x < b.max.x + .3 && z > b.min.z - .3 && z < b.max.z + .3) && !Wd.seats.some(st => Math.hypot(st.p[0] - x, st.p[1] - z) < .6);
+  const out = [];
+  Wd.placeList.forEach(p => { if (p.kind === 'vehicle') return; for (let k = 0; k < 6; k++) { const a = k / 6 * TAU + .3, d = 1.2 + (k % 2) * .6, x = p.p[0] + Math.sin(a) * d, z = p.p[1] + Math.cos(a) * d; if (free(x, z) && !out.some(q => Math.hypot(q[0] - x, q[1] - z) < .9)) out.push([x, z, a + Math.PI]); } });
+  const host = Wd.placeList.find(p => p.kind === 'shop') || Wd.placeList.find(p => p.kind !== 'vehicle'); if (!host) return;
+  host.kind = 'shop'; host.spots.queue = (host.spots.queue || []).concat(out.slice(0, 18 - have).map(([x, z, f]) => ({ p: [x, z], face: f })));
 }
 
 // ---------- interior rooms (story sets) and dioramas (a cutaway room on a slab) ----------
@@ -3774,6 +4359,7 @@ function s3Furn(K, p, kind, x, z, ry, o = {}) {
     const mh = K.grp(cg, 0, 0, .02), hh = K.grp(cg, 0, 0, .021); K.box(mh, '#2b2630', .025, .22, .01, 0, .09, 0, { basic: true, cast: false }); K.box(hh, '#2b2630', .035, .14, .01, 0, .06, 0, { basic: true, cast: false });
     mh.userData.live = hh.userData.live = 1; hh.rotation.z = -1.1; K.Wd.anims.push(t => { mh.rotation.z = -TAU * (t / K.Wd.per(o.period || 12)); }); return g; }
   else if (kind === 'kettle' || kind === 'mug') { const pr = s3Prop(K, kind === 'mug' ? 'cup' : 'kettle', { color: o.color }); pr.position.y = 0; g.add(pr); if (o.steam !== false) s3Steam(K, g, 0, kind === 'mug' ? .15 : .32, kind === 'mug' ? .07 : 0); return g; }
+  else if (S3SET_KIT_KINDS.has(kind)) { p.remove(g); return s3SetF(K, p, kind, x, z, ry || 0, o); }
   else { const pr = s3Prop(K, kind, o); g.add(pr); return g; }
   s3Bake(K, g);
   return g;
@@ -3784,6 +4370,7 @@ function s3Steam(K, p, x, y, z) {
   Wd.anims.push(t => { const P_ = Wd.per(2.4); puffs.forEach((m, i) => { const u = frac(t / P_ + i / puffs.length); m.position.set(x + .03 * Math.sin(u * 7 + i), y + u * .5, z + .02 * Math.cos(u * 5)); const s = (.6 + u * 1.4) * (1 - sst((u - .6) / .4)) * sst(u / .15); m.scale.setScalar(.1 * Math.max(.001, s)); }); });
 }
 function s3SetRoom(K, set) {
+  { const sk = S3SET_SET_KINDS[s3n(set.kind)]; K.Wd.amb = s3SetAmbOf(K.Wd, set); if ((sk === 'office' || sk === 'classroom') && !set.diorama && s3n(set.kind) !== 'room') return s3SetBuildSet(K, set, sk); }
   const Wd = K.Wd, pal = K.pal, sc = Wd.scene, kind = s3n(set.room || set.kind), dio = /diorama|iso|cozy|loop/.test(s3n(set.kind)) || set.diorama;
   const small = dio && VERT && !(kind === 'classroom' || kind === 'office');   // vertical dioramas: a compact room fills the narrow frame
   const w = s3num(set.w, kind === 'classroom' || kind === 'office' ? 10 : small ? 6 : 8), d = s3num(set.d, kind === 'classroom' || kind === 'office' ? 9 : small ? 5.4 : 7), h = 3.2;
@@ -3861,6 +4448,1319 @@ function s3Weather(Wd, kind) {
   };
 }
 
+// =====================================================================================================================
+// World kits (Shorts wave): office gym mansion garage podcast downtown cafe bedroom_5am classroom lecture suburb rooftop
+// parking bank airport jet beach, plus ambient motion (traffic, birds, clouds, sway, screens, fans…) and drivable vehicles.
+// All procedural and seeded; every animated thing is a pure function of time through Wd.per() (loop-safe).
+// Spec text (signs, boards, screens) is clamped and drawn into canvas textures; nothing is ever loaded or evaluated.
+// =====================================================================================================================
+const S3SET_SET_KINDS = { town: 'town', village: 'town', office: 'office', startup: 'office', openplan: 'office', openoffice: 'office', coworking: 'office', workspace: 'office',
+  gym: 'gym', fitness: 'gym', weightroom: 'gym', mansion: 'mansion', villa: 'mansion', estate: 'mansion', garage: 'garage', showroom: 'garage', podcast: 'podcast', podcaststudio: 'podcast', studio: 'podcast',
+  downtown: 'downtown', city: 'downtown', citycenter: 'downtown', citycentre: 'downtown', cbd: 'downtown', cafe: 'cafe', coffeeshop: 'cafe', coffee: 'cafe',
+  bedroom5am: 'bedroom_5am', '5am': 'bedroom_5am', '5ambedroom': 'bedroom_5am', morningroutine: 'bedroom_5am', classroom: 'classroom', school: 'classroom', lecturehall: 'lecture', lecture: 'lecture', auditorium: 'lecture',
+  suburb: 'suburb', suburbs: 'suburb', culdesac: 'suburb', neighborhood: 'suburb', neighbourhood: 'suburb', rooftop: 'rooftop', roof: 'rooftop', parkinglot: 'parking', parking: 'parking', carpark: 'parking',
+  bank: 'bank', atm: 'bank', tradingfloor: 'trading_floor', trading: 'trading_floor', tradingdesk: 'trading_floor', financeoffice: 'trading_floor', wallstreet: 'trading_floor', hedgefund: 'trading_floor',
+  campus: 'campus', quad: 'campus', university: 'campus', college: 'campus', library: 'library', dormroom: 'dorm_room', dorm: 'dorm_room', careerfair: 'career_fair', jobfair: 'career_fair', expo: 'career_fair',
+  boardroom: 'boardroom', meetingroom: 'boardroom', elevator: 'elevator', lift: 'elevator', lobby: 'elevator', coffeechat: 'cafe', serverroom: 'server_room', datacenter: 'server_room', servers: 'server_room', airport: 'airport', airportgate: 'airport', gate: 'airport', privatejet: 'jet', jet: 'jet', jetcabin: 'jet', beach: 'beach', coast: 'beach' };
+const S3SET_INTERIOR = new Set(['office', 'trading_floor', 'gym', 'garage', 'podcast', 'cafe', 'bedroom_5am', 'dorm_room', 'classroom', 'lecture', 'library', 'career_fair', 'boardroom', 'elevator', 'server_room', 'bank', 'airport', 'jet']);
+// spec text → short plain string (canvas only; control chars and markup stripped)
+const s3SetTxt = (x, def, n = 28) => { let s = x == null || typeof x === 'object' ? '' : String(x); s = s.replace(/[\u0000-\u001f\u007f<>`]/g, ' ').replace(/\s+/g, ' ').trim(); return (s || def).slice(0, n); };
+const s3SetLines = (x, def, n = 5, len = 30) => { const a = Array.isArray(x) ? x : x == null ? def : String(x).split(/\n|\|/); return a.slice(0, n).map(s => s3SetTxt(s, '', len)).filter(Boolean); };
+const s3SetAmb = Wd => Wd.amb == null ? .85 : Wd.amb;
+const s3SetLive = o => { o.traverse ? o.traverse(m => { m.userData.live = 1; }) : (o.userData.live = 1); return o; };
+const s3SetU = (Wd, t, P, ph = 0) => frac(t / Wd.per(P) + ph);       // loop-safe phase 0..1
+const s3SetSin = (Wd, t, P, ph = 0) => Math.sin(TAU * s3SetU(Wd, t, P, ph));
+function s3SetGlass(K, col, op = .35) {
+  const Wd = K.Wd; Wd.glassM = Wd.glassM || {}; const k = col + op;
+  return Wd.glassM[k] || (Wd.glassM[k] = new K.T3.MeshLambertMaterial({ color: new K.T3.Color(col), transparent: true, opacity: op, depthWrite: false }));
+}
+function s3SetCanvas(K, w, h, draw, o = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h);
+  const t = new K.T3.CanvasTexture(c); t.colorSpace = K.T3.SRGBColorSpace; t.magFilter = K.T3.NearestFilter; t.minFilter = K.T3.LinearFilter; t.generateMipmaps = false;
+  if (o.wrap) t.wrapS = t.wrapT = K.T3.RepeatWrapping;
+  return t;
+}
+const s3SetFont = () => (getComputedStyle(stage).getPropertyValue('--font-ui').trim() || "'Avenir Next', 'Helvetica Neue', Arial, sans-serif");
+// fit one line of text in a box on a 2D context
+function s3SetFitText(g, s, x, y, maxW, fs, weight = 800, align = 'center') {
+  g.textAlign = align; g.textBaseline = 'middle'; const f = s3SetFont();
+  do { g.font = `${weight} ${fs}px ${f}`; fs *= .93; } while (g.measureText(s).width > maxW && fs > 6);
+  g.fillText(s, x, y);
+}
+// multi-line board (whiteboard, menu, departures, slides): lines from the spec, drawn once
+function s3SetBoard(K, p, lines, w, h, x, y, z, o = {}) {
+  const pw = 512, ph = Math.max(64, Math.round(512 * h / w));
+  const tex = s3SetCanvas(K, pw, ph, (g) => {
+    g.fillStyle = o.bg || '#f7f7f2'; g.fillRect(0, 0, pw, ph);
+    if (o.border) { g.strokeStyle = o.border; g.lineWidth = 10; g.strokeRect(5, 5, pw - 10, ph - 10); }
+    const n = Math.max(1, lines.length), lh = (ph - 40) / Math.max(n, o.minLines || 3);
+    lines.forEach((s, i) => { g.fillStyle = (o.colors || [])[i % ((o.colors || []).length || 1)] || o.fg || '#2b2630'; s3SetFitText(g, s, o.align === 'left' ? 28 : pw / 2, 20 + lh * (i + .5), pw - 56, lh * .72, i === 0 ? 900 : 700, o.align || 'center'); });
+    if (o.arrow) { g.strokeStyle = o.arrow; g.lineWidth = 8; g.beginPath(); g.moveTo(pw * .62, ph * .86); g.lineTo(pw * .9, ph * .62); g.stroke(); g.beginPath(); g.moveTo(pw * .9, ph * .62); g.lineTo(pw * .84, ph * .63); g.moveTo(pw * .9, ph * .62); g.lineTo(pw * .885, ph * .69); g.stroke(); }
+  });
+  return K.mesh(p, K.G.plane(), K.M('#ffffff', { map: tex, basic: !!o.basic }), w, h, 1, x, y, z, { cast: false, ry: o.ry || 0 });
+}
+// animated screen: a wrapping canvas strip whose offset scrolls (no texture re-upload), with a seeded flicker
+function s3SetScreen(K, kind, o = {}) {
+  const Wd = K.Wd, T3 = K.T3; Wd.scr = Wd.scr || {}; const key = kind + '|' + (o.text || '');
+  if (Wd.scr[key]) return Wd.scr[key];
+  const r = rng(s3hash(key) + Wd.seed), up = '#4fd18b', dn = '#e5545a';
+  const tex = s3SetCanvas(K, 256, 128, (g, w, h) => {
+    g.fillStyle = kind === 'sky' ? '#9fd0ec' : kind === 'dawn' ? '#2a3156' : '#13202b'; g.fillRect(0, 0, w, h);
+    if (kind === 'chart' || kind === 'candles') {
+      g.strokeStyle = '#22394a'; g.lineWidth = 1; for (let x = 0; x < w; x += 32) { g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, h); g.stroke(); } for (let y = 16; y < h; y += 28) { g.beginPath(); g.moveTo(0, y + .5); g.lineTo(w, y + .5); g.stroke(); }
+      // periodic price path (integer harmonics), candles up/down
+      const f = x => h * .55 - 22 * Math.sin(TAU * x / w * 2 + 1) - 12 * Math.sin(TAU * x / w * 5) - 7 * Math.sin(TAU * x / w * 11 + 2);
+      if (kind === 'candles') for (let x = 4; x < w; x += 10) { const a = f(x - 5), b = f(x + 5), c = b < a ? up : dn; g.fillStyle = c; g.fillRect(x - 3, Math.min(a, b), 6, Math.max(2, Math.abs(a - b))); g.fillRect(x - .5, Math.min(a, b) - 5, 1.5, Math.abs(a - b) + 10); }
+      else { g.strokeStyle = up; g.lineWidth = 3; g.beginPath(); for (let x = 0; x <= w; x += 2) { const y = f(x); x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+      g.fillStyle = up; g.font = `800 16px ${s3SetFont()}`; g.textAlign = 'left'; g.fillText(o.text || '+420%', 8, 18);
+    } else if (kind === 'code') {
+      for (let y = 6; y < h; y += 9) { let x = 6 + (r() * 4 | 0) * 10; const n = 1 + (r() * 4 | 0); for (let k = 0; k < n; k++) { const L = 10 + r() * 40; g.fillStyle = ['#7fc8f8', '#f2c14e', '#e8eef2', '#b48ead', '#4fd18b'][r() * 5 | 0]; g.fillRect(x, y, L, 4); x += L + 6; } }
+    } else if (kind === 'call') {
+      const cols = ['#d9a37a', '#8a5a44', '#f0c8a0', '#c08a64'];
+      for (let i = 0; i < 4; i++) { const cx = (i % 2) * 128 + 4, cy = (i >> 1) * 64 + 3; g.fillStyle = ['#2f4858', '#4c6e5d', '#5d4a7a', '#7a4a3a'][i]; g.fillRect(cx, cy, 120, 58); g.fillStyle = cols[i]; g.fillRect(cx + 46, cy + 16, 28, 28); g.fillRect(cx + 36, cy + 46, 48, 12); }
+    } else if (kind === 'wave') {
+      g.fillStyle = '#ef6b5b'; for (let x = 2; x < w; x += 4) { const a = 8 + 30 * Math.abs(Math.sin(TAU * x / w * 3) * Math.sin(TAU * x / w * 7 + 1)); g.fillRect(x, h / 2 - a, 2, 2 * a); }
+    } else if (kind === 'sky') {
+      g.fillStyle = '#ffffff'; for (let i = 0; i < 6; i++) { const x = r() * w, y = 30 + r() * 70, s = 10 + r() * 14; for (let k = 0; k < 3; k++) { [0, w].forEach(dx => { g.beginPath(); g.ellipse(x + k * s - dx, y - (k === 1 ? s * .4 : 0), s, s * .55, 0, 0, TAU); g.fill(); }); } }
+    } else if (kind === 'dept') {
+      g.fillStyle = '#f2c14e'; for (let i = 0; i < 6; i++) { g.fillRect(6, 8 + i * 20, 36, 10); g.fillStyle = '#e8eef2'; g.fillRect(50, 8 + i * 20, 90 + r() * 50, 10); g.fillStyle = i % 3 ? '#4fd18b' : '#e5545a'; g.fillRect(200, 8 + i * 20, 46, 10); g.fillStyle = '#f2c14e'; }
+    } else { g.fillStyle = '#3c8db3'; g.fillRect(0, 0, w, h); g.fillStyle = '#ffffff'; g.fillRect(20, 20, 90, 60); g.fillRect(130, 30, 100, 8); g.fillRect(130, 48, 70, 8); }
+  }, { wrap: true });
+  const mat = new T3.MeshBasicMaterial({ map: tex, color: new T3.Color('#ffffff') });
+  const P = s3num(o.P, kind === 'code' ? 9 : kind === 'sky' ? 6 : 12), vert = kind === 'code' || kind === 'dept';
+  if (s3SetAmb(Wd) > 0) Wd.anims.push(t => {
+    const u = s3SetU(Wd, t, P, (s3hash(key) % 97) / 97);
+    if (vert) tex.offset.y = u; else tex.offset.x = u;
+    const fl = s3hash(key + (u * 48 | 0)) % 23 === 0 ? .82 : 1; mat.color.setScalar(fl * (kind === 'sky' ? 1 : .96));
+  });
+  return (Wd.scr[key] = mat);
+}
+// a screen panel (monitor, TV, wall display): dark bezel + animated face
+function s3SetDisplay(K, p, kind, w, h, x, y, z, ry = 0, o = {}) {
+  const g = K.grp(p, x, y, z, ry);
+  K.box(g, '#23232b', w + .06, h + .06, .05, 0, 0, -.03);
+  const m = K.mesh(g, K.G.plane(), s3SetScreen(K, kind, o), w, h, 1, 0, 0, .002, { cast: false, recv: false });
+  if (o.stand) { K.box(g, '#23232b', .06, o.stand, .06, 0, -h / 2 - o.stand / 2, -.04); K.box(g, '#23232b', .25, .02, .16, 0, -h / 2 - o.stand, -.04); }
+  return g;
+}
+
+// ---------- ambient motion kit ----------
+function s3SetSway(K, g, amp = .04, P = 3.2) {
+  const Wd = K.Wd, ph = (s3hash(`${g.position.x.toFixed(1)},${g.position.z.toFixed(1)}`) % 100) / 100, a = amp * s3SetAmb(Wd);
+  if (a > 0) Wd.anims.push(t => { g.rotation.z = a * s3SetSin(Wd, t, P, ph); g.rotation.x = a * .6 * s3SetSin(Wd, t, P * 1.37, ph + .3); });
+}
+function s3SetSpin(K, g, axis = 'y', P = 1, amb = true) {
+  const Wd = K.Wd; if (amb && !(s3SetAmb(Wd) > 0)) return; s3SetLive(g);
+  const r0 = g.rotation[axis]; Wd.anims.push(t => { g.rotation[axis] = r0 + TAU * s3SetU(Wd, t, P); });
+}
+// a blinking light (visibility duty cycle)
+function s3SetBlink(K, m, P = 1.2, duty = .5, ph = 0) { const Wd = K.Wd; s3SetLive(m); Wd.anims.push(t => { m.visible = s3SetAmb(Wd) <= 0 || s3SetU(Wd, t, P, ph) < duty; }); }
+// birds: small flapping low-poly birds circling (or crossing) at a height
+function s3SetBirds(K, cx, cz, R = 14, y = 9, n = 5, o = {}) {
+  const Wd = K.Wd; n = Math.round(n * s3SetAmb(Wd)); if (!n) return;
+  const col = o.color || (Wd.tod.stars ? '#3a3f55' : '#f4f2ee'), wc = o.wing || (Wd.tod.stars ? '#2c3044' : '#d6d8de');
+  for (let i = 0; i < n; i++) {
+    const g = K.grp(Wd.scene); s3SetLive(g);
+    K.cham(g, col, .16, .14, .42, 0, 0, 0, { cast: false }); K.box(g, '#f0b84a', .05, .05, .1, 0, 0, .24, { cast: false });
+    const wg = [1, -1].map(sd => { const w = K.grp(g, sd * .06, .03, 0); K.box(w, wc, .5, .03, .2, sd * .25, 0, 0, { cast: false }); return w; });
+    s3SetLive(g);
+    const P = s3num(o.P, 16) * (1 + (i % 3) * .15), ph = i / n, rr = R * (.75 + (i % 4) * .1), yy = y + (i % 3) * .8, fl = .32 + (i % 2) * .06, dir = i % 2 ? 1 : -1;
+    Wd.anims.push(t => {
+      const a = TAU * s3SetU(Wd, t, P, ph) * dir, x = cx + Math.sin(a) * rr, z = cz + Math.cos(a) * rr * .7;
+      g.position.set(x, yy + .4 * s3SetSin(Wd, t, P / 3, ph), z); g.rotation.y = a + dir * Math.PI / 2; g.rotation.z = -dir * .25;
+      const f = s3SetSin(Wd, t, fl, ph * 3); wg[0].rotation.z = .6 * f; wg[1].rotation.z = -.6 * f;
+    });
+  }
+}
+// falling leaves / paper / confetti: instanced, each on its own loop-snapped fall cycle
+function s3SetFall(K, cx, cz, area = 10, n = 24, o = {}) {
+  const Wd = K.Wd, T3 = K.T3; n = Math.round(n * s3SetAmb(Wd)); if (!n) return;
+  const cols = o.colors || ['#d9823a', '#e0b23a', '#b8502f', '#9cae4a'];
+  const ims = cols.map(c => { const m = new T3.InstancedMesh(s3Geos(T3).box(), new T3.MeshLambertMaterial({ color: new T3.Color(c), side: T3.DoubleSide }), n); m.frustumCulled = false; m.castShadow = false; Wd.scene.add(m); return m; });
+  const r = rng(s3hash(`fall${cx},${cz}`) + Wd.seed), ds = [];
+  for (let i = 0; i < n; i++) ds.push({ x: cx + (r() - .5) * area, z: cz + (r() - .5) * area, ph: r(), c: i % cols.length, P: s3num(o.P, 7) * (.8 + r() * .5), s: o.size || .16 });
+  const mx = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler(), sc = new T3.Vector3(), ps = new T3.Vector3(), H = o.h || 6;
+  const cnt = cols.map(() => 0);
+  Wd.anims.push(t => {
+    cnt.fill(0);
+    ds.forEach(d => { const u = s3SetU(Wd, t, d.P, d.ph), k = cnt[d.c]++; ps.set(d.x + .6 * Math.sin(TAU * u * 3 + d.ph * 9), H * (1 - u) + .02, d.z + .4 * Math.cos(TAU * u * 2 + d.ph * 5)); e.set(TAU * u * 2, d.ph * 6, TAU * u * 3); q.setFromEuler(e); sc.set(d.s, .01, d.s * (o.paper ? 1.3 : .8)); mx.compose(ps, q, sc); ims[d.c].setMatrixAt(k, mx); });
+    ims.forEach((m, i) => { m.count = cnt[i]; m.instanceMatrix.needsUpdate = true; });
+  });
+}
+// water: a small low-poly grid whose vertices ripple (flat-shaded facets catch the light)
+function s3SetWater(K, p, w, d, x, y, z, o = {}) {
+  const Wd = K.Wd, T3 = K.T3, nx = o.nx || 12, nz = o.nz || 8;
+  const geo = new T3.PlaneGeometry(w, d, nx, nz); geo.rotateX(-Math.PI / 2);
+  const mat = new T3.MeshLambertMaterial({ color: new T3.Color(o.color || K.pal.water), flatShading: true, transparent: o.op != null, opacity: o.op ?? 1 });
+  const m = new T3.Mesh(geo, mat); m.position.set(x, y, z); m.receiveShadow = true; m.userData.live = 1; p.add(m);
+  const pos = geo.attributes.position, base = Float32Array.from(pos.array), A = (o.amp || .05) * Math.max(.25, s3SetAmb(Wd));
+  Wd.anims.push(t => {
+    const u1 = TAU * s3SetU(Wd, t, o.P || 3), u2 = TAU * s3SetU(Wd, t, (o.P || 3) * 1.5);
+    for (let i = 0; i < pos.count; i++) { const bx = base[i * 3], bz = base[i * 3 + 2]; pos.array[i * 3 + 1] = A * (Math.sin(bx * 1.3 + u1) + .7 * Math.sin(bz * 1.7 - u2 + bx * .4)); }
+    pos.needsUpdate = true; geo.computeVertexNormals();
+  });
+  return m;
+}
+// steam / smoke puffs (reuses s3Steam's cycle, bigger and slower when asked)
+function s3SetSmoke(K, p, x, y, z, o = {}) {
+  const Wd = K.Wd, puffs = [], n = o.n || 5, s0 = o.s || .25, col = o.color || '#eef0f2';
+  for (let i = 0; i < n; i++) { const m = K.ico(p, col, .5, x, y, z, { cast: false, recv: false }); m.userData.live = 1; puffs.push(m); }
+  Wd.anims.push(t => { puffs.forEach((m, i) => { const u = s3SetU(Wd, t, o.P || 3.2, i / n); m.position.set(x + .2 * Math.sin(u * 6 + i), y + u * (o.rise || 1.6), z + .15 * Math.cos(u * 4 + i)); const s = s0 * (.5 + u * 1.5) * (1 - sst((u - .6) / .4)) * sst(u / .12); m.scale.setScalar(Math.max(.001, s)); }); });
+}
+// a vehicle crossing the sky or the background on a straight line (plane, train, blimp); hidden off its run
+function s3SetPass(K, g, a, b, P, o = {}) {
+  const Wd = K.Wd; s3SetLive(g); const run = o.run ?? .45, ph = o.ph || 0, yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+  Wd.anims.push(t => { const u = s3SetU(Wd, t, P, ph) / run; g.visible = u < 1 && s3SetAmb(Wd) > 0; const k = clamp(u); g.position.set(lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)); g.rotation.y = yaw; });
+}
+function s3SetPlane(K, p, s = 1, o = {}) {
+  const g = K.grp(p), wc = o.color || '#f2f2ee', ac = o.accent || K.pal.awn[1];
+  K.cyl(g, wc, .9 * s, 12 * s, 0, 0, 0, 8).rotation.x = Math.PI / 2; K.cone(g, wc, .9 * s, 1.6 * s, 0, 0, 6.8 * s, 8).rotation.x = Math.PI / 2;
+  K.cone(g, wc, .9 * s, 2.4 * s, 0, .2 * s, -7.2 * s, 8).rotation.x = -Math.PI / 2;
+  K.box(g, wc, 14 * s, .18 * s, 2.2 * s, 0, -.3 * s, .5 * s); K.box(g, wc, 4.6 * s, .14 * s, 1.2 * s, 0, .3 * s, -6.6 * s); K.box(g, ac, .16 * s, 2.4 * s, 1.6 * s, 0, 1.3 * s, -6.8 * s);
+  [1, -1].forEach(sd => K.cyl(g, '#c9ccd2', .35 * s, 1.4 * s, sd * 3 * s, -.7 * s, .8 * s, 8).rotation.x = Math.PI / 2);
+  K.box(g, ac, .05, .35 * s, 9 * s, .92 * s, .1 * s, 0, { cast: false }); K.box(g, ac, .05, .35 * s, 9 * s, -.92 * s, .1 * s, 0, { cast: false });
+  if (o.lights !== false) { const l = K.sph(g, '#ff4a4a', .12 * s, 7 * s, -.25 * s, .5 * s, { basic: true, cast: false }); s3SetBlink(K, l, 1.1, .3); }
+  return g;
+}
+function s3SetTrain(K, p, cars = 4, o = {}) {
+  const g = K.grp(p), cols = [o.color || '#e8e6df', o.stripe || K.pal.awn[1]];
+  for (let i = 0; i < cars; i++) { const z = -i * 9.4; K.cham(g, cols[0], 2.8, 3.1, 9, 0, 1.9, z); K.box(g, cols[1], 2.84, .5, 9, 0, 1.2, z, { cast: false }); K.box(g, '#2f3a48', 2.86, .8, 7.8, 0, 2.4, z, { cast: false }); }
+  K.box(g, '#2f3a48', 2.6, 1.0, .1, 0, 2.5, 4.52, { cast: false });
+  return g;
+}
+// daylight drift (set.drift): the light slides toward the next time of day across the world's chain (ping-pong in loops)
+const S3SET_NEXT_TIME = { morning: 'day', day: 'golden', golden: 'dusk', dusk: 'night', night: 'dawn', dawn: 'morning', overcast: 'dusk' };
+function s3SetLightDrift(Wd) {
+  const set = Wd.set; if (!set.drift || !Wd.key || !Wd.hemi) return;
+  const T3 = Wd.T3, cur = Object.keys(S3_TIMES).find(k => S3_TIMES[k] === Wd.tod) || Object.keys(S3_TIMES).find(k => S3_TIMES[k].sky === Wd.tod.sky) || 'day';
+  const to = S3_TIMES[s3n(set.driftTo)] || S3_TIMES[S3SET_NEXT_TIME[cur] || 'dusk'], fr = Wd.tod;
+  const ch = Wd.chain && Wd.chain.scenes, A = ch ? ch[0].a : 0, D = ch ? Math.max(1, ch[ch.length - 1].b - A) : 10;
+  const c = k => new T3.Color(k), ks = [c(fr.key), c(to.key)], hs = [c(fr.hemiS), c(to.hemiS)], hg = [c(fr.hemiG), c(to.hemiG)], sk = [c(fr.sky), c(to.sky)], tmp = new T3.Color();
+  const dir = (T) => new T3.Vector3(Math.sin(T.az * D2R) * Math.cos(T.el * D2R), Math.sin(T.el * D2R), Math.cos(T.az * D2R) * Math.cos(T.el * D2R));
+  const d0 = dir(fr), d1 = dir(to), bg = Wd.scene.background && Wd.scene.background.isColor ? Wd.scene.background : null, outdoor = !Wd.interior;
+  Wd.anims.push(t => {
+    const u = Wd.loopP ? (1 - Math.cos(TAU * (t - A) / Wd.loopP)) / 2 : sst((t - A) / D);
+    Wd.key.color.copy(ks[0]).lerp(ks[1], u); Wd.key.intensity = lerp(fr.keyI, to.keyI, u);
+    Wd.hemi.color.copy(hs[0]).lerp(hs[1], u); Wd.hemi.groundColor.copy(hg[0]).lerp(hg[1], u); Wd.hemi.intensity = lerp(fr.hemi, to.hemi, u);
+    if (Wd.keyDir) Wd.keyDir.copy(d0).lerp(d1, u).normalize();
+    if (outdoor && bg) { tmp.copy(sk[0]).lerp(sk[1], u); bg.copy(tmp); if (Wd.scene.fog) Wd.scene.fog.color.copy(tmp); }
+  });
+}
+
+// ---------- vehicles: drivable props (our own blocky designs; no makes, no logos) ----------
+// s3SetVehicle(K, kind, o) → vehicle record { kind, name, g, body, seats:[{p:[lx,ly,lz], yaw, pose}], legs, park, poseAt(t), update(t) }
+// built at the origin facing +z (+x is the driver's side). Directors move it with s3SetVehicleDrive(Wd, veh, pts, {t0, dur|speed, ease})
+// and put a character in it with s3SetVehicleSeat(veh, i, t) → {x, y, z, yaw, pose} (world, at time t).
+const S3SET_VEH_KINDS = { car: 'car', sedan: 'car', hatchback: 'car', suv: 'car', supercar: 'supercar', sportscar: 'supercar', lambo: 'supercar', racecar: 'supercar', van: 'van', minivan: 'van', truck: 'van',
+  scooter: 'scooter', escooter: 'scooter', kickscooter: 'scooter', bus: 'bus', taxi: 'taxi', cab: 'taxi', bike: 'bike', bicycle: 'bike', cart: 'cart', golfcart: 'cart' };
+function s3SetWheel(K, g, x, y, z, r, w, wheels) {
+  const wg = K.grp(g, x, y, z); K.cyl(wg, '#2b2630', r, w, 0, 0, 0, 10).rotation.z = Math.PI / 2; K.cyl(wg, '#c9ccd2', r * .55, w + .03, 0, 0, 0, 5).rotation.z = Math.PI / 2;
+  s3SetLive(wg); wheels.push({ g: wg, r }); return wg;
+}
+function s3SetVehicle(K, kind0, o = {}) {
+  const Wd = K.Wd, pal = K.pal, kind = S3SET_VEH_KINDS[s3n(kind0)] || 'car', g = K.grp(o.parent || Wd.scene), body = K.grp(g), wheels = [], seats = [];
+  const dark = '#2f3a48', glass = o.glass ? K.M(Wd.winDark || dark) : s3SetGlass(K, '#bfe0ee', .3), trim = '#2b2630';
+  const col = o.color ? s3color(o.color, pal, pal.awn[0]) : kind === 'taxi' ? '#efc23a' : kind === 'supercar' ? pick2(['#e8c33a', '#d4574e', '#4fae6a', '#f08a3c'], Wd.seed) : kind === 'bus' ? pal.awn[1] : pick2(pal.awn.concat(pal.cloth.slice(0, 4)), s3hash(o.name || kind) + Wd.seed);
+  let len = 3.8, wid = 1.8;
+  const lights = (zf, zb, y, xs) => [1, -1].forEach(sd => { K.box(body, '#fbf3d8', .32, .13, .05, sd * xs, y, zf, { cast: false, basic: Wd.lit > .4 }); K.box(body, '#d4574e', .3, .11, .05, sd * xs, y + .04, zb, { cast: false }); });
+  if (kind === 'car' || kind === 'taxi') {
+    K.cham(body, col, 1.8, .62, 3.8, 0, .62, 0); K.box(body, s3dark(col, .25), 1.82, .14, 3.82, 0, .38, 0);
+    [[.82, 1.05], [-.82, 1.05], [.82, -.95], [-.82, -.95]].forEach(([x, z]) => K.box(body, col, .09, .82, .09, x, 1.32, z));
+    K.box(body, col, 1.74, .1, 2.15, 0, 1.76, 0); K.mesh(body, K.G.box(), glass, 1.6, .7, .04, 0, 1.33, 1.08, { cast: false, rx: -.35 });
+    if (o.glass) { [1, -1].forEach(sd => K.mesh(body, K.G.box(), glass, .04, .62, 1.9, sd * .84, 1.32, .05, { cast: false })); K.mesh(body, K.G.box(), glass, 1.6, .62, .04, 0, 1.32, -.97, { cast: false }); }
+    [.42, -.42].forEach(x => { K.box(body, '#3a3640', .55, .5, .14, x, 1.05, -.45); K.box(body, '#3a3640', .55, .12, .5, x, .86, -.2); });
+    lights(1.91, -1.91, .72, .58);
+    if (kind === 'taxi') { K.box(body, trim, .7, .26, .32, 0, 1.94, 0); K.sign(body, 'TAXI', .62, .2, 0, 1.94, .17, { bg: '#fbf3d8', fg: trim, size: .8 }); K.box(body, trim, 1.82, .1, 3.0, 0, .78, 0, { cast: false }); }
+    [[.84, .34, 1.25], [-.84, .34, 1.25], [.84, .34, -1.2], [-.84, .34, -1.2]].forEach(([x, y, z]) => s3SetWheel(K, g, x, y, z, .34, .26, wheels));
+    seats.push({ p: [.42, .82, -.25], yaw: 0, pose: 'sit' }, { p: [-.42, .82, -.25], yaw: 0, pose: 'sit' });
+  } else if (kind === 'supercar') {
+    len = 4.5; wid = 2.0;
+    K.cham(body, col, 2.0, .5, 4.5, 0, .5, 0); K.box(body, '#22222a', 2.02, .14, 4.4, 0, .28, 0);
+    const hood = K.box(body, col, 1.9, .14, 1.7, 0, .74, 1.35); hood.rotation.x = .16;
+    K.box(body, col, 1.9, .3, 1.5, 0, .85, -1.45); K.box(body, '#22222a', 1.5, .06, 1.1, 0, 1.01, -1.45);
+    [1, -1].forEach(sd => { K.box(body, '#22222a', .06, .3, 1.0, sd * 1.0, .6, -.6, { cast: false }); K.box(body, col, .1, .4, .9, sd * .92, .92, .1); });
+    K.mesh(body, K.G.box(), glass, 1.7, .5, .04, 0, 1.05, .45, { cast: false, rx: -.95 }); K.box(body, trim, 1.74, .05, .05, 0, 1.24, .25);
+    [1, -1].forEach(sd => K.box(body, '#22222a', .07, .38, .07, sd * .6, 1.18, -2.05)); K.box(body, s3dark(col, .15), 1.9, .07, .45, 0, 1.38, -2.05);
+    [.4, -.4].forEach(x => { K.box(body, '#2b2630', .5, .45, .12, x, .9, -.55); K.box(body, '#2b2630', .5, .1, .55, x, .6, -.3); });
+    [1, -1].forEach(sd => { K.box(body, '#fbf3d8', .45, .06, .05, sd * .62, .72, 2.26, { cast: false, basic: Wd.lit > .4 }); });
+    K.box(body, '#e5545a', 1.6, .06, .05, 0, .82, -2.26, { cast: false, basic: true });
+    [[.9, .36, 1.4], [-.9, .36, 1.4], [.9, .38, -1.35], [-.9, .38, -1.35]].forEach(([x, y, z], i) => s3SetWheel(K, g, x, y, z, i < 2 ? .34 : .38, .3, wheels));
+    seats.push({ p: [.4, .6, -.35], yaw: 0, pose: 'sit' }, { p: [-.4, .6, -.35], yaw: 0, pose: 'sit' });
+  } else if (kind === 'van') {
+    len = 4.9; wid = 2.0;
+    K.cham(body, col, 2.0, 1.75, 4.9, 0, 1.3, -.1); K.box(body, s3dark(col, .25), 2.02, .14, 4.92, 0, .48, -.1);
+    K.mesh(body, K.G.box(), glass, 1.8, .7, .05, 0, 1.68, 2.36, { cast: false, rx: -.12 });
+    [1, -1].forEach(sd => { K.mesh(body, K.G.box(), glass, .05, .6, 1.0, sd * 1.01, 1.7, 1.6, { cast: false }); K.mesh(body, K.G.box(), o.glass ? glass : K.M(dark), .05, .55, 2.4, sd * 1.01, 1.7, -.6, { cast: false }); });
+    lights(2.36, -2.56, .9, .7);
+    if (o.text) K.sign(body, s3SetTxt(o.text, 'DELIVERY', 18), 2.0, .45, 1.02, 1.1, -.6, { bg: '#fbf7ef', fg: s3dark(col, .4), size: .6, ry: Math.PI / 2 });
+    [[.86, .38, 1.5], [-.86, .38, 1.5], [.86, .38, -1.6], [-.86, .38, -1.6]].forEach(([x, y, z]) => s3SetWheel(K, g, x, y, z, .38, .28, wheels));
+    seats.push({ p: [.45, .95, 1.25], yaw: 0, pose: 'sit' }, { p: [-.45, .95, 1.25], yaw: 0, pose: 'sit' });
+  } else if (kind === 'bus') {
+    len = 10.4; wid = 2.5;
+    K.cham(body, col, 2.5, 2.5, 10.4, 0, 1.75, 0); K.box(body, '#fbf7ef', 2.52, .5, 10.42, 0, .75, 0);
+    [1, -1].forEach(sd => K.mesh(body, K.G.box(), o.glass ? glass : s3SetGlass(K, '#bfe0ee', .3), .05, .9, 9.2, sd * 1.26, 2.15, -.3, { cast: false }));
+    K.mesh(body, K.G.box(), glass, 2.3, 1.2, .05, 0, 2.0, 5.21, { cast: false });
+    K.box(body, trim, 1.8, .36, .06, 0, 2.8, 5.22); K.sign(body, s3SetTxt(o.text, 'EXPRESS', 14), 1.7, .3, 0, 2.8, 5.26, { bg: trim, fg: '#f2c14e', size: .75, basic: true });
+    K.box(body, '#2b2630', .05, 1.9, 1.0, -1.27, 1.45, 4.0, { cast: false });
+    lights(5.21, -5.21, .75, .9);
+    [[1.1, .5, 3.4], [-1.1, .5, 3.4], [1.1, .5, -3.2], [-1.1, .5, -3.2]].forEach(([x, y, z]) => s3SetWheel(K, g, x, y, z, .5, .34, wheels));
+    seats.push({ p: [.75, 1.05, 4.2], yaw: 0, pose: 'sit' }); for (let i = 0; i < 4; i++) [.7, -.7].forEach(x => seats.push({ p: [x, 1.05, 2.4 - i * 1.6], yaw: 0, pose: 'sit' }));
+  } else if (kind === 'scooter') {
+    len = 1.2; wid = .5;
+    K.box(body, '#2b2630', .18, .06, .95, 0, .17, 0); const st = K.grp(body, 0, .17, .45); st.rotation.x = .18; K.cyl(st, '#9aa3ad', .025, 1.0, 0, .5, 0, 6); K.box(st, '#2b2630', .55, .04, .04, 0, 1.0, 0); K.box(body, col, .2, .12, .16, 0, .3, .5);
+    [[0, .1, .48], [0, .1, -.45]].forEach(([x, y, z]) => s3SetWheel(K, g, x, y, z, .1, .07, wheels));
+    seats.push({ p: [0, .2, -.08], yaw: 0, pose: 'stand' });
+  } else if (kind === 'bike') {
+    len = 1.7; wid = .5;
+    const fr = (x1, y1, z1, x2, y2, z2) => { const m = K.box(body, col, .045, .045, Math.hypot(y2 - y1, z2 - z1), 0, (y1 + y2) / 2, (z1 + z2) / 2); m.rotation.x = -Math.atan2(y2 - y1, z2 - z1); };
+    fr(0, .34, -.52, 0, .85, -.18); fr(0, .34, -.52, 0, .38, 0); fr(0, .38, 0, 0, .85, -.18); fr(0, .38, 0, 0, .95, .38); fr(0, .85, -.18, 0, .95, .38); fr(0, .34, .52, 0, 1.0, .4);
+    K.box(body, '#2b2630', .14, .05, .26, 0, .9, -.2); K.box(body, '#2b2630', .5, .04, .04, 0, 1.02, .4);
+    [[0, .34, .52], [0, .34, -.52]].forEach(([x, y, z]) => s3SetWheel(K, g, x, y, z, .33, .05, wheels));
+    seats.push({ p: [0, .92, -.22], yaw: 0, pose: 'ride' });
+  } else {   // cart
+    len = 2.4; wid = 1.3;
+    K.cham(body, col, 1.3, .4, 2.4, 0, .45, 0); [[.58, .95], [-.58, .95], [.58, -.95], [-.58, -.95]].forEach(([x, z]) => K.box(body, '#d8dadc', .05, 1.2, .05, x, 1.2, z)); K.box(body, '#fbf7ef', 1.35, .08, 2.2, 0, 1.82, 0);
+    K.box(body, '#3a3640', 1.1, .45, .12, 0, .9, -.15); K.box(body, '#3a3640', 1.1, .12, .5, 0, .72, .1);
+    [[.58, .22, .8], [-.58, .22, .8], [.58, .22, -.8], [-.58, .22, -.8]].forEach(([x, y, z]) => s3SetWheel(K, g, x, y, z, .22, .16, wheels));
+    seats.push({ p: [.3, .72, .1], yaw: 0, pose: 'sit' }, { p: [-.3, .72, .1], yaw: 0, pose: 'sit' });
+  }
+  s3Bake(K, body);
+  const veh = { kind, name: o.name || kind, g, body, wheels, seats, len, wid, legs: [], park: { x: 0, z: 0, yaw: 0 }, spin: 0 };
+  veh.poseAt = t => s3SetVehiclePose(Wd, veh, t);
+  veh.update = t => { const p = veh.poseAt(t), gy = Wd.groundY(p.x, p.z); g.position.set(p.x, gy, p.z); g.rotation.y = p.yaw; wheels.forEach(w => { w.g.rotation.x = p.dist / w.r; }); body.position.y = p.moving ? .02 * Math.sin(p.dist * 2.1) : 0; body.rotation.z = p.moving ? .012 * Math.sin(p.dist * 1.3) : 0; };
+  return veh;
+}
+// polyline with arc length (open), sampled by distance
+function s3SetPoly(pts) { const P = pts.map(p => [+p[0] || 0, +p[1] || 0]), cum = [0]; for (let i = 1; i < P.length; i++) cum.push(cum[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1])); return { P, cum, len: cum[cum.length - 1] }; }
+function s3SetPolyAt(pl, s) { const { P, cum } = pl; s = clamp(s, 0, pl.len); let i = 1; while (i < cum.length - 1 && cum[i] < s) i++; const a = P[i - 1], b = P[i] || a, L = (cum[i] - cum[i - 1]) || 1, u = (s - cum[i - 1]) / L; return [lerp(a[0], b[0], u), lerp(a[1], b[1], u)]; }
+function s3SetVehiclePose(Wd, veh, t) {
+  let pose = { x: veh.park.x, z: veh.park.z, yaw: veh.park.yaw, dist: 0, moving: false };
+  if (veh.spin) pose.yaw += TAU * s3SetU(Wd, t, veh.spin);
+  let d0 = 0;
+  for (const L of veh.legs) {
+    let s;
+    if (L.loop) s = L.pl.len * s3SetU(Wd, t, L.loop, L.ph || 0);
+    else { if (t < L.t0) break; const u = clamp((t - L.t0) / L.T); s = L.pl.len * (L.ease === 'linear' ? u : L.ease === 'in' ? u * u : L.ease === 'out' ? 1 - (1 - u) * (1 - u) : sst(u)); }
+    const [x, z] = s3SetPolyAt(L.pl, s), [ax, az] = s3SetPolyAt(L.pl, s - .6), [bx, bz] = s3SetPolyAt(L.pl, s + .6);
+    pose = { x, z, yaw: Math.hypot(bx - ax, bz - az) > 1e-4 ? Math.atan2(bx - ax, bz - az) : pose.yaw, dist: d0 + s, moving: L.loop ? true : (t < L.t0 + L.T) };
+    if (L.reverse) pose.yaw += Math.PI;
+    d0 += L.pl.len;
+  }
+  return pose;
+}
+// S-DIRECT entry point: drive a vehicle along [[x,z],…] starting at t0 (seconds, chain time), for dur seconds or at speed m/s
+function s3SetVehicleDrive(Wd, veh, pts, o = {}) {
+  if (!veh || !Array.isArray(pts) || pts.length < 1) return null;
+  const last = veh.legs.length ? veh.legs[veh.legs.length - 1] : null, start = last && !last.loop ? s3SetPolyAt(last.pl, last.pl.len) : [veh.park.x, veh.park.z];
+  const pl = s3SetPoly([start].concat(pts.slice(0, 64)));
+  const T = Math.max(.1, s3num(o.dur, pl.len / Math.max(.5, s3num(o.speed, 6))));
+  const leg = { t0: s3num(o.t0, 0), T, pl, ease: o.ease || 'inout', reverse: !!o.reverse };
+  if (o.loop) { leg.loop = s3num(o.loop, T); leg.ph = s3num(o.ph, 0); }
+  veh.legs.push(leg); veh.legs.sort((a, b) => (a.loop ? -1e9 : a.t0) - (b.loop ? -1e9 : b.t0));
+  return leg;
+}
+function s3SetVehicleSeat(veh, i = 0, t = 0) {
+  const p = veh.poseAt(t), s = veh.seats[clamp(i | 0, 0, veh.seats.length - 1)], [wx, wz] = s3L2W(p.x, p.z, p.yaw, s.p[0], s.p[2]);
+  return { x: wx, y: (veh.g.parent ? veh.g.position.y : 0) + s.p[1], z: wz, yaw: p.yaw + s.yaw, pose: s.pose, h: s.p[1] };
+}
+function s3SetFindVehicle(Wd, name) { const k = s3n(name); return (Wd.vehicleList || []).find(v => s3n(v.name) === k) || (Wd.vehicleList || []).find(v => v.kind === (S3SET_VEH_KINDS[k] || k)) || null; }
+// park a drivable vehicle in the world: it becomes a place (walk "to" it; spots.door beside the driver's door)
+function s3SetPlaceVehicle(K, kind, x, z, yaw, o = {}) {
+  const Wd = K.Wd, veh = s3SetVehicle(K, kind, o); veh.park = { x, z, yaw }; if (o.spin) veh.spin = o.spin;
+  (Wd.vehicleList = Wd.vehicleList || []).push(veh); const vu = t => veh.update(t); vu.keep = 1; Wd.anims.push(vu); veh.update(0);
+  const door = s3L2W(x, z, yaw, veh.wid / 2 + .75, -.2);
+  const pl = s3Place(Wd, veh.name, { kind: 'vehicle', p: door, face: yaw - Math.PI / 2, view: yaw + .9, r: Math.max(3, veh.len * .8), aliases: [veh.kind, 'car', 'ride', 'vehicle', 'wheels'].concat(o.aliases || []), spots: { door: { p: door, face: yaw - Math.PI / 2 } } });
+  pl.vehicle = veh;
+  return veh;
+}
+// ambient traffic along open lanes: lanes [{a:[x,z], b:[x,z], n, P, kinds}] — wraps off-screen, wheels turn, a few make a passing sound
+function s3SetTraffic(K, lanes, o = {}) {
+  const Wd = K.Wd, amb = s3SetAmb(Wd); if (!(amb > 0)) return [];
+  Wd.movers = Wd.movers || []; Wd.vehicles = Wd.vehicles || []; const out = [];
+  lanes.forEach((ln, li) => {
+    const n = Math.max(ln.min || 0, Math.round((ln.n || 2) * amb)), P = ln.P || 14;
+    for (let i = 0; i < n; i++) {
+      const kd = pick2(ln.kinds || ['car', 'car', 'taxi', 'van'], i * 7 + li * 3 + Wd.seed), ph = (i + (li * .37)) / n + (s3hash(`tr${li}${i}`) % 10) / 100;
+      const veh = s3SetVehicle(K, kd, { glass: kd !== 'bike' && kd !== 'scooter', color: ln.colors ? pick2(ln.colors, i + li) : undefined, text: ln.text });
+      veh.legs.push({ loop: P, ph, pl: s3SetPoly([ln.a, ln.b]) });
+      if (kd === 'bike' || kd === 'scooter') s3SetRider(K, veh, i + li * 5);
+      Wd.anims.push(t => veh.update(t)); Wd.movers.push(veh.g); out.push(veh);
+      if (i === 0 && li < 2) Wd.vehicles.push({ P: Wd.per(P), ph: frac(ph), x0: ln.a[0], x1: ln.b[0], z: ln.a[1] });
+    }
+  });
+  return out;
+}
+// a background rider on a bike/scooter: one of our blocky people, pedalling (legs/arms posed directly; no director needed)
+function s3SetRider(K, veh, i) {
+  const Wd = K.Wd; if (typeof s3Person !== 'function') return;
+  let rig; try { rig = s3Person(K, { name: `rider${i}`, look_seed: `rider${Wd.seed}-${i}`, kind: 'person', hat: i % 2 ? 'helmet' : null }); } catch (e) { return; }
+  const s = veh.seats[0], ride = s.pose === 'ride'; veh.g.add(rig.root); rig.root.position.set(s.p[0], 0, s.p[2]);
+  rig.body.position.y = ride ? s.p[1] - rig.hipY * rig.sc : s.p[1];
+  rig.root.traverse(m => { m.userData.live = 1; m.userData.rxChar = 1; });
+  Wd.anims.push(t => {
+    const u = TAU * s3SetU(Wd, t, .9, i * .3);
+    if (ride) [0, 1].forEach(k => { const a = u + k * Math.PI; rig.hip[k].rotation.x = -1.25 + .38 * Math.sin(a); rig.kn[k].rotation.x = 1.25 + .38 * Math.sin(a + 1.6); });
+    else { rig.hip[0].rotation.x = -.15; rig.hip[1].rotation.x = .2; rig.kn[1].rotation.x = .25; }
+    [0, 1].forEach(k => { rig.sh[k].rotation.x = ride ? -1.05 : -.9; });
+    rig.spine.rotation.x = ride ? .28 : .08;
+  });
+}
+
+// ---------- interior shell: floor, four walls (each its own occluder/solid), optional ceiling with light panels ----------
+// walls are groups whose local +z points into the room; decorate them in wall-local coords (x along the wall, y up, z>0 inside)
+function s3SetShell(K, set, o) {
+  const Wd = K.Wd, sc = Wd.scene, w = o.w, d = o.d, h = o.h || 3.2, B = -d / 2, F = d / 2, L = -w / 2, R = w / 2;
+  const floorC = s3color(set.floor, K.pal, o.floor), wallC = s3color(set.wall, K.pal, o.wall);
+  const S = K.grp(sc);
+  K.box(S, o.outside || s3mix(K.Wd.tod.stars ? '#2a3150' : K.Wd.tod.far, '#ffffff', .25), 160, .1, 160, 0, -.08, 0, { cast: false });
+  K.box(S, floorC, w, .06, d, 0, 0, 0, { cast: false, tex: o.lines ? 'wood' : o.tiles ? 'tile' : 'none' });
+  if (o.lines) for (let i = -w / 2 + o.lines; i < w / 2; i += o.lines) K.box(S, s3dark(floorC, .08), .02, .005, d, i, .032, 0, { cast: false });
+  if (o.tiles) for (let j = -d / 2 + o.tiles; j < d / 2; j += o.tiles) K.box(S, s3dark(floorC, .08), w, .005, .02, 0, .033, j, { cast: false });
+  const walls = {};
+  [['back', 0, B, 0, w], ['left', L, 0, Math.PI / 2, d], ['right', R, 0, -Math.PI / 2, d], ['front', 0, F, Math.PI, w]].forEach(([k, x, z, ry, len]) => {
+    if ((o.open || []).includes(k)) return;
+    const g = K.grp(sc, x, 0, z, ry), c = k === 'left' || k === 'right' ? s3dark(wallC, .06) : wallC;
+    K.box(g, c, len + .4, h, .2, 0, h / 2, -.1, { cast: false, tex: 'plaster' }); K.box(g, o.base || s3dark(wallC, .3), len + .4, .14, .24, 0, .07, -.1, { cast: false });
+    walls[k] = { g, len };
+  });
+  let ceil = null;
+  if (o.ceiling) {
+    ceil = K.grp(sc, 0, h, 0); K.box(ceil, o.ceiling === true ? '#e9e7e1' : o.ceiling, w + .4, .14, d + .4, 0, .07, 0, { cast: false });
+    const pc = o.panelC || '#f6f7f0';
+    for (let x = -w / 2 + 2; x < w / 2 - 1; x += o.panelGap || 3) for (let z = -d / 2 + 1.8; z < d / 2 - 1; z += o.panelGap || 3) K.box(ceil, pc, 1.2, .04, .6, x, -.01, z, { cast: false, basic: true });
+  }
+  const sh = { S, walls, ceil, w, d, h, B, F, L, R, wallC, floorC,
+    done() {
+      s3Bake(K, S);
+      // walls: normal keep-out boxes, but occluder boxes reach up high, so a lens looking in over a wall top hides that wall
+      Object.values(walls).forEach(({ g }) => { s3Bake(K, g); s3Reg(Wd, g, { occ: false }); g.updateMatrixWorld(true); const b = new K.T3.Box3().setFromObject(g); b.max.y = 80; Wd.occ.push({ box: b, obj: g }); });
+      if (ceil) { s3Bake(K, ceil); s3Reg(Wd, ceil); }
+      Wd.room = { w, d, h, dio: false, kind: set.kind }; Wd.interior = true; Wd.groundY = o.groundY || (() => 0);
+      if (sc.fog) { sc.fog.near = 60; sc.fog.far = 200; }
+      sc.background = new K.T3.Color(o.bg || (Wd.tod.stars ? '#1c2540' : s3mix(Wd.tod.sky, '#ffffff', .15)));
+    } };
+  return sh;
+}
+// window with a flat-band view (skyline / sky / pre-dawn) drawn once; optional floor-to-ceiling
+function s3SetViewTex(K, kind) {
+  const Wd = K.Wd; Wd.viewT = Wd.viewT || {}; if (Wd.viewT[kind]) return Wd.viewT[kind];
+  const r = rng(s3hash(kind) + Wd.seed), night = Wd.tod.stars;
+  return (Wd.viewT[kind] = s3SetCanvas(K, 512, 256, (g, w, h) => {
+    const bands = kind === 'predawn' ? ['#1b2246', '#2b2f5e', '#4a3b6e', '#8a4f6e', '#e08a5a'] : night ? ['#18203c', '#1f2a47', '#2c3b5f'] : kind === 'haze' ? ['#b9c7cf', '#c7d2d6', '#d5dcdc', '#e2e2da'] : [s3mix(Wd.tod.sky, '#ffffff', .05), s3mix(Wd.tod.sky, '#ffffff', .2), s3mix(Wd.tod.sky, '#ffffff', .35)];
+    bands.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, h * i / bands.length * .8, w, h); });
+    if (kind === 'predawn' || night) { g.fillStyle = '#f4f0dc'; for (let i = 0; i < 40; i++) g.fillRect(r() * w, r() * h * .45, 2, 2); }
+    if (kind === 'sky') return;
+    const layers = kind === 'haze' ? [['#a9b6bf', .35], ['#8e9ba6', .5], ['#6f7d8a', .62]] : kind === 'predawn' || night ? [['#2a2850', .45], ['#1a1a36', .6]] : [[s3mix(Wd.tod.far, '#ffffff', .2), .45], [s3dark(Wd.tod.far, .15), .6]];
+    layers.forEach(([c, base], li) => { let x = 0; while (x < w) { const bw = 18 + r() * 40, bh = h * (base * .5 + r() * base * .7); g.fillStyle = c; g.fillRect(x, h - bh, bw - 2, bh); if (li === layers.length - 1) { g.fillStyle = kind === 'haze' ? '#c8d2d8' : '#ffd27a'; for (let y = h - bh + 6; y < h - 4; y += 9) for (let xx = x + 3; xx < x + bw - 6; xx += 7) if (r() < (kind === 'haze' ? .5 : .3)) g.fillRect(xx, y, 3, 4); } x += bw; } });
+  }));
+}
+function s3SetViewWin(K, wg, kind, x, y, w, h, o = {}) {
+  const m = K.mesh(wg, K.G.plane(), K.M('#ffffff', { map: s3SetViewTex(K, kind), basic: true }), w, h, 1, x, y, .02, { cast: false, recv: false });
+  const fr = o.frame || '#e8e6df';
+  K.box(wg, fr, w + .14, .1, .08, x, y + h / 2, .04, { cast: false }); K.box(wg, fr, w + .14, .14, .14, x, y - h / 2, .06, { cast: false });
+  for (let k = 0; k <= (o.mull ?? Math.max(1, Math.round(w / 1.6))); k++) K.box(wg, fr, .08, h, .08, x - w / 2 + w * k / (o.mull ?? Math.max(1, Math.round(w / 1.6))), y, .04, { cast: false });
+  return m;
+}
+// ceiling fan (spins), pendant lamp
+function s3SetFan(K, p, x, y, z, P = .8) { const g = K.grp(p, x, y, z); K.cyl(g, '#d8dadc', .03, .4, 0, -.2, 0, 6); const bl = K.grp(g, 0, -.42, 0); K.cyl(bl, '#d8dadc', .12, .1, 0, 0, 0, 8); for (let i = 0; i < 4; i++) { const b = K.box(bl, '#a8754f', .16, .02, .7, 0, 0, 0); b.position.set(Math.sin(i * Math.PI / 2) * .4, 0, Math.cos(i * Math.PI / 2) * .4); b.rotation.y = i * Math.PI / 2; } s3SetSpin(K, bl, 'y', P); return g; }
+function s3SetPendant(K, p, x, y, z, col) { const g = K.grp(p, x, y, z); K.cyl(g, '#2b2630', .01, .8, 0, -.4, 0, 4); K.cone(g, col || '#2b2630', .22, .2, 0, -.85, 0, 8); K.sph(g, '#ffe2a0', .07, 0, -.96, 0, { basic: true, cast: false }); return g; }
+
+// ---------- furniture & fixtures (all built in a parent group; seats registered in world coords — parent must sit at the origin) ----------
+function s3SetF(K, p, kind, x, z, ry = 0, o = {}) {
+  const Wd = K.Wd, pal = K.pal, g = K.grp(p, x, o.y || 0, z, ry), dk = '#2b2630', wood = o.wood || pal.wood;
+  const W2 = (lx, lz) => s3L2W(x, z, ry, lx, lz);
+  const seat = (lx, lz, yaw, h, place) => { const [wx, wz] = W2(lx, lz); s3Seat(Wd, wx, wz, ry + yaw, h + (o.y || 0), { place: place ?? o.place }); };
+  switch (kind) {
+    case 'odesk': {   // desk with one or more monitors (animated screens), keyboard, optional cabinet
+      const dw = o.w || 1.6; K.box(g, o.top || '#e9e4d8', dw, .06, .8, 0, .76, 0); [1, -1].forEach(sd => K.box(g, '#5a5f68', .05, .74, .7, sd * (dw / 2 - .05), .37, 0));
+      const n = o.mon || 1, kinds = o.screens || ['chart', 'code', 'candles', 'call'];
+      for (let i = 0; i < n; i++) { const a = (i - (n - 1) / 2) * .22, mx = (i - (n - 1) / 2) * .58; const mg = K.grp(g, mx, .79, -.18 - Math.abs(a) * .3, -a); s3SetDisplay(K, mg, kinds[(i + (o.si || 0)) % kinds.length], .52, .3, 0, .36, 0, 0, { stand: .2 }); }
+      K.box(g, '#3a3640', .5, .02, .16, 0, .8, .15); K.box(g, '#3a3640', .07, .02, .1, .38, .8, .16);
+      if (o.mug) { K.cyl(g, pick2(pal.awn, x * 7 + z), .05, .1, -dw / 2 + .2, .84, .1, 8); }
+      break; }
+    case 'ochair': { const c = o.color || '#3a3f4a'; K.cham(g, c, .52, .1, .5, 0, .48, 0); K.cham(g, c, .5, .6, .08, 0, .85, -.24); K.cyl(g, '#5a5f68', .04, .4, 0, .25, 0, 6); for (let i = 0; i < 5; i++) { const a = i * TAU / 5; K.box(g, '#5a5f68', .04, .04, .3, Math.sin(a) * .14, .05, Math.cos(a) * .14).rotation.y = a; } seat(0, .03, 0, .53); break; }
+    case 'cabinet': { const c = o.color || '#8a929c'; K.box(g, c, .5, o.h || 1.3, .6, 0, (o.h || 1.3) / 2, 0); const n = Math.round((o.h || 1.3) / .42); for (let i = 0; i < n; i++) { K.box(g, s3dark(c, .1), .44, .02, .01, 0, .42 * (i + 1) - .04, .305, { cast: false }); K.box(g, '#d8dadc', .14, .03, .03, 0, .42 * i + .25, .31, { cast: false }); } break; }
+    case 'whiteboard': { K.box(g, '#c9ccd2', o.w || 3, 1.5, .06, 0, 1.55, 0); s3SetBoard(K, g, o.lines || ['PLAN'], (o.w || 3) - .12, 1.38, 0, 1.55, .035, { bg: '#fbfbf7', fg: '#2a5a9a', colors: ['#2a5a9a', '#2b2630', '#c0453f', '#2b2630', '#3f8a4a'], arrow: o.arrow !== false ? '#c0453f' : null }); K.box(g, '#c9ccd2', (o.w || 3) * .6, .04, .1, 0, .78, .05); break; }
+    case 'pingpong': {
+      K.box(g, '#2f6e5a', 1.5, .05, 2.7, 0, .76, 0); K.box(g, '#fbf7ef', .02, .052, 2.7, 0, .762, 0, { cast: false }); K.box(g, '#fbf7ef', 1.5, .052, .02, 0, .762, 1.34, { cast: false }); K.box(g, '#fbf7ef', 1.5, .052, .02, 0, .762, -1.34, { cast: false });
+      K.box(g, '#f4f2ee', 1.6, .15, .02, 0, .86, 0, { cast: false }); [[.65, 1.15], [-.65, 1.15], [.65, -1.15], [-.65, -1.15]].forEach(([a, b]) => K.box(g, dk, .05, .74, .05, a, .37, b));
+      const ball = K.sph(g, '#f6a23a', .035, 0, 1, 0, { cast: false }); ball.userData.live = 1;
+      Wd.anims.push(t => { const u = s3SetU(Wd, t, 1.6), s = u < .5 ? u * 2 : 2 - u * 2, k = frac(u * 2); ball.position.set(.3 * Math.sin(TAU * u), .8 + .4 * Math.sin(Math.PI * k), lerp(-1.1, 1.1, s)); ball.visible = s3SetAmb(Wd) > 0; });
+      break; }
+    case 'snackwall': { const sw = o.w || 3; K.box(g, wood, sw, 2.1, .4, 0, 1.05, 0); for (let r = 0; r < 4; r++) { K.box(g, s3dark(wood, .3), sw - .12, .42, .34, 0, .3 + r * .48, .04); for (let b = 0; b < sw * 4; b++) K.box(g, pick2(['#e5545a', '#f2c14e', '#4fae6a', '#3c8db3', '#f08a3c', '#b48ead'], b * 3 + r * 5), .17, .22 + (b % 3) * .04, .2, -sw / 2 + .2 + b * .24, .23 + r * .48 + (b % 3) * .02, .08); } break; }
+    case 'standdesk': { K.box(g, '#e9e4d8', 1.4, .06, .7, 0, 1.08, 0); [1, -1].forEach(sd => K.box(g, '#5a5f68', .08, 1.05, .08, sd * .6, .53, 0)); K.box(g, '#5a5f68', 1.3, .05, .5, 0, .03, 0); s3SetDisplay(K, g, 'chart', .55, .32, 0, 1.45, -.15, 0, { stand: .15 }); break; }
+    case 'beanbag': { K.ico(g, o.color || pal.awn[2], .45, 0, .3, 0, { sy: .65 }); K.ico(g, o.color || pal.awn[2], .3, 0, .48, -.25, { sy: .9 }); seat(0, .05, 0, .38); break; }
+    case 'squatrack': {
+      [[.65, .5], [-.65, .5], [.65, -.5], [-.65, -.5]].forEach(([a, b]) => K.box(g, '#2b2630', .08, 2.3, .08, a, 1.15, b)); [[.5], [-.5]].forEach(([b]) => K.box(g, '#2b2630', 1.38, .08, .08, 0, 2.3, b));
+      K.cyl(g, '#c9ccd2', .025, 2.2, 0, 1.45, .5, 6).rotation.z = Math.PI / 2; [1, -1].forEach(sd => { K.cyl(g, '#2b2630', .23, .06, sd * .9, 1.45, .5, 12).rotation.z = Math.PI / 2; K.cyl(g, o.color || '#d4574e', .2, .05, sd * .82, 1.45, .5, 12).rotation.z = Math.PI / 2; });
+      break; }
+    case 'gbench': { K.cham(g, o.color || '#2b2630', .32, .1, 1.2, 0, .45, 0); K.box(g, '#5a5f68', .08, .4, .08, 0, .2, .4); K.box(g, '#5a5f68', .08, .4, .08, 0, .2, -.4); K.box(g, '#5a5f68', .5, .04, .06, 0, .02, 0); seat(0, 0, Math.PI / 2, .5); break; }
+    case 'treadmill': {
+      K.box(g, '#3a3f4a', .85, .18, 1.9, 0, .09, 0); [1, -1].forEach(sd => K.box(g, '#5a5f68', .05, 1.2, .05, sd * .4, .7, .8)); K.box(g, '#3a3f4a', .9, .3, .12, 0, 1.3, .82); s3SetDisplay(K, g, 'chart', .3, .16, 0, 1.32, .76, Math.PI + .3);
+      const bt = s3SetCanvas(K, 16, 64, (c, w, h) => { c.fillStyle = '#1f1f26'; c.fillRect(0, 0, w, h); c.fillStyle = '#3a3a44'; for (let y = 0; y < h; y += 8) c.fillRect(0, y, w, 3); }, { wrap: true }); bt.repeat.set(1, 3);
+      const bm = new K.T3.MeshBasicMaterial({ map: bt, color: '#888888' }); K.mesh(g, K.G.plane(), bm, .62, 1.6, 1, 0, .185, -.05, { rx: -Math.PI / 2, cast: false });
+      const P = 1.1 + (s3hash(`${x}${z}`) % 5) * .1; Wd.anims.push(t => { bt.offset.y = s3SetU(Wd, t, P) * (s3SetAmb(Wd) > 0 ? 1 : 0); });
+      break; }
+    case 'dbrack': { const rw = o.w || 2.4; K.box(g, '#3a3f4a', rw, .08, .5, 0, .55, 0); K.box(g, '#3a3f4a', rw, .08, .45, 0, .95, -.1); [1, -1].forEach(sd => K.box(g, '#3a3f4a', .08, .95, .5, sd * rw / 2, .47, 0));
+      for (let i = 0; i < rw / .3 - 1; i++) [[.62, .08], [1.02, -.08]].forEach(([y, zz], k) => { const xx = -rw / 2 + .3 + i * .3, s = .06 + i * .006 + k * .02; K.box(g, '#2b2630', .1, s * 2, s * 2, xx - .06, y, zz); K.box(g, '#2b2630', .1, s * 2, s * 2, xx + .06, y, zz); K.cyl(g, '#c9ccd2', .015, .1, xx, y, zz, 5).rotation.z = Math.PI / 2; }); break; }
+    case 'punchbag': { K.box(g, '#2b2630', .06, .06, 1, 0, 2.95, -.5); const sw = K.grp(g, 0, 2.9, 0); K.cyl(sw, '#5a5f68', .01, .5, 0, -.25, 0, 4); K.cyl(sw, o.color || '#c0453f', .22, 1.1, 0, -1.05, 0, 10); s3SetLive(sw); Wd.anims.push(t => { const a = .12 * s3SetAmb(Wd); sw.rotation.x = a * s3SetSin(Wd, t, 2.2); sw.rotation.z = a * .5 * s3SetSin(Wd, t, 3.1, .2); }); break; }
+    case 'armchair': { const c = o.color || pal.awn[3]; K.cham(g, c, .8, .42, .75, 0, .3, 0); K.cham(g, c, .8, .7, .18, 0, .72, -.3); [1, -1].forEach(sd => K.cham(g, c, .14, .5, .75, sd * .38, .48, 0)); seat(0, .05, 0, .52); break; }
+    case 'boommic': { K.box(g, dk, .12, .04, .12, 0, .79, 0); const a = K.grp(g, 0, .8, 0); a.rotation.x = .5; K.cyl(a, dk, .015, .55, 0, .27, 0, 4); const b = K.grp(a, 0, .55, 0); b.rotation.x = 1.1; K.cyl(b, dk, .015, .45, 0, .22, 0, 4); K.cyl(b, '#4a4a54', .045, .18, 0, .5, 0, 8); K.sph(b, '#6a6a74', .05, 0, .6, 0); break; }
+    case 'panel': { const c = o.color || '#3a4a5e'; for (let i = 0; i < (o.n || 6); i++) { const px = (i % 3 - 1) * .62, py = (i / 3 | 0) * .62; K.box(g, i % 2 ? c : s3dark(c, .18), .56, .56, .08, px, py, 0); for (let k = 0; k < 3; k++) K.box(g, s3dark(c, .3), .5, .05, .1, px, py - .18 + k * .18, .01, { cast: false }); } break; }
+    case 'onair': { K.box(g, dk, 1.1, .38, .1, 0, 0, 0); const on = K.sign(g, o.text || 'ON AIR', 1.0, .3, 0, 0, .055, { bg: '#e5303a', fg: '#ffffff', size: .7, basic: true }); s3SetLive(on); Wd.anims.push(t => { const u = s3SetU(Wd, t, 2.4); const k = s3SetAmb(Wd) > 0 ? (u < .5 ? 1 : .7) : 1; on.material.color && on.material.color.setScalar(k); }); on.material = on.material.clone(); break; }
+    case 'cafetable': { K.cyl(g, o.top || '#fbf7ef', .38, .05, 0, .74, 0, 10); K.cyl(g, dk, .04, .72, 0, .36, 0, 6); K.cyl(g, dk, .22, .03, 0, .015, 0, 8);
+      if (o.chairs !== 0) [[0, .68, Math.PI], [0, -.68, 0]].slice(0, o.chairs || 2).forEach(([cx, cz, cy]) => { const c = K.grp(g, cx, 0, cz, cy); K.box(c, o.chair || wood, .42, .05, .42, 0, .46, 0); K.box(c, o.chair || wood, .42, .42, .04, 0, .7, -.2); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(c, dk, .03, .46, .03, a * .18, .23, b * .18)); seat(cx, cz + (cz > 0 ? -.03 : .03), cy, .49); });
+      if (o.cup !== false) { K.cyl(g, '#fbf7ef', .05, .1, .12, .82, .05, 8); s3Steam(K, g, .12, .88, .05); }
+      break; }
+    case 'stool': { K.cyl(g, o.color || wood, .18, .05, 0, .74, 0, 8); K.cyl(g, dk, .03, .72, 0, .36, 0, 5); K.cyl(g, dk, .14, .02, 0, .3, 0, 8); seat(0, 0, 0, .77); break; }
+    case 'espresso': { K.box(g, '#c9ccd2', .7, .5, .45, 0, .25, 0); K.box(g, '#2b2630', .5, .08, .1, 0, .3, .23); [1, -1].forEach(sd => K.cyl(g, '#2b2630', .03, .12, sd * .15, .2, .25, 6)); K.cyl(g, '#fbf7ef', .04, .07, .15, .07, .25, 6); s3SetSmoke(K, g, .25, .55, .1, { s: .07, rise: .6, P: 2.6, n: 4 }); break; }
+    case 'counter': { const cw = o.w || 3; K.box(g, o.color || wood, cw, 1.0, .7, 0, .5, 0); K.box(g, o.top || '#e9e4d8', cw + .08, .06, .78, 0, 1.03, 0); break; }
+    case 'pastry': { K.box(g, '#e9e4d8', 1.3, .7, .6, 0, .35, 0); K.mesh(g, K.G.box(), s3SetGlass(K, '#dff0f6', .35), 1.3, .4, .6, 0, .9, 0, { cast: false }); for (let i = 0; i < 6; i++) K.ico(g, pick2(['#d9a35a', '#e98a9a', '#8a5a3c', '#f2d04a'], i), .08, -.5 + i * .2, .78, (i % 2) * .15 - .07); break; }
+    case 'nightstand': { K.box(g, wood, .5, .55, .45, 0, .275, 0); K.box(g, s3dark(wood, .2), .44, .02, .01, 0, .3, .23, { cast: false }); break; }
+    case 'alarm': {   // digital alarm clock showing the spec time; the colon blinks, the screen glows
+      const tm = s3SetTxt(o.text, '5:00', 8), dg = K.grp(g, 0, 0, 0); K.box(dg, dk, .34, .16, .14, 0, .08, 0);
+      const [hh, mm] = tm.includes(':') ? tm.split(':') : [tm, ''];
+      const tex = (colon) => s3SetCanvas(K, 128, 48, (c, w, h) => { c.fillStyle = '#120b0b'; c.fillRect(0, 0, w, h); c.fillStyle = '#ff4a3a'; s3SetFitText(c, mm ? `${hh}${colon ? ':' : ' '}${mm}` : tm, w / 2, h / 2 + 2, w - 12, 36, 800); });
+      const m1 = K.mesh(dg, K.G.plane(), new K.T3.MeshBasicMaterial({ map: tex(1) }), .3, .11, 1, 0, .085, .072, { cast: false }); const t2 = tex(0);
+      if (mm) { s3SetLive(m1); const t1 = m1.material.map; Wd.anims.push(t => { m1.material.map = s3SetU(Wd, t, 1) < .5 || !(s3SetAmb(Wd) > 0) ? t1 : t2; }); }
+      break; }
+    case 'lectern': { K.mesh(g, K.G.taper(.8), wood, .7, 1.1, .5, 0, .55, 0); K.box(g, s3dark(wood, .2), .8, .06, .55, 0, 1.12, -.02).rotation.x = -.2; if (o.text) K.sign(g, o.text, .55, .22, 0, .75, .26, { bg: '#fbf7ef', size: .6 }); break; }
+    case 'bookshelf': { const bw = o.w || 2, bh = o.h || 2.4; K.box(g, wood, bw, bh, .4, 0, bh / 2, 0); const rows = Math.round(bh / .45); for (let r = 0; r < rows; r++) { K.box(g, s3dark(wood, .35), bw - .1, .38, .34, 0, .25 + r * .45, .04); let bx = -bw / 2 + .1; let i = 0; while (bx < bw / 2 - .15) { const t = .06 + (s3hash(`${x}${z}${r}${i}`) % 5) * .012, hh = .26 + (s3hash(`${z}${r}${i}`) % 4) * .025; K.box(g, pick2(['#c0453f', '#3c6e8e', '#d9a23a', '#4f7f5a', '#7a5a8e', '#e8e0cc', '#2f4858'], s3hash(`${x}${r}${i}`)), t, hh, .26, bx + t / 2, .1 + r * .45 + hh / 2, .06); bx += t + .01; i++; } } break; }
+    case 'readtable': { const tw = o.w || 3; K.box(g, wood, tw, .07, 1.1, 0, .76, 0); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(g, s3dark(wood, .3), .08, .74, .08, a * (tw / 2 - .15), .37, b * .45));
+      for (let i = 0; i < Math.floor(tw / 1.2); i++) { const lx = -tw / 2 + .6 + i * 1.2; K.cyl(g, '#3f6a4a', .12, .1, lx, 1.12, 0, 8); K.cyl(g, '#c9a23a', .015, .3, lx, .94, 0, 4); [[.75, Math.PI], [-.75, 0]].forEach(([cz, cy]) => { const c = K.grp(g, lx, 0, cz, cy); K.box(c, wood, .44, .05, .42, 0, .46, 0); K.box(c, wood, .44, .45, .04, 0, .7, -.2); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(c, s3dark(wood, .3), .03, .46, .03, a * .18, .23, b * .18)); seat(lx, cz + (cz > 0 ? -.03 : .03), cy, .49); }); if (i % 2 === 0) K.box(g, pick2(pal.awn, i), .2, .04, .28, lx + .3, .81, .2); }
+      break; }
+    case 'booth': {   // career-fair booth: back banner with spec text, table with skirt, flyers, a little screen
+      const c = o.color || pal.awn[0], bw = 2.6; K.box(g, '#d8dadc', .06, 2.4, .06, -bw / 2, 1.2, -.9); K.box(g, '#d8dadc', .06, 2.4, .06, bw / 2, 1.2, -.9);
+      K.box(g, c, bw, 1.0, .05, 0, 1.9, -.9); K.sign(g, o.text || 'NOW HIRING', bw - .2, .7, 0, 1.9, -.87, { bg: c, fg: '#ffffff', size: .55 });
+      K.box(g, '#fbf7ef', 1.8, .05, .7, 0, .76, -.1); K.box(g, c, 1.8, .7, .02, 0, .4, .25); K.sign(g, (o.tag || 'INTERNSHIPS'), 1.4, .3, 0, .45, .265, { bg: c, fg: '#ffffff', size: .55 });
+      for (let i = 0; i < 4; i++) K.box(g, pick2(['#fbf7ef', '#f2c14e', '#9fd0e6'], i), .2, .02, .28, -.6 + i * .25, .8, 0);
+      const bal = K.grp(g, bw / 2 - .1, 0, -.8); K.cyl(bal, '#fbf7ef', .006, 1.6, 0, 1.3, 0, 4); K.ico(bal, s3mix(c, '#ffffff', .2), .22, 0, 2.2, 0, { sy: 1.15 }); s3SetSway(K, bal, .08, 2.6);
+      break; }
+    case 'boardtable': { const tw = o.w || 5; K.cham(g, o.top || '#3a2a24', 1.6, .08, tw, 0, .76, 0); K.box(g, '#2b2630', 1.0, .7, tw - 1, 0, .38, 0);
+      for (let i = 0; i < Math.floor(tw / 1.1); i++) [1, -1].forEach(sd => { const lz = -tw / 2 + .65 + i * 1.1, c = K.grp(g, sd * 1.15, 0, lz, -sd * Math.PI / 2); const cc = o.chair || '#2b2630'; K.cham(c, cc, .55, .1, .52, 0, .5, 0); K.cham(c, cc, .55, .75, .1, 0, .95, -.25); K.cyl(c, '#5a5f68', .04, .42, 0, .25, 0, 5); seat(sd * 1.12, lz, -sd * Math.PI / 2, .55); });
+      [1, -1].forEach(sd => { const c = K.grp(g, 0, 0, sd * (tw / 2 + .55), sd > 0 ? Math.PI : 0); K.cham(c, o.chair || '#2b2630', .6, .1, .55, 0, .5, 0); K.cham(c, o.chair || '#2b2630', .6, .95, .1, 0, 1.05, -.26); seat(0, sd * (tw / 2 + .52), sd > 0 ? Math.PI : 0, .55); });
+      break; }
+    case 'teller': { const n = o.n || 3, tw = n * 1.8; K.box(g, o.color || '#7a5a44', tw, 1.1, .7, 0, .55, 0); K.box(g, '#e9e4d8', tw + .1, .06, .8, 0, 1.12, 0); for (let i = 0; i <= n; i++) K.box(g, '#c9a23a', .05, 1.0, .05, -tw / 2 + i * 1.8, 1.65, -.1); K.mesh(g, K.G.box(), s3SetGlass(K, '#dff0f6', .25), tw, 1.0, .03, 0, 1.65, -.1, { cast: false }); for (let i = 0; i < n; i++) K.sign(g, String(i + 1), .25, .25, -tw / 2 + .9 + i * 1.8, 2.3, -.08, { bg: '#2b2630', fg: '#f2c14e', size: .7, basic: true }); break; }
+    case 'stanchion': { const n = o.n || 4; for (let i = 0; i < n; i++) { K.cyl(g, '#c9a23a', .03, .9, i * 1.1, .45, 0, 6); K.cyl(g, '#c9a23a', .12, .03, i * 1.1, .015, 0, 8); if (i) K.box(g, '#8a2f3a', 1.05, .05, .03, i * 1.1 - .55, .82, 0); } break; }
+    case 'vault': { K.box(g, '#5a5f68', 3, 3, .3, 0, 1.5, -.1); K.cyl(g, '#9aa3ad', 1.15, .4, 0, 1.4, .15, 16).rotation.x = Math.PI / 2; K.cyl(g, '#c9ccd2', .9, .42, 0, 1.4, .16, 16).rotation.x = Math.PI / 2; const wh = K.grp(g, 0, 1.4, .42); for (let i = 0; i < 3; i++) K.box(wh, '#c9a23a', 1.1, .07, .07, 0, 0, 0).rotation.z = i * Math.PI / 3; K.cyl(wh, '#c9a23a', .12, .12, 0, 0, 0, 8).rotation.x = Math.PI / 2; s3SetSpin(K, wh, 'z', 14); break; }
+    case 'atm': { K.box(g, '#4a5260', .9, 1.7, .5, 0, .85, 0); K.box(g, '#2b2630', .8, .45, .1, 0, 1.25, .22); const sc = s3SetDisplay(K, g, 'ui', .55, .32, 0, 1.3, .29); K.box(g, '#c9ccd2', .5, .2, .2, 0, .92, .3); K.box(g, '#2b2630', .3, .03, .05, 0, .72, .27); K.sign(g, o.text || 'ATM', .8, .22, 0, 1.6, .26, { bg: '#3c8db3', fg: '#ffffff', size: .7, basic: true }); break; }
+    case 'column': { K.cyl(g, o.color || '#efe9df', .32, o.h || 4, 0, (o.h || 4) / 2, 0, 10); K.box(g, o.color || '#efe9df', .85, .2, .85, 0, .1, 0); K.box(g, o.color || '#efe9df', .85, .2, .85, 0, (o.h || 4) - .1, 0); break; }
+    case 'gateseats': { const n = o.n || 5; K.box(g, '#5a5f68', n * .62, .06, .1, 0, .25, 0); for (let i = 0; i < n; i++) { const sx = -n * .31 + .31 + i * .62; K.cham(g, o.color || '#3c6e8e', .54, .08, .5, sx, .46, 0); K.cham(g, o.color || '#3c6e8e', .54, .55, .08, sx, .78, -.24); K.box(g, '#5a5f68', .04, .2, .4, sx + .3, .6, 0); seat(sx, .03, 0, .5); } [1, -1].forEach(sd => K.box(g, '#5a5f68', .06, .45, .45, sd * n * .28, .22, 0)); break; }
+    case 'recliner': { const c = o.color || '#efe3cf'; K.cham(g, c, .75, .4, .8, 0, .32, 0); K.cham(g, c, .75, .95, .22, 0, .95, -.35).rotation.x = -.15; [1, -1].forEach(sd => K.cham(g, s3dark(c, .08), .14, .35, .8, sd * .38, .6, 0)); seat(0, .05, 0, .55); break; }
+    case 'lounger': { const c = o.color || '#fbf7ef'; K.box(g, c, .7, .1, 1.5, 0, .35, .2); const b = K.box(g, c, .7, .1, .7, 0, .6, -.75); b.rotation.x = .9; [[.3, .8], [-.3, .8], [.3, -.6], [-.3, -.6]].forEach(([a, bb]) => K.box(g, '#d8dadc', .04, .3, .04, a, .15, bb)); s3Seat(Wd, ...W2(0, -.1), ry + Math.PI, .45, { lie: true, place: o.place }); break; }
+    case 'umbrella': { K.cyl(g, '#fbf7ef', .03, 2.4, 0, 1.2, 0, 5); const c = K.grp(g, 0, 2.3, 0); K.cone(c, o.color || pal.awn[0], 1.3, .5, 0, 0, 0, 8); K.cone(c, '#fbf7ef', .25, .2, 0, .3, 0, 8); break; }
+    case 'palm': { const tg = K.grp(g, 0, 0, 0); const n = 6, hh = o.h || 5.5; let px = 0, py = 0; for (let i = 0; i < n; i++) { const seg = K.cyl(tg, i % 2 ? '#a8865a' : '#8e6e48', .16 - i * .012, hh / n + .05, px, py + hh / n / 2, 0, 6); seg.rotation.z = -.05 * i; px += Math.sin(.05 * i) * hh / n; py += hh / n; }
+      const cr = K.grp(tg, px, py, 0); for (let i = 0; i < 7; i++) { const a = i * TAU / 7, f = K.grp(cr, 0, 0, 0, a); const fr = K.box(f, i % 2 ? pal.leaf[0] : pal.leaf[1], .5, .05, 2.2, 0, -.25, 1.0); fr.rotation.x = .45; } K.ico(cr, '#6b4a2e', .2, .1, -.2, .1); s3SetSway(K, tg, .03, 3.6); break; }
+    case 'cartfood': {   // food cart with umbrella, steam, sign text
+      K.box(g, '#d8dadc', 1.8, .9, .9, 0, .75, 0); K.box(g, o.color || pal.awn[0], 1.82, .3, .92, 0, .45, 0); [[.7, .45], [-.7, .45]].forEach(([a, b]) => { const w = K.cyl(g, dk, .3, .1, a, .3, b, 10); w.rotation.x = Math.PI / 2; });
+      K.cyl(g, '#d8dadc', .03, 1.4, .6, 1.9, 0, 5); const um = K.cone(g, o.color || pal.awn[0], 1.2, .5, .6, 2.6, 0, 8); K.sign(g, o.text || 'HOT DOGS', 1.4, .32, 0, .78, .46, { bg: '#fbf7ef', fg: o.color || pal.awn[0], size: .62 });
+      s3SetSmoke(K, g, -.4, 1.25, 0, { s: .14, rise: 1, P: 2.8, n: 4 }); break; }
+    case 'trafficlight': { K.cyl(g, '#3a3f4a', .07, 3.2, 0, 1.6, 0, 6); K.box(g, '#2b2630', .32, .9, .3, 0, 3.3, 0); const cols = ['#e5303a', '#f2c14e', '#4fd18b'], ls = cols.map((c, i) => K.sph(g, c, .1, 0, 3.6 - i * .28, .16, { basic: true, cast: false })); cols.forEach((c, i) => K.sph(g, '#3a3640', .095, 0, 3.6 - i * .28, .155, { cast: false })); ls.forEach(l => s3SetLive(l));
+      const ph = o.ph || 0; Wd.anims.push(t => { const u = s3SetU(Wd, t, 9, ph), on = u < .45 ? 2 : u < .55 ? 1 : 0; ls.forEach((l, i) => { l.visible = i === on; }); }); break; }
+    case 'streetlamp': { K.cyl(g, '#3a3f4a', .07, 4.4, 0, 2.2, 0, 6); K.box(g, '#3a3f4a', .08, .08, 1.2, 0, 4.4, .55); K.box(g, Wd.lit > .4 ? '#ffe2a0' : '#e8e4d8', .3, .1, .45, 0, 4.32, 1.1, { basic: Wd.lit > .4, cast: false }); break; }
+    case 'acunit': { K.box(g, '#c9ccd2', 1.4, .9, 1.0, 0, .45, 0); K.cyl(g, '#5a5f68', .4, .05, 0, .92, 0, 12); const f = K.grp(g, 0, .95, 0); [0, 1, 2].forEach(i => { const b = K.box(f, '#2b2630', .7, .02, .14, 0, 0, 0); b.rotation.y = i * Math.PI / 3; }); s3SetSpin(K, f, 'y', .4); break; }
+    case 'stall': {   // market stall: striped canopy, crates of produce, keeper behind
+      const c = o.color || pal.awn[0]; [[1.1, .7], [-1.1, .7], [1.1, -.7], [-1.1, -.7]].forEach(([a, b]) => K.box(g, wood, .07, 2.2, .07, a, 1.1, b)); for (let i = 0; i < 6; i++) K.box(g, i % 2 ? '#fbf7ef' : c, .4, .06, 1.7, -1.0 + i * .4, 2.25, 0).rotation.x = .12;
+      K.box(g, wood, 2.2, .8, .9, 0, .4, .2); for (let i = 0; i < 6; i++) K.ico(g, pick2(['#d4574e', '#f2c14e', '#7db35f', '#f08a3c', '#b48ead'], i + (o.si || 0)), .13, -.85 + i * .34, .9, .3 + (i % 2) * .15 - .07);
+      K.sign(g, o.text || 'MARKET', 1.6, .3, 0, 1.95, .75, { bg: '#fbf7ef', fg: s3dark(c, .3), size: .62 }); break; }
+    case 'printer': case 'copier': {
+      K.box(g, '#e9e6de', 1.1, .95, .75, 0, .475, 0); K.box(g, '#c9ccd2', 1.0, .12, .7, 0, 1.0, 0); K.box(g, '#5a5f68', .5, .05, .3, .3, 1.07, .2).rotation.x = -.3; s3SetDisplay(K, g, 'ui', .22, .12, .3, 1.1, .3, 0); K.box(g, '#c9ccd2', .7, .04, .5, -.75, .7, 0); for (let i = 0; i < 3; i++) K.box(g, '#d8dadc', .9, .02, .02, 0, .2 + i * .22, .38, { cast: false });
+      if (s3SetAmb(Wd) > 0) { const sh = []; for (let i = 0; i < 3; i++) { const m = K.box(g, '#fbfbf7', .42, .01, .58, 0, .75, 0, { cast: false }); s3SetLive(m); sh.push(m); } Wd.anims.push(t => sh.forEach((m, i) => { const u = s3SetU(Wd, t, 2.4, i / 3); m.position.set(-.3 - .5 * sst(u / .5), .74 + .01 * i - .02 * sst(u), 0); m.visible = u < .92; })); }
+      break; }
+    case 'blower': case 'cannon': case 'snowmachine': case 'moneygun': case 'confetticannon': case 'leafblower': {   // wheeled machine with a nozzle; sprays while on
+      const c = o.color || pal.awn[1]; K.box(g, '#5a5f68', 1.1, .12, 1.4, 0, .35, 0); [[.55, .5], [-.55, .5], [.55, -.5], [-.55, -.5]].forEach(([a, b]) => K.cyl(g, dk, .2, .12, a, .2, b, 10).rotation.z = Math.PI / 2);
+      K.cyl(g, c, .38, .9, 0, .85, -.3, 12); K.cone(g, s3dark(c, .2), .35, .3, 0, 1.45, -.3, 12);
+      const bar = K.grp(g, 0, 1.0, .1); bar.rotation.x = -(o.tilt ?? .55); K.cyl(bar, '#9aa3ad', .16, 1.2, 0, .6, 0, 10); K.cyl(bar, dk, .21, .25, 0, 1.2, 0, 10); K.box(g, dk, .06, .9, .06, 0, .8, .55).rotation.x = .4;
+      const spray = s3n(o.spray || { snowmachine: 'snow', moneygun: 'cash', confetticannon: 'confetti', leafblower: 'leaves' }[kind] || 'confetti');
+      g.updateMatrixWorld(true); const nz = bar.localToWorld(new K.T3.Vector3(0, 1.35, 0)), tip = bar.localToWorld(new K.T3.Vector3(0, 2.35, 0));
+      const rec = { kind: 'blower', spray, windows: asArr(o.on).length === 2 && typeof o.on[0] === 'number' ? [o.on.slice()] : [], g, place: o.place };
+      s3SetSpray(K, rec, nz, tip.sub(nz).normalize(), spray); (Wd.blowers = Wd.blowers || []).push(rec); g.userData.blower = rec;
+      break; }
+    case 'pile': case 'heap': case 'snowpile': case 'cashpile': case 'paperpile': case 'foampile': { s3SetPile(K, g, o.pile || o.text || { snowpile: 'snow', cashpile: 'cash', paperpile: 'paper', foampile: 'foam' }[kind] || 'snow', 0, 0, { ...o, y: 0 }); break; }
+    case 'banner': {   // wide hanging banner (company photo backdrop): spec text, two poles + top bar
+      const bw = o.w || 6, c = o.color || pal.awn[1]; [1, -1].forEach(sd => { K.cyl(g, '#5a5f68', .05, 3.4, sd * (bw / 2 + .1), 1.7, 0, 6); K.cyl(g, '#5a5f68', .25, .05, sd * (bw / 2 + .1), .03, 0, 8); }); K.cyl(g, '#5a5f68', .03, bw + .3, 0, 3.3, 0, 5).rotation.z = Math.PI / 2;
+      const cloth = K.grp(g, 0, 3.3, 0); K.box(cloth, c, bw, 1.3, .03, 0, -.68, 0); K.sign(cloth, s3SetTxt(o.text, 'NOVA LABS · TEAM PHOTO', 30), bw - .3, 1.0, 0, -.68, .02, { bg: c, fg: '#ffffff', size: .5 }); s3SetLive(cloth);
+      Wd.anims.push(t => { cloth.rotation.x = .04 * s3SetAmb(Wd) * s3SetSin(Wd, t, 3.3, (x + z) % 1); }); break; }
+    default:
+      if (S3SET_VEH_KINDS[kind]) { g.parent && g.parent.remove(g); const v = s3SetPlaceVehicle(K, kind, x, z, ry, { name: o.name || o.text || kind, color: o.color }); return v.g; }
+      return s3Furn(K, p, kind, x, z, ry, o);
+  }
+  return g;
+}
+
+// ---------- outdoor kit: towers with window textures, far skyline ring, brick halls ----------
+function s3SetWinTex(K, wall, lit, kind = 'office') {
+  const Wd = K.Wd; Wd.winT = Wd.winT || {}; const key = wall + lit + kind; if (Wd.winT[key]) return Wd.winT[key];
+  const r = rng(s3hash(key) + Wd.seed);
+  return (Wd.winT[key] = s3SetCanvas(K, 128, 128, (g, w, h) => {
+    g.fillStyle = wall; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const on = r() < lit; g.fillStyle = on ? '#ffd27a' : kind === 'glass' ? '#4a6a86' : '#33405c'; if (kind === 'glass') g.fillRect(i * 32 + 2, j * 32 + 4, 28, 24); else g.fillRect(i * 32 + 7, j * 32 + 7, 18, 19); g.fillStyle = s3dark(wall, .2); g.fillRect(i * 32 + (kind === 'glass' ? 15 : 15), j * 32 + 7, 2, 19); }
+    g.fillStyle = wall; g.fillRect(0, 0, 3, 3);
+  }, { wrap: true }));
+}
+function s3SetBoxUV(T3, w, h, d, cw, ch) {
+  const g = new T3.BoxGeometry(w, h, d).toNonIndexed(), uv = g.attributes.uv;
+  for (let f = 0; f < 6; f++) { const top = f === 2 || f === 3, su = f < 2 ? d / cw : w / cw, sv = h / ch; for (let k = 0; k < 6; k++) { const i = f * 6 + k; if (top) uv.setXY(i, .005, .005); else uv.setXY(i, uv.getX(i) * su, uv.getY(i) * sv); } }
+  return g;
+}
+function s3SetTower(K, p, x, z, w, d, h, o = {}) {
+  const Wd = K.Wd, T3 = K.T3, g = K.grp(p, x, o.y || 0, z, o.ry || 0), col = o.color || pick2(['#c9c3b8', '#a9b4bf', '#d8cbb4', '#8e9aa6', '#b8a99a', '#7f8c99'], s3hash(`${x},${z}`) + Wd.seed);
+  const kind = o.kind || (s3hash(`k${x},${z}`) % 3 === 0 ? 'glass' : 'office'), tex = s3SetWinTex(K, col, Wd.lit * .7 + .12, kind);
+  const m = new T3.Mesh(s3SetBoxUV(T3, w, h, d, 12.8, 14), K.M('#ffffff', { map: tex })); m.position.y = h / 2; m.castShadow = true; m.receiveShadow = true; g.add(m);
+  K.box(g, s3dark(col, .3), w + .3, .4, d + .3, 0, h + .2, 0); if (h > 14) K.box(g, '#8e9aa6', w * .4, 1.4, d * .4, w * .15, h + 1.1, 0);
+  if (o.shop !== false) { K.box(g, s3dark(col, .45), w + .02, 3.4, d + .02, 0, 1.7, 0); K.box(g, Wd.lit > .3 ? Wd.winLit : '#6f8ea6', w * .8, 2.2, .06, 0, 1.4, d / 2 + .02, { basic: Wd.lit > .3, cast: false }); K.box(g, pick2(K.pal.awn, s3hash(`${z}${x}`)), w * .86, .25, 1.0, 0, 2.95, d / 2 + .5).rotation.x = .3; }
+  if (o.bake !== false) { s3Bake(K, g); s3Reg(Wd, g); }
+  return g;
+}
+function s3SetSkyline(K, R = 110, n = 30, o = {}) {
+  const Wd = K.Wd, r = rng(Wd.seed * 7 + 3), g = K.grp(Wd.scene), far = Wd.tod.stars ? '#26324e' : s3mix(Wd.tod.far, Wd.tod.sky, .35);
+  for (let i = 0; i < n; i++) { const a = i / n * TAU + r() * .1, RR = R + r() * 25, w = 8 + r() * 10, h = (o.h || 25) + r() * (o.h || 25) * 1.4; K.box(g, i % 2 ? far : s3dark(far, .08), w, h, w, Math.sin(a) * RR, h / 2 + (o.y || 0), Math.cos(a) * RR, { basic: true, cast: false, recv: false }); }
+  s3Bake(K, g); return g;
+}
+function s3SetHall2(K, p, x, z, ry, o = {}) {   // old brick/stone campus hall: steps, columns, plain-text name, clock
+  const Wd = K.Wd, g = K.grp(p, x, 0, z, ry), w = o.w || 16, d = o.d || 9, h = o.h || 9, brick = o.color || pick2(['#a8553f', '#9a5a44', '#b8a48a', '#c9b89a'], s3hash(o.name || x) + Wd.seed), stone = '#e8e0cc';
+  K.box(g, brick, w, h, d, 0, h / 2, 0); K.box(g, stone, w + .3, .5, d + .3, 0, h, 0); K.mesh(g, K.G.prism(), s3dark(brick, .35), w + .4, 2.6, d + .4, 0, h + .5, 0);
+  for (let f = 0; f < 3; f++) for (let i = 0; i < Math.floor(w / 2.4); i++) { const wx = -w / 2 + 1.4 + i * 2.4; if (f === 0 && Math.abs(wx) < 2.5) continue; K.box(g, stone, 1.2, 1.9, .1, wx, 1.8 + f * 2.7, d / 2 + .02, { cast: false }); K.box(g, Wd.lit > .4 ? Wd.winLit : '#4a5a70', .95, 1.65, .1, wx, 1.8 + f * 2.7, d / 2 + .05, { basic: Wd.lit > .4, cast: false }); }
+  K.box(g, stone, 6, .3, 2.4, 0, .15, d / 2 + 1.2); K.box(g, stone, 5, .3, 1.6, 0, .45, d / 2 + .8); [-2, -.7, .7, 2].forEach(cx => K.cyl(g, stone, .3, 4.4, cx, 2.8, d / 2 + 1.4, 10));
+  K.box(g, stone, 5.4, .5, 2.6, 0, 5.2, d / 2 + 1.1); K.mesh(g, K.G.prism(), stone, 5.6, 1.4, 2.8, 0, 5.45, d / 2 + 1.1);
+  K.box(g, '#3a2a24', 1.8, 2.8, .1, 0, 2.0, d / 2 + .03); K.sign(g, s3SetTxt(o.name, 'HALL', 22).toUpperCase(), 4.6, .45, 0, 4.4, d / 2 + .08, { bg: stone, fg: '#2b2630', size: .62 });
+  if (o.clock) { K.mesh(g, K.G.circ(20), '#fbf7ef', 1.6, 1.6, 1, 0, h - 1.3, d / 2 + .08, { basic: true, cast: false }); const mh = K.grp(g, 0, h - 1.3, d / 2 + .1); K.box(mh, '#2b2630', .06, .62, .02, 0, .28, 0, { cast: false }); s3SetSpin(K, mh, 'z', 60); K.box(g, '#2b2630', .08, .42, .02, .14, h - 1.15, d / 2 + .1, { cast: false }).rotation.z = -.8; }
+  s3Bake(K, g); s3Reg(Wd, g, { core: { cx: x, cz: z, hx: (Math.abs(Math.sin(ry)) > .5 ? d : w) / 2, hz: (Math.abs(Math.sin(ry)) > .5 ? w : d) / 2 } });
+  return { g, door: s3L2W(x, z, ry, 0, d / 2 + 3) };
+}
+// outdoor base: big ground, hills or skyline, clouds, birds
+function s3SetOutdoor(K, set, o = {}) {
+  const Wd = K.Wd, sc = Wd.scene, S = K.grp(sc);
+  K.box(S, o.ground || K.pal.grass, 400, .1, 400, 0, (o.groundY || 0) - .05, 0, { cast: false });
+  if (o.skyline) s3SetSkyline(K, o.skylineR || 110, 34, { h: o.skylineH || 25, y: o.skylineY || 0 }); else if (o.hills !== false) s3Hills(K, sc);
+  if (o.skyline && Wd.tod.clouds) s3SetClouds(K);
+  return S;
+}
+function s3SetClouds(K) { const Wd = K.Wd, r = rng(Wd.seed * 3 + 11), T = Wd.tod; for (let i = 0; i < 8; i++) { const cg = K.grp(Wd.scene, (r() - .5) * 160, 32 + r() * 12, (r() - .5) * 160); for (let k = 0; k < 4; k++) K.mesh(cg, K.G.ico(0), T.clouds, 7 - k, 4 - k * .5, 5 - k * .6, (k - 1.5) * 3.2, Math.sin(k) * .6, (r() - .5) * 2, { basic: true, cast: false, recv: false }); s3SetCloudDrift(K, cg, i); } }
+function s3SetCloudDrift(K, cg, i) {
+  const Wd = K.Wd, x0 = cg.position.x, amb = s3SetAmb(Wd); if (!(amb > 0)) return; s3SetLive(cg);
+  const v = (.8 + (i % 3) * .3) * amb, span = 220;
+  Wd.anims.push(t => { cg.position.x = Wd.loopP ? x0 + 3 * amb * Math.sin(TAU * s3SetU(Wd, t, Wd.loopP, i / 9)) : ((x0 + v * t + span * 1.5) % span) - span / 2; });
+}
+
+// ---------- set builders: each returns { home:[x,z], yaw, lanes? } and registers named places, seats and crowd spots ----------
+function s3SetCtx(K, set) {
+  const Wd = K.Wd;
+  const P = (name, p, face, o = {}) => s3Place(Wd, name, { p, face, view: o.view ?? .35, r: o.r ?? 3, aliases: o.aliases || [], kind: o.kind, spots: o.spots, y: o.y });
+  // standing spots for extras (the crowd planner takes queue spots of 'shop' places first)
+  const stand = (pl, spots) => { pl.kind = pl.kind === 'vehicle' ? pl.kind : 'shop'; pl.spots.queue = (pl.spots.queue || []).concat(spots.map(([x, z, f]) => ({ p: [x, z], face: f }))); return pl; };
+  return { Wd, P, stand, txt: (k, d, n) => s3SetTxt(set[k], d, n), lines: (k, d, n, l) => s3SetLines(set[k], d, n, l) };
+}
+const S3SET_BUILD = {};
+S3SET_BUILD.office = (K, set) => {
+  const { Wd, P, txt, lines } = s3SetCtx(K, set), pal = K.pal;
+  const sh = s3SetShell(K, set, { w: 14, d: 11, h: 3.4, floor: '#b9b2a6', wall: '#f1eee8', ceiling: true, lines: 1.2 }), S = sh.S, { B, L, R, F } = sh;
+  const acc = pal.awn[1], acc2 = pal.awn[0];
+  // back wall: company sign (spec text), whiteboard; right wall: city windows; left wall: elevator
+  const bw = sh.walls.back.g; K.box(bw, acc, 4.6, .9, .06, 1.2, 2.5, .03); K.sign(bw, txt('sign', 'GRINDSET INC.', 22), 4.4, .75, 1.2, 2.5, .07, { bg: acc, fg: '#ffffff', size: .6 });
+  s3SetF(K, bw, 'whiteboard', -4.2, .02, 0, { w: 3.2, lines: lines('board', ['Q4 PLAN', '1. DISRUPT', '2. ???', '3. PROFIT'], 5, 22) });
+  s3SetViewWin(K, sh.walls.right.g, 'haze', 1.5, 1.7, 7, 2.6, { mull: 4 });
+  const lw = sh.walls.left.g; K.box(lw, '#c9ccd2', 2.2, 2.7, .08, -3.6, 1.35, .04); const doors = [1, -1].map(sd => { const m = K.box(lw, '#9aa3ad', .95, 2.4, .06, -3.6 + sd * .48, 1.22, .1); s3SetLive(m); return m; }); K.box(lw, '#2b2630', .5, .2, .05, -3.6, 2.85, .06, { cast: false });
+  Wd.anims.push(t => { const u = s3SetU(Wd, t, 11, .3), o = s3SetAmb(Wd) > 0 ? sst(u / .15) * (1 - sst((u - .55) / .15)) : 0; doors.forEach((m, i) => { m.position.x = -3.6 + (i ? -1 : 1) * (.48 + o * .9); }); });
+  // desks with monitors, chairs behind
+  [-.6, 2.2].forEach((dz, j) => [-5, -2.9, -.8].forEach((dx, i) => { s3SetF(K, S, 'odesk', dx, dz, 0, { mon: 2, si: i + j, mug: (i + j) % 2 }); s3SetF(K, S, 'ochair', dx, dz + .75, Math.PI, { color: pick2([acc, '#3a3f4a', acc2], i + j) }); }));
+  // glass meeting room (back right)
+  const mx0 = 2.6, mz0 = -1.8; K.mesh(S, K.G.box(), s3SetGlass(K, '#cfe6ee', .28), R - mx0, 2.6, .05, (R + mx0) / 2, 1.3, mz0, { cast: false }); K.mesh(S, K.G.box(), s3SetGlass(K, '#cfe6ee', .28), .05, 2.6, mz0 - B, mx0, 1.3, (mz0 + B) / 2, { cast: false });
+  K.box(S, '#9aa3ad', R - mx0, .08, .08, (R + mx0) / 2, 2.62, mz0); K.box(S, '#9aa3ad', .08, .08, mz0 - B, mx0, 2.62, (mz0 + B) / 2);
+  s3SetF(K, S, 'boardtable', 4.8, -3.6, Math.PI / 2, { w: 2.4, top: '#e9e4d8', chair: '#3a3f4a' }); s3SetDisplay(K, bw, 'chart', 1.6, .9, 4.8, 1.7, .06, 0, { text: '+1000%' });
+  s3SetF(K, S, 'standdesk', 5.6, 1.6, -Math.PI / 2); s3SetF(K, S, 'pingpong', 3.2, 3.6, Math.PI / 2);
+  s3SetF(K, S, 'snackwall', L + .25, -2.2, Math.PI / 2, { w: 2.6 }); s3SetF(K, S, 'fridge', L + .45, -.4, Math.PI / 2);
+  s3SetF(K, S, 'plant', L + .5, B + .5); s3SetF(K, S, 'plant', R - .5, F - .5); s3SetF(K, S, 'beanbag', -4.6, 4.4, Math.PI * .8, { color: acc2 }); s3SetF(K, S, 'beanbag', -3.4, 4.7, Math.PI * 1.1);
+  s3Furn(K, S, 'clock', -1.4, B + .02, 0, { h: 2.6 });
+  sh.done();
+  P('desks', [-2.0, 4.5], Math.PI, { aliases: ['desk', 'work', 'computer', 'laptop', 'monitors', 'team', 'office', 'everyone'], r: 4.5, view: .2 });
+  P('whiteboard', [-4.2, B + 1.6], Math.PI, { aliases: ['board', 'plan', 'pitch', 'strategy'], view: .25 });
+  P('meeting room', [4.6, -1.2], Math.PI, { aliases: ['meeting', 'glass', 'conference', 'boardroom', 'call'], r: 3.5, view: -.4 });
+  P('standing desk', [4.9, 1.6], Math.PI / 2, { aliases: ['standing'], view: -.5 });
+  P('ping pong', [1.6, 3.6], Math.PI / 2, { aliases: ['pingpong', 'tabletennis', 'game', 'break'], r: 3.5 });
+  P('snack wall', [L + 1.3, -1.6], -Math.PI / 2, { aliases: ['snacks', 'kitchen', 'fridge', 'food', 'drinks'], view: .9 });
+  P('elevator', [L + 1.2, 3.6], -Math.PI / 2, { aliases: ['lift', 'entrance', 'door', 'arrive', 'exit'], view: .9 });
+  P('sign', [1.2, B + 1.8], Math.PI, { aliases: ['logo', 'company', 'wall'] });
+  P('window', [R - 1.2, 2], Math.PI / 2, { aliases: ['view', 'city', 'skyline'], view: -.9 });
+  return { home: [-1, 3.8], yaw: Math.PI };
+};
+S3SET_BUILD.trading_floor = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 18, d: 13, h: 3.6, floor: '#5a6470', wall: '#d8d6d0', ceiling: true, panelGap: 2.6, tiles: 1.3 }), S = sh.S, { B, L, R, F } = sh;
+  // floor-to-ceiling windows with a hazy skyline, ticker walls
+  s3SetViewWin(K, sh.walls.back.g, 'haze', 0, 1.8, 16.5, 3.3, { mull: 8, frame: '#9aa3ad' });
+  const lw = sh.walls.left.g; s3SetDisplay(K, lw, 'candles', 4.2, 1.6, 0, 2.2, .06, 0, { text: txt('ticker', 'MKT +3.2%', 14) }); s3SetDisplay(K, sh.walls.right.g, 'chart', 4.2, 1.6, 0, 2.2, .06, 0, { text: txt('ticker2', 'BUY BUY BUY', 14) });
+  K.box(sh.walls.front.g, '#1b2230', 14, .5, .06, 0, 3.0, .04); s3SetDisplay(K, sh.walls.front.g, 'dept', 13.6, .4, 0, 3.0, .08);
+  const rows = [-4.4, -2.0, 2.0, 4.4];
+  rows.forEach((rz, j) => [-6, -3, 0, 3, 6].forEach((rx, i) => { const flip = rz > 0 ? 0 : 0; s3SetF(K, S, 'odesk', rx, rz, flip, { w: 2.2, mon: 4, si: i * 2 + j, top: '#3a3f4a', screens: ['candles', 'chart', 'code', 'chart'] }); s3SetF(K, S, 'ochair', rx, rz + .78, Math.PI, { color: '#2b2630', place: 'plaza' }); }));
+  [L + .4, R - .4].forEach((cx, k) => [-5.2, -4.6, 4.6, 5.2].forEach(cz => s3SetF(K, S, 'cabinet', cx, cz, k ? -Math.PI / 2 : Math.PI / 2)));
+  s3SetF(K, S, 'plant', L + .6, 0); s3SetF(K, S, 'cooler', R - .5, -.6, -Math.PI / 2);
+  sh.done();
+  P('trading desks', [0, -1.1], Math.PI, { aliases: ['desk', 'desks', 'monitors', 'screens', 'trading', 'floor', 'work', 'everyone'], r: 6, view: .15 });
+  P('window', [0, B + 1.0], Math.PI, { aliases: ['windows', 'skyline', 'view', 'city'], r: 4, view: .1 });
+  P('ticker', [L + 2, 0], -Math.PI / 2, { aliases: ['wallscreen', 'chart', 'bigscreen'], view: .8 });
+  const ais = P('aisle', [0, 0], Math.PI / 2, { aliases: ['walkway', 'center', 'centre', 'hallway'], r: 5 });
+  stand(ais, [[-7.6, .5, Math.PI / 2], [-7.2, -.4, -Math.PI / 2], [7.4, .3, -Math.PI / 2], [7.6, -.5, Math.PI], [-4.5, -.6, 0], [4.5, .6, Math.PI], [1.5, -.7, .3], [-1.5, .7, Math.PI]]);
+  P('water cooler', [R - 1.3, -.6], Math.PI / 2, { aliases: ['cooler', 'water', 'break'] });
+  return { home: [0, .6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-7, 7], zs: [.45, .8], y: 0 } };
+};
+S3SET_BUILD.gym = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 16, d: 12, h: 4, floor: '#2f3238', wall: '#d8d6d0', base: '#e5545a', tiles: 1 }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g;
+  for (let i = 0; i < 6; i++) { K.box(bw, '#a9c2cf', 2.3, 2.6, .04, -6.6 + i * 2.4, 1.5, .03, { basic: true, cast: false }); K.box(bw, '#d8e6ec', .25, 2.4, .05, -7.2 + i * 2.4, 1.5, .05, { basic: true, cast: false }).rotation.z = .35; K.box(bw, '#5a5f68', .06, 2.7, .07, -5.4 + i * 2.4, 1.5, .05, { cast: false }); }
+  K.box(bw, '#e5545a', 7, .7, .05, 0, 3.4, .04); K.sign(bw, txt('sign', 'NO DAYS OFF', 22), 6.8, .6, 0, 3.4, .07, { bg: '#2b2630', fg: '#ffffff', size: .62 });
+  s3SetViewWin(K, sh.walls.right.g, 'sky', 0, 2.3, 8, 2.2, { mull: 4 }); s3SetDisplay(K, sh.walls.left.g, 'chart', 2.4, 1.3, -2, 2.6, .06, 0, { text: 'GAINS' });
+  [[-5, -3.2], [-1.6, -3.2]].forEach(([x, z], i) => s3SetF(K, S, 'squatrack', x, z, 0, { color: i ? '#3c8db3' : '#e5545a' }));
+  [[2.2, -3.6], [4.4, -3.6]].forEach(([x, z]) => s3SetF(K, S, 'gbench', x, z, 0, { place: 'plaza' }));
+  for (let i = 0; i < 4; i++) s3SetF(K, S, 'treadmill', R - 1.3, -2 + i * 1.5, -Math.PI / 2);
+  s3SetF(K, S, 'dbrack', -2, 1.4, 0, { w: 3 }); s3SetF(K, S, 'punchbag', -6.2, 3.2, 0); s3SetF(K, S, 'punchbag', -4.6, 3.2, 0, { color: '#2b2630' });
+  [[0, 3.8], [1.2, 3.8]].forEach(([x, z]) => K.cyl(S, '#2b2630', .15, .3, x, .15, z, 8));
+  s3SetFan(K, S, -2, 4, 0, .7); s3SetFan(K, S, 3, 4, 1, .75);
+  sh.done();
+  P('squat rack', [-3.3, -1.6], Math.PI, { aliases: ['rack', 'squat', 'barbell', 'lift', 'weights', 'bar'], view: .2 });
+  P('bench', [3.3, -2.4], Math.PI, { aliases: ['benchpress', 'press'], view: .3 });
+  P('treadmill', [R - 2.6, .2], Math.PI / 2, { aliases: ['treadmills', 'cardio', 'run', 'running'], view: -.9, r: 3.5 });
+  P('mirror', [0, B + 1.6], Math.PI, { aliases: ['mirrors', 'selfie', 'reflection', 'flex'], view: .15, r: 4 });
+  P('dumbbells', [-2, 2.4], Math.PI, { aliases: ['dumbbell', 'dumbbellrack', 'weightrack', 'curls'] });
+  P('punching bag', [-5.4, 4.6], Math.PI, { aliases: ['bag', 'boxing', 'punch'] });
+  const fl = P('gym floor', [0, .2], Math.PI, { aliases: ['gym', 'floor', 'center', 'everyone'], r: 6 });
+  stand(fl, [[-6.6, -.6, .4], [-.4, -1.2, Math.PI], [2.6, 2.5, -.6], [5.0, -1.6, Math.PI], [-6.8, 1.0, 1.2], [1.0, -1.3, -.4], [3.6, .6, 2.6], [-3.6, 4.6, Math.PI]]);
+  return { home: [0, 1.6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-5, 3], zs: [.2, .5], y: 0 } };
+};
+S3SET_BUILD.podcast = (K, set) => {
+  const { Wd, P, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 8, d: 7, h: 3.2, floor: '#4a3a34', wall: '#2f3540', lines: .6 }), S = sh.S, { B, L, R } = sh;
+  const bw = sh.walls.back.g, pc = set.color ? s3color(set.color, K.pal, '#c0563f') : '#c0563f';
+  [-2.6, 2.6].forEach(x => s3SetF(K, bw, 'panel', x, 1.4, .05, { color: pc }));
+  s3SetF(K, bw, 'onair', 0, 2.65, .08, { text: txt('sign', 'ON AIR', 12) }); K.box(bw, '#e9e4d8', 1.4, .05, .25, 0, 1.6, .12); [0, 1, 2].forEach(i => K.box(bw, pick2(['#f2c14e', '#d8dadc', '#c08a5a'], i), .22, .3, .1, -.4 + i * .4, 1.78, .14));
+  [sh.walls.left.g, sh.walls.right.g].forEach(wg => s3SetF(K, wg, 'panel', 0, 1.3, .05, { color: s3dark(pc, .2) }));
+  K.cyl(S, '#2b2630', .9, .06, 0, .7, -.4, 14); K.cyl(S, '#2b2630', .08, .68, 0, .34, -.4, 6); K.box(S, '#3a2a24', 4.6, .02, 3.2, 0, .012, -.2, { cast: false });
+  s3SetF(K, S, 'armchair', -1.55, -.1, Math.PI / 2 - .35, { color: '#6a4a3a' }); s3SetF(K, S, 'armchair', 1.55, -.1, -Math.PI / 2 + .35, { color: '#3a4a5e' });
+  s3SetF(K, S, 'boommic', -.75, -.4, -Math.PI / 2 - .2); s3SetF(K, S, 'boommic', .75, -.4, Math.PI / 2 + .2);
+  [[-.5, -.2], [.5, -.2]].forEach(([x, z]) => K.cyl(S, '#fbf7ef', .05, .1, x, .78, z, 8));
+  s3SetDisplay(K, S, 'wave', .8, .45, 0, 1.2, -1.15, 0, { stand: .35 });
+  s3SetF(K, S, 'plant', L + .5, B + .5); s3SetF(K, S, 'lamp', R - .5, B + .6); s3SetF(K, S, 'shelf', R - .25, .8, -Math.PI / 2);
+  sh.done();
+  const pl = new K.T3.PointLight(new K.T3.Color('#ffc98a'), 1.4, 8, 1.6); pl.position.set(0, 2.6, .5); Wd.scene.add(pl);
+  P('host chair', [-1.55, -.1], Math.PI / 2 - .35, { aliases: ['host', 'left', 'chair'], view: .9, r: 1.8 });
+  P('guest chair', [1.55, -.1], -Math.PI / 2 + .35, { aliases: ['guest', 'right'], view: -.9, r: 1.8 });
+  P('table', [0, .9], Math.PI, { aliases: ['mics', 'microphone', 'mic', 'podcast', 'studio', 'desk', 'everyone'], r: 2.6, view: 0 });
+  P('on air sign', [0, B + 1.4], Math.PI, { aliases: ['onair', 'sign', 'light'], view: 0 });
+  return { home: [0, 1.4], yaw: Math.PI };
+};
+S3SET_BUILD.cafe = (K, set) => {
+  const { Wd, P, stand, txt, lines } = s3SetCtx(K, set), pal = K.pal, chat = /chat/.test(s3n(set.kind)) || set.chat;
+  const sh = s3SetShell(K, set, { w: 12, d: 9, h: 3.4, floor: '#a8754f', wall: '#efe4cf', lines: .5 }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g; K.box(bw, '#2b2630', 3.4, 1.5, .06, -3, 2.3, .03); s3SetBoard(K, bw, lines('menu', ['MENU', 'OAT LATTE 6', 'COLD BREW 5', 'HUSTLE SHOT 9'], 5, 18), 3.2, 1.3, -3, 2.3, .07, { bg: '#2b2630', fg: '#f3f1e6', colors: ['#f2c14e', '#f3f1e6'] });
+  K.sign(bw, txt('sign', 'DAILY GRIND', 18), 3.4, .6, 2.4, 2.6, .05, { bg: '#efe4cf', fg: '#6b4430', size: .62 });
+  s3SetViewWin(K, sh.walls.left.g, 'sky', 0, 1.7, 6, 2.0, { frame: '#3a2a24' });
+  s3SetF(K, S, 'counter', -2.2, B + 2.0, 0, { w: 4.6, color: '#3a2a24' }); s3SetF(K, S, 'espresso', -3.4, B + 1.95, 0, { y: 1.05 }); s3SetF(K, S, 'pastry', -.6, B + 2.0, 0);
+  s3SetF(K, S, 'counter', -2.2, B + .45, 0, { w: 4.6, color: '#6b4430' });
+  [[1.6, -.6], [4.0, -.6], [1.6, 1.8], [4.0, 1.8]].forEach(([x, z], i) => s3SetF(K, S, 'cafetable', x, z, i % 2 ? .3 : 0, { place: 'plaza' }));
+  K.box(S, '#3a2a24', .5, .06, 5.4, L + .45, 1.05, .8); for (let i = 0; i < 4; i++) s3SetF(K, S, 'stool', L + 1.0, -1.2 + i * 1.3, -Math.PI / 2, { place: 'plaza' });
+  for (let i = 0; i < 4; i++) s3SetPendant(K, S, -3.6 + i * 1.6, 3.4, B + 2.0, pal.awn[i % pal.awn.length]);
+  s3SetFan(K, S, 2.8, 3.4, .6, .9); s3SetF(K, S, 'plant', R - .5, B + .5); s3SetF(K, S, 'plant', R - .5, F - .5);
+  if (chat) { s3SetF(K, S, 'cafetable', L + 2.2, 3.2, Math.PI / 2, { top: '#e9e4d8' }); s3SetF(K, S, 'laptop', L + 2.25, 3.0, Math.PI / 2, { y: .77 }); }
+  sh.done();
+  const ctr = P('counter', [-2.2, B + 3.1], Math.PI, { aliases: ['barista', 'order', 'coffee', 'register', 'cashier', 'espresso'], view: .2,
+    spots: { keeper: { p: [-2.2, B + 1.2], face: 0 }, front: { p: [-2.2, B + 3.0], face: Math.PI }, counter: { p: [-2.2, B + 2.0], y: 1.06 } } });
+  stand(ctr, [[-1.4, B + 3.7, Math.PI - .4], [-.8, B + 4.4, Math.PI - .5], [-.4, B + 5.1, Math.PI - .5], [1, 3.6, Math.PI], [-4.8, 3.6, 2.4]]);
+  P('table', [2.8, .6], Math.PI, { aliases: ['tables', 'seat', 'sit', 'laptop'], r: 3 });
+  P('window seat', [L + 1.6, .8], -Math.PI / 2, { aliases: ['window', 'stools', 'bar'], view: .9 });
+  P('menu', [-3, B + 3.4], Math.PI, { aliases: ['menuboard', 'prices'] });
+  if (chat) P('coffee chat', [L + 2.2, 3.2], Math.PI, { aliases: ['coffeechat', 'chat', 'meeting', 'corner', 'mentor', 'networking'], r: 2.2, view: .7 });
+  return { home: [0, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2.5, 3.5], zs: [.35, .55], y: 0 } };
+};
+S3SET_BUILD.bedroom_5am = (K, set) => {
+  const { Wd, P, txt, lines } = s3SetCtx(K, set), pal = K.pal, dorm = /dorm/.test(s3n(set.kind)) || set.dorm;
+  const sh = s3SetShell(K, set, { w: dorm ? 8 : 7, d: 6, h: 3, floor: dorm ? '#9a8a7a' : '#8a6a52', wall: dorm ? '#e8e2d6' : '#cfc5e6', lines: .5, bg: '#141a30' }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g;
+  s3SetViewWin(K, bw, Wd.set.time ? 'skyline' : 'predawn', 1.4, 1.75, 1.8, 1.4, { frame: '#e8e2d6' });
+  if (dorm) {
+    s3Furn(K, S, 'bed', L + 1.0, B + 1.5, 0, { place: 'bed', color: pal.awn[1] }); s3Furn(K, S, 'bed', R - 1.0, 1.2, Math.PI, { place: 'bed2', color: pal.awn[2] });
+    s3Furn(K, S, 'desk', 1.6, B + .5, 0); s3SetF(K, S, 'ochair', 1.6, B + 1.2, Math.PI); s3Furn(K, S, 'laptop', 1.5, B + .45, 0, { y: .82 }); s3Furn(K, S, 'mug', 2.2, B + .5, 0, { y: .82 });
+    s3Furn(K, S, 'fridge', R - .5, B + .45, 0); s3SetF(K, bw, 'poster', -1.4, .02, 0, { text: txt('poster', 'GRIND', 12), color: pal.awn[0] }); s3SetF(K, sh.walls.left.g, 'poster', 0, .02, 0, { text: txt('poster2', 'CEO MINDSET', 12), color: pal.awn[3] });
+    for (let i = 0; i < 6; i++) K.ico(S, pick2(['#fbf7ef', '#3c8db3', '#e5545a', '#f2c14e'], i), .25, -.6 + (i % 3) * .3, .15, 1.6 + (i / 3 | 0) * .3, { sy: .5 });
+    const bulbs = []; for (let i = 0; i < 12; i++) { const b = K.sph(S, pick2(['#ffd27a', '#ff9a8a', '#9ad0ff'], i), .05, L + .4 + i * .5, 2.6 - .12 * Math.sin(i / 11 * Math.PI), B + .12, { basic: true, cast: false }); s3SetBlink(K, b, 1.6, .7, i / 12); }
+  } else {
+    s3Furn(K, S, 'bed', L + 1.1, B + 1.5, 0, { place: 'bed', color: '#3a4a6e' }); s3SetF(K, S, 'nightstand', L + 2.4, B + .45, 0);
+    s3SetF(K, S, 'alarm', L + 2.4, B + .45, 0, { y: .56, text: set.clock || set.alarm || '5:00' });
+    const ph = K.grp(S, L + 2.55, .57, B + .45); K.box(ph, '#2b2630', .09, .015, .17, 0, 0, 0); const glow = K.box(ph, '#9fd0e6', .08, .016, .15, 0, .003, 0, { basic: true, cast: false }); s3SetBlink(K, glow, 3.5, .25, .4);
+    s3Furn(K, S, 'desk', 1.6, B + .5, 0); s3SetF(K, S, 'ochair', 1.6, B + 1.2, Math.PI); s3Furn(K, S, 'laptop', 1.5, B + .45, 0, { y: .82 }); s3Furn(K, S, 'mug', 2.2, B + .5, 0, { y: .82 });
+    K.box(S, '#2b2630', .3, .12, .12, 2.6, .06, 1); K.box(S, '#2b2630', .3, .12, .12, 2.9, .06, 1.2);   // dumbbells
+    s3SetF(K, bw, 'poster', -1.2, .02, 0, { text: txt('poster', 'WAKE UP', 12), color: '#e5545a' });
+    K.box(sh.walls.right.g, '#c9d8e2', .9, 1.7, .04, .5, 1.25, .03, { basic: true, cast: false }); K.box(sh.walls.right.g, '#e8e2d6', 1.0, 1.8, .03, .5, 1.25, .015);
+  }
+  s3SetFan(K, S, 0, 3, .3, 1.1); s3Furn(K, S, 'rug', 0, .9, 0, { w: 2.6, d: 1.8, color: pal.awn[2] }); s3Furn(K, S, 'lamp', R - .4, F - .5, 0);
+  sh.done();
+  // pre-dawn light: cool blue room, warm lamp (unless the spec chose a time)
+  if (!Wd.set.time) { Wd.hemi.color.set('#7f8fc8'); Wd.hemi.groundColor.set('#3a3048'); Wd.hemi.intensity = .9; Wd.key.color.set('#9fb0ff'); Wd.key.intensity = .45; }
+  const pl = new K.T3.PointLight(new K.T3.Color('#ffc98a'), 1.5, 7, 1.6); pl.position.set(R - .6, 1.6, F - .8); Wd.scene.add(pl);
+  P('bed', [L + 2.3, B + 2.2], -Math.PI / 2, { aliases: ['sleep', 'pillow', 'wake', 'wakeup', 'snooze'], view: .5 });
+  if (!dorm) P('alarm clock', [L + 2.6, B + 1.2], Math.PI, { aliases: ['alarm', 'clock', 'nightstand', 'time', 'phone'], view: .3, r: 1.5 });
+  P('window', [1.4, B + 1.2], Math.PI, { aliases: ['sunrise', 'outside', 'dawn', 'view'], view: .1 });
+  P('desk', [1.6, B + 1.9], Math.PI, { aliases: ['laptop', 'computer', 'work', 'journal', 'study', 'homework'] });
+  if (!dorm) P('mirror', [R - 1.2, .5], Math.PI / 2, { aliases: ['affirmations', 'reflection'], view: -.9 }); else P('mini fridge', [R - 1.4, B + 1.2], Math.PI, { aliases: ['fridge', 'snack', 'ramen'] });
+  P(dorm ? 'dorm' : 'bedroom', [0, .8], Math.PI, { aliases: ['room', 'here', 'everyone', 'center', 'centre'], r: 3.2 });
+  return { home: [0, 1], yaw: Math.PI, lanes: { kind: 'loop', xs: [-1, 1.5], zs: [.6, .8], y: 0 } };
+};
+S3SET_BUILD.dorm_room = (K, set) => S3SET_BUILD.bedroom_5am(K, { ...set, dorm: true });
+S3SET_BUILD.classroom = (K, set) => {
+  const { Wd, P, lines } = s3SetCtx(K, set), pal = K.pal;
+  const sh = s3SetShell(K, set, { w: 12, d: 10, h: 3.3, floor: '#c9a47c', wall: '#e9e2cf', lines: .6 }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g; K.box(bw, '#6b4430', 5.2, 1.9, .05, -.5, 1.75, .03); s3SetBoard(K, bw, lines('board', ['TODAY:', 'HOW TO GET RICH', '(SLOWLY)'], 5, 24), 5, 1.7, -.5, 1.75, .065, { bg: '#2f4a3e', fg: '#f3f1e6', colors: ['#f2c14e', '#f3f1e6'] });
+  [-3.2, 1.6].forEach(z => s3SetViewWin(K, sh.walls.left.g, 'sky', -z, 1.75, 2.0, 1.5, { mull: 2 }));
+  s3SetF(K, sh.walls.right.g, 'poster', -2.5, .02, 0, { text: 'READ', color: pal.awn[1] }); s3SetF(K, sh.walls.right.g, 'poster', 1.5, .02, 0, { text: 'THINK', color: pal.awn[2] });
+  s3Furn(K, S, 'desk', 3.6, B + 1.5, 0); s3SetF(K, S, 'ochair', 3.6, B + .85, 0);
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = -4.2 + i * 2.5, z = B + 3.6 + j * 1.9; s3Furn(K, S, 'desk', x, z, 0); s3Furn(K, S, 'chair', x, z + .65, Math.PI, { place: 'desks', color: pick2(pal.awn, i + j) }); }
+  s3Furn(K, S, 'clock', 3.4, B + .02, 0, { h: 2.8 }); s3SetFan(K, S, -1.5, 3.3, 1, .9); s3SetFan(K, S, 2.5, 3.3, 1, .95);
+  // a paper plane looping over the desks (ambient)
+  if (s3SetAmb(Wd) > 0) { const pp = K.grp(Wd.scene); K.mesh(pp, K.G.cone(3), '#fbf7ef', .3, .5, .08, 0, 0, 0, { rx: Math.PI / 2, cast: false }); s3SetLive(pp); Wd.anims.push(t => { const a = TAU * s3SetU(Wd, t, 7); pp.position.set(Math.sin(a) * 3.6, 2.2 + .3 * Math.sin(2 * a), .8 + Math.cos(a) * 2); pp.rotation.y = a + Math.PI / 2; pp.rotation.z = .4; }); }
+  sh.done();
+  P('board', [-.5, B + 1.4], Math.PI, { aliases: ['blackboard', 'chalkboard', 'whiteboard', 'front', 'lesson'], view: .15 });
+  P('teacher desk', [3.6, B + 2.4], Math.PI, { aliases: ['teacher', 'professor', 'desk'], view: .3 });
+  P('desks', [0, B + 5.6], Math.PI, { aliases: ['students', 'seat', 'seats', 'class', 'everyone'], r: 4.5 });
+  P('window', [L + 1.2, -1], -Math.PI / 2, { aliases: ['windows', 'outside'], view: .9 });
+  return { home: [0, 3.4], yaw: Math.PI };
+};
+S3SET_BUILD.lecture = (K, set) => {
+  const { Wd, P, stand, lines, txt } = s3SetCtx(K, set);
+  const tiers = 6, tz0 = -1.5, td = 1.2, th = .35;
+  const gy = (x, z) => z < tz0 ? 0 : Math.min(tiers, Math.floor((z - tz0) / td) + 1) * th;
+  const sh = s3SetShell(K, set, { w: 16, d: 16, h: 5.6, floor: '#7a5a44', wall: '#d8cbb4', groundY: gy }), S = sh.S, { B, L, R, F } = sh;
+  for (let i = 1; i <= tiers; i++) { const z0 = tz0 + (i - 1) * td; K.box(S, i % 2 ? '#7a5a44' : '#6e5040', sh.w, i * th, F - z0, 0, i * th / 2, (z0 + F) / 2, { cast: false }); }
+  const bw = sh.walls.back.g; K.box(bw, '#fbfbf7', 7.4, 3.6, .04, 0, 3.0, .03, { cast: false }); s3SetBoard(K, bw, lines('slide', ['LECTURE 1', txt('topic', 'THE HUSTLE ECONOMY', 26), 'SUPPLY & DEMAND', '(WILL BE ON EXAM)'], 5, 26), 7.0, 3.3, 0, 3.0, .06, { bg: '#fbfbf7', fg: '#2b2630', colors: ['#3c6e8e', '#2b2630'], arrow: '#c0453f' });
+  [-6, 6].forEach(x => { K.box(bw, '#2f4a3e', 2.6, 1.6, .05, x, 1.9, .03); });
+  s3SetF(K, S, 'lectern', -3.2, B + 2.4, 0, { text: txt('podium', 'ECON 101', 10) }); K.box(S, '#3a2a24', 4, .8, .9, 2.8, .4, B + 2.6);
+  for (let i = 1; i <= tiers; i++) { const z = tz0 + (i - 1) * td + .35, y = i * th; [-4.4, 4.4].forEach(cx => { K.box(S, '#a8754f', 6, .06, .4, cx, y + .74, z - .35); K.box(S, '#6e5040', 6, .7, .05, cx, y + .37, z - .55); s3SetF(K, S, 'gateseats', cx, z + .25, 0, { n: 9, color: '#8a2f3a', y }); }); }
+  // a projector light cone flicker, a fan
+  s3SetFan(K, S, 0, 5.6, 0, 1);
+  sh.done();
+  Wd.seats.forEach(s => { if (!s.place) s.place = 'plaza'; });
+  P('podium', [-3.2, B + 3.2], Math.PI, { aliases: ['lectern', 'professor', 'stage', 'front', 'teacher', 'speaker'], view: .2 });
+  P('screen', [0, B + 2.2], Math.PI, { aliases: ['slide', 'slides', 'projector', 'board'], view: 0, r: 4 });
+  const ais = P('aisle', [0, 2], Math.PI, { aliases: ['stairs', 'steps', 'seats', 'students', 'everyone', 'hall', 'lecturehall'], r: 6 });
+  stand(ais, [[0, -1, Math.PI], [-.3, 1.2, Math.PI], [.3, 3.8, Math.PI], [-7.4, -2, 0], [7.4, -2.2, 0], [-1, B + 3.6, 0], [1.6, B + 3.4, Math.PI], [-.2, 6, Math.PI]]);
+  return { home: [0, -2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6, 6], zs: [-3.0, -2.6], y: 0 } };
+};
+S3SET_BUILD.garage = (K, set) => {
+  const { Wd, P, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 12, d: 9, h: 3.8, floor: '#8a8f96', wall: '#d8d6d0', ceiling: true, panelGap: 3, panelC: '#f8fbff', tiles: 3 }), S = sh.S, { B, L, R, F } = sh;
+  K.mesh(S, K.G.circ(14), '#5a5f68', 1.2, .9, 1, -2.5, .035, 1.8, { rx: -Math.PI / 2, cast: false });   // oil stain
+  // roller door in the back wall: rolls up and down slowly; outside light behind it
+  const bw = sh.walls.back.g; K.box(bw, '#e9eef2', 5.4, 3.0, .02, 1.5, 1.5, -.25, { basic: true, cast: false }); K.box(bw, '#5a5f68', 5.6, .3, .3, 1.5, 3.2, .15);
+  const rd = K.grp(bw, 1.5, 3.0, .08); for (let i = 0; i < 10; i++) K.box(rd, i % 2 ? '#c9ccd2' : '#b8bcc2', 5.3, .3, .05, 0, -.15 - i * .3, 0); s3SetLive(rd);
+  Wd.anims.push(t => { const u = s3SetAmb(Wd) > 0 ? .5 + .5 * Math.sin(TAU * s3SetU(Wd, t, 16)) : .6; rd.scale.y = .25 + .75 * u; });
+  // tool wall: pegboard with tool silhouettes; workbench; tool chest; tyres; sign
+  const lw = sh.walls.left.g; K.box(lw, '#c9a47c', 4, 1.8, .04, 0, 1.9, .03); for (let i = 0; i < 12; i++) { const tx = -1.7 + (i % 6) * .68, ty = 2.4 - (i / 6 | 0) * .8; K.box(lw, pick2(['#e5545a', '#2b2630', '#3c8db3', '#f2c14e'], i), .08, .5 - (i % 3) * .1, .05, tx, ty, .07, { cast: false }); K.box(lw, '#2b2630', .22, .07, .05, tx, ty + .25 - (i % 3) * .05, .07, { cast: false }); }
+  s3SetF(K, S, 'counter', L + .5, 0, Math.PI / 2, { w: 3.6, color: '#5a5f68', top: '#a8754f' }); s3Furn(K, S, 'desklamp', L + .5, .9, Math.PI / 2, { y: 1.06 });
+  K.box(S, '#d4574e', 1.2, 1.1, .6, L + .45, .55, -3); for (let i = 0; i < 4; i++) K.box(S, '#c9ccd2', 1.1, .02, .02, L + .76, .2 + i * .25, -3, { cast: false });
+  [[R - .8, 3.2], [R - .8, 2.4]].forEach(([x, z], k) => { for (let i = 0; i < 3 - k; i++) { const ty = K.cyl(S, '#2b2630', .38, .26, x, .14 + i * .27, z, 10); K.cyl(S, '#5a5f68', .2, .27, x, .14 + i * .27, z, 6); } });
+  K.box(sh.walls.right.g, '#2b2630', 3.4, .6, .05, 0, 2.8, .04); K.sign(sh.walls.right.g, txt('sign', 'GARAGE NO. 1', 16), 3.2, .5, 0, 2.8, .08, { bg: '#2b2630', fg: '#f2c14e', size: .6, basic: true });
+  // fluorescent tube flicker
+  const tube = K.box(S, '#f8fbff', 1.6, .06, .1, 0, 3.7, 1.5, { basic: true, cast: false }); s3SetBlink(K, tube, 2.3, .93, .2);
+  K.cyl(S, '#5a5f68', 2.3, .1, 1.5, .05, -.3, 20);   // turntable
+  sh.done();
+  const sc = s3SetPlaceVehicle(K, set.car || 'supercar', 1.5, -.3, .5, { name: 'supercar', color: set.carColor, spin: set.turntable === false ? 0 : 24, aliases: ['lambo', 'sportscar', 'dreamcar'] });
+  P('tool wall', [L + 1.4, 0], -Math.PI / 2, { aliases: ['tools', 'workbench', 'bench', 'pegboard', 'fix'], view: .9 });
+  P('roller door', [1.5, B + 1.6], Math.PI, { aliases: ['door', 'garagedoor', 'exit', 'driveway', 'outside'], view: .2 });
+  P('tires', [R - 1.8, 2.8], Math.PI / 2, { aliases: ['tyres', 'wheels'], view: -.6 });
+  P('garage', [0, 2.6], Math.PI, { aliases: ['center', 'centre', 'everyone', 'here', 'showroom'], r: 4.5 });
+  return { home: [-1.5, 2.8], yaw: Math.PI, lanes: { kind: 'loop', xs: [-3, 3], zs: [3.2, 3.5], y: 0 } };
+};
+S3SET_BUILD.bank = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 16, d: 13, h: 4.6, floor: '#e9e4d8', wall: '#efe9df', ceiling: '#e2dccf', tiles: 1.6, lines: 1.6, base: '#7a5a44' }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g; K.box(bw, '#2b3a4e', 8, .8, .06, 0, 3.9, .03); K.sign(bw, txt('sign', 'FIRST BANK OF TOWN', 24), 7.8, .7, 0, 3.9, .07, { bg: '#2b3a4e', fg: '#e8c870', size: .55 });
+  s3SetF(K, S, 'teller', -1.5, B + 2.2, 0, { n: 3 });
+  const qn = K.grp(bw, 4.6, 3.0, .06); const nums = [0, 1, 2, 3].map(i => { const m = K.sign(qn, `NOW SERVING ${(+set.number || 41) + i}`, 2.4, .4, 0, 0, 0, { bg: '#1b1820', fg: '#ff4a3a', size: .55, basic: true }); s3SetLive(m); m.visible = !i; return m; });
+  Wd.anims.push(t => { const k = s3SetAmb(Wd) > 0 ? Math.floor(s3SetU(Wd, t, 16) * 4) : 0; nums.forEach((m, i) => { m.visible = i === k; }); });
+  s3SetF(K, sh.walls.right.g, 'vault', -2.5, .12, 0); s3SetF(K, S, 'atm', L + .35, 2.6, Math.PI / 2, { text: txt('atm', 'ATM', 10) }); s3SetF(K, S, 'atm', L + .35, 3.8, Math.PI / 2, { text: txt('atm', 'ATM', 10) });
+  [-5, 5].forEach(x => [-1, 3].forEach(z => s3SetF(K, S, 'column', x, z, 0, { h: 4.6 })));
+  s3SetF(K, S, 'stanchion', -3.2, 0, 0, { n: 5 }); s3SetF(K, S, 'stanchion', -3.2, 1.4, 0, { n: 5 });
+  K.box(S, '#8a2f3a', 3, .02, 6, 0, .035, 3.2, { cast: false }); s3Furn(K, S, 'clock', 3.2, B + .03, 0, { h: 3.3 }); s3SetF(K, S, 'plant', R - .6, F - .6); s3SetF(K, S, 'plant', L + .6, F - .6);
+  sh.done();
+  const tl = P('teller', [-1.5, B + 3.4], Math.PI, { aliases: ['counter', 'cashier', 'window', 'loan', 'deposit', 'banker'], view: .2,
+    spots: { keeper: { p: [-1.5, B + 1.4], face: 0 }, front: { p: [-1.5, B + 3.1], face: Math.PI }, counter: { p: [-1.5, B + 2.2], y: 1.15 } } });
+  stand(tl, [[-2.6, .7, Math.PI / 2], [-1.5, .7, Math.PI / 2], [-.4, .7, Math.PI / 2], [.7, .7, Math.PI / 2], [-6.6, 4.6, 1], [6.2, 2, -1.6], [2.5, 4.8, Math.PI]]);
+  P('atm', [L + 1.3, 3.2], -Math.PI / 2, { aliases: ['cash', 'cashmachine', 'withdraw', 'money'], view: .9, r: 2 });
+  P('vault', [R - 1.6, 2.5], Math.PI / 2, { aliases: ['safe', 'gold', 'money'], view: -.9 });
+  P('lobby', [0, 3], Math.PI, { aliases: ['bank', 'everyone', 'center', 'centre', 'door', 'entrance'], r: 5 });
+  return { home: [0, 3.6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 3], zs: [2.6, 3] } };
+};
+S3SET_BUILD.airport = (K, set) => {
+  const { Wd, P, stand, txt, lines } = s3SetCtx(K, set), pal = K.pal;
+  const sh = s3SetShell(K, set, { w: 18, d: 12, h: 4.4, floor: '#b8bcc2', wall: '#e9eef2', ceiling: '#dfe3e8', tiles: 1.5, open: ['back'] }), S = sh.S, { B, L, R, F } = sh;
+  // window wall onto the apron: mullions + glass; a parked plane, planes taking off behind
+  const wg = K.grp(Wd.scene, 0, 0, B); for (let i = 0; i <= 9; i++) K.box(wg, '#5a5f68', .12, 4.4, .14, L + i * 2, 2.2, 0); K.box(wg, '#5a5f68', 18, .14, .14, 0, 4.35, 0); K.box(wg, '#5a5f68', 18, .4, .2, 0, .2, 0); K.mesh(wg, K.G.box(), s3SetGlass(K, '#cfe6ee', .18), 18, 4.2, .04, 0, 2.2, 0, { cast: false }); s3Bake(K, wg); s3Reg(Wd, wg);
+  const ap = K.grp(Wd.scene); K.box(ap, '#8a8f96', 200, .05, 60, 0, -.02, B - 30, { cast: false }); for (let x = -40; x < 40; x += 6) K.box(ap, '#f2c14e', 3, .02, .2, x, .02, B - 22, { cast: false }); s3Bake(K, ap);
+  const pk = s3SetPlane(K, Wd.scene, 1.1, { lights: true }); pk.position.set(3, 1.6, B - 12); pk.rotation.y = -Math.PI / 2 + .3;
+  const jb = K.grp(Wd.scene, 7.6, 0, B - 3.5); K.box(jb, '#c9ccd2', 2.4, 2.6, 5, 0, 2.6, 0); K.box(jb, '#5a5f68', .3, 1.3, .3, 0, .65, 1); s3Bake(K, jb);
+  const to = s3SetPlane(K, Wd.scene, 1, { accent: pal.awn[0] }); s3SetPass(K, to, [-120, 2, B - 40], [120, 40, B - 40], 18, { run: .55 });
+  // gate desk + departures board (spec text), seats, carpet, luggage
+  s3SetF(K, S, 'counter', 5.5, -1.6, 0, { w: 3, color: '#3c6e8e' }); s3SetDisplay(K, S, 'dept', 1.6, .5, 5.5, 2.1, -2.2, 0, { stand: 1 });
+  K.box(S, '#2b2630', 3.2, 1.1, .1, -5.5, 3.3, -3.2); s3SetBoard(K, S, lines('board', [txt('gate', 'GATE 12', 10) + '  ' + txt('flight', 'TO: SUCCESS', 16), 'BOARDING NOW', 'GROUP: HUSTLERS'], 3, 28), 3.0, 1.0, -5.5, 3.3, -3.14, { bg: '#1b1820', fg: '#f2c14e', colors: ['#f2c14e', '#4fd18b', '#e8eef2'], basic: true });
+  [[-6, .4], [-6, 2.6], [-1.6, .4], [-1.6, 2.6]].forEach(([x, z], i) => { s3SetF(K, S, 'gateseats', x, z, i % 2 ? Math.PI : 0, { n: 6, place: 'plaza', color: '#3c6e8e' }); });
+  K.box(S, '#5a6a8a', 14, .02, 1.6, -1, .035, 4.6, { cast: false }); for (let i = 0; i < 3; i++) K.cham(S, pick2(pal.awn, i), .45, .6, .25, -3 + i * 2.8, .35, 1.5);
+  sh.done();
+  const gd = P('gate desk', [5.5, -.4], Math.PI, { aliases: ['gate', 'desk', 'boarding', 'counter', 'agent', 'checkin'], view: .2,
+    spots: { keeper: { p: [5.5, -2.3], face: 0 }, front: { p: [5.5, -.6], face: Math.PI }, counter: { p: [5.5, -1.6], y: 1.06 } } });
+  stand(gd, [[5.2, .3, Math.PI], [5, 1.0, Math.PI], [4.8, 1.7, Math.PI], [8, 3, -1.2], [-8, 4.4, 1.6], [1.2, 4.2, Math.PI], [-3.8, 1.5, 1.6]]);
+  P('seats', [-3.8, 1.5], Math.PI, { aliases: ['waiting', 'wait', 'seat', 'everyone', 'lounge'], r: 4.5 });
+  P('window', [0, B + 1.2], Math.PI, { aliases: ['planes', 'plane', 'runway', 'outside', 'apron'], view: .1, r: 4 });
+  P('departures board', [-5.5, -1.8], Math.PI, { aliases: ['board', 'departures', 'screen', 'flight'], view: .2 });
+  P('jet bridge', [7.6, B + 1.2], Math.PI, { aliases: ['jetbridge', 'boardingdoor', 'door', 'board'], view: -.3 });
+  return { home: [0, 3.8], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6, 6], zs: [4.2, 4.6] } };
+};
+S3SET_BUILD.jet = (K, set) => {
+  const { Wd, P, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 3.6, d: 12, h: 2.4, floor: '#3a2a24', wall: '#f2ede4', ceiling: '#f6f2ea', panelGap: 2, open: [], bg: '#9fd0ec', outside: '#cfe6f2' }), S = sh.S, { B, L, R, F } = sh;
+  K.box(S, '#5a4a6e', 1.2, .02, 11, 0, .035, 0, { cast: false });
+  [sh.walls.left.g, sh.walls.right.g].forEach(wg => { for (let i = 0; i < 6; i++) { const lz = -4.5 + i * 1.8; K.box(wg, '#d8d2c6', .62, .82, .04, lz, 1.35, .02, { cast: false }); K.mesh(wg, K.G.plane(), s3SetScreen(K, 'sky', { P: 4 }), .48, .66, 1, lz, 1.35, .045, { cast: false, recv: false }); } });
+  [-3.6, -1.6, 2.2].forEach((z, j) => [-1, 1].forEach(sd => { s3SetF(K, S, 'recliner', sd * 1.05, z - .5, 0, { place: 'plaza' }); s3SetF(K, S, 'recliner', sd * 1.05, z + 1.1, Math.PI, { place: 'plaza' }); K.box(S, '#6b4430', .7, .05, .6, sd * 1.05, .7, z + .3); }));
+  [-1.6].forEach(z => [-.9, 1.1].forEach(x => { K.cyl(S, '#e8f4f8', .035, .18, x, .82, z + .3, 6); K.cyl(S, '#f2c14e', .03, .08, x, .77, z + .3, 6); }));
+  K.box(S, '#6b4430', 3.4, 1.0, .7, 0, .5, B + .5); K.box(sh.walls.back.g, '#2b2630', 1.4, .5, .05, 0, 1.8, .03); K.sign(sh.walls.back.g, txt('sign', 'WELCOME ABOARD', 16), 1.3, .4, 0, 1.8, .06, { bg: '#2b2630', fg: '#e8c870', size: .55, basic: true });
+  K.box(sh.walls.front.g, '#d8d2c6', .9, 1.9, .05, 0, .95, .03);
+  sh.done();
+  // gentle cabin roll (turbulence) on the whole interior? keep the floor still: sway the drinks instead
+  P('seat', [1.05, -2.6], Math.PI, { aliases: ['recliner', 'windowseat', 'chair', 'leather'], view: .3, r: 1.8 });
+  P('aisle', [0, 1.5], Math.PI, { aliases: ['cabin', 'jet', 'plane', 'everyone', 'center', 'privatejet'], r: 3.5, view: 0 });
+  P('galley', [0, B + 1.4], Math.PI, { aliases: ['bar', 'champagne', 'drinks', 'kitchen'], view: 0 });
+  P('cockpit door', [0, F - 1], 0, { aliases: ['cockpit', 'door', 'pilot', 'front'], view: Math.PI });
+  P('window', [-1.2, .7], -Math.PI / 2, { aliases: ['windows', 'clouds', 'sky', 'view'], view: .6 });
+  return { home: [0, 1.6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-.2, .2], zs: [.25, .3] } };
+};
+S3SET_BUILD.library = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 16, d: 13, h: 5, floor: '#8a6a52', wall: '#e8dcc4', ceiling: '#d8ccb4', panelC: '#fff3d8', lines: .8 }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g; [-5.5, 0, 5.5].forEach(x => { s3SetViewWin(K, bw, 'sky', x, 2.6, 2.4, 3.2, { frame: '#6b4430', mull: 2 }); K.mesh(bw, K.G.circ(14, 0, Math.PI), '#6b4430', 2.6, 2.6, 1, x, 4.2, .03, { cast: false }); K.mesh(bw, K.G.circ(14, 0, Math.PI), s3mix(Wd.tod.sky, '#ffffff', .3), 2.3, 2.3, 1, x, 4.22, .04, { basic: true, cast: false }); });
+  [-2.75, 2.75].forEach(x => s3SetF(K, bw, 'bookshelf', x, .22, 0, { w: 2.8, h: 3.4 }));
+  [sh.walls.left.g, sh.walls.right.g].forEach(wg => [-4, -1.2, 1.6, 4.4].forEach(lx => s3SetF(K, wg, 'bookshelf', lx, .22, 0, { w: 2.6, h: 3.6 })));
+  [-3.2, 3.2].forEach(x => [-1.5, 2].forEach(z => s3SetF(K, S, 'bookshelf', x, z, Math.PI / 2, { w: 2.4, h: 2.2 })));
+  [[0, -2.4], [0, .6], [0, 3.6]].forEach(([x, z]) => s3SetF(K, S, 'readtable', x, z, 0, { w: 3.6, place: 'plaza' }));
+  s3SetF(K, S, 'counter', -5.5, 4.4, 0, { w: 2.6, color: '#6b4430' }); K.ico(S, '#3c8db3', .25, 6.2, 1.2, 4.6); K.cyl(S, '#6b4430', .05, 1, 6.2, .5, 4.6, 5);
+  sh.done();
+  s3SetFall(K, 0, 1, 6, 6, { colors: ['#fbf7ef'], paper: true, P: 9, h: 4.5, size: .14 });
+  P('reading tables', [0, -.9], Math.PI, { aliases: ['table', 'tables', 'study', 'studying', 'books', 'everyone', 'read'], r: 4.5 });
+  P('stacks', [-5, 0], -Math.PI / 2, { aliases: ['bookshelf', 'bookshelves', 'shelves', 'shelf', 'aisle'], view: .9 });
+  const desk = P('front desk', [-5.5, 3.2], Math.PI, { aliases: ['librarian', 'checkout', 'desk', 'counter'], spots: { keeper: { p: [-5.5, 5.2], face: Math.PI }, front: { p: [-5.5, 3.3], face: 0 } } });
+  stand(desk, [[-5.3, 2.6, 0], [-5.1, 1.9, 0], [6, 3.6, -1], [-6.6, -4.6, Math.PI], [6.6, -4, Math.PI], [1.8, 5.2, Math.PI], [-1.8, 5.3, Math.PI]]);
+  P('window', [0, B + 1.3], Math.PI, { aliases: ['windows', 'light'], view: 0 });
+  return { home: [0, 5], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 2], zs: [5.2, 5.5] } };
+};
+S3SET_BUILD.career_fair = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal;
+  const sh = s3SetShell(K, set, { w: 22, d: 16, h: 6, floor: '#6a7a8e', wall: '#e9e4d8', ceiling: '#dfdcd4', panelGap: 4, tiles: 2, lines: 2 }), S = sh.S, { B, L, R, F } = sh;
+  const bw = sh.walls.back.g; K.box(bw, pal.awn[1], 12, 1.4, .05, 0, 4.4, .03); K.sign(bw, txt('sign', 'CAREER FAIR', 24), 11.6, 1.2, 0, 4.4, .07, { bg: pal.awn[1], fg: '#ffffff', size: .6 });
+  const names = s3SetLines(set.booths, ['NOVA LABS', 'BLUEFIN CAPITAL', 'PIXELWORKS', 'GREENLEAF CO.', 'ORBITAL AI', 'SUMMIT PARTNERS', 'BRIGHTPATH', 'RIVERSTONE'], 8, 18);
+  const spots = [[-7.5, -5.4, 0], [-2.5, -5.4, 0], [2.5, -5.4, 0], [7.5, -5.4, 0], [-7.5, 2.6, 0], [-2.5, 2.6, 0], [2.5, 2.6, 0], [7.5, 2.6, 0]];
+  spots.forEach(([x, z, ry], i) => { s3SetF(K, S, 'booth', x, z, ry, { text: names[i % names.length], color: pick2(pal.awn.concat(['#2f4858', '#8a6fb0']), i), tag: pick2(['NOW HIRING', 'INTERNSHIPS', 'FREE SWAG', 'APPLY TODAY'], i) }); });
+  sh.done();
+  const pl = (i) => { const [x, z] = spots[i]; return [x, z + 1.4]; };
+  names.slice(0, 8).forEach((n, i) => { const [x, z] = spots[i]; P(n, pl(i), Math.PI, { aliases: ['booth' + (i + 1)], view: .2, spots: { keeper: { p: [x, z - .6], face: 0 }, front: { p: pl(i), face: Math.PI } } }); });
+  const hall = P('booths', [0, -1.2], Math.PI, { aliases: ['booth', 'fair', 'careerfair', 'recruiters', 'recruiter', 'everyone', 'hall', 'aisle'], r: 7 });
+  stand(hall, spots.map(([x, z], i) => [x + .5, z + 1.8, Math.PI + .3]).concat(spots.slice(0, 4).map(([x, z]) => [x - .7, z + 2.0, Math.PI - .3])));
+  return { home: [0, -1.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-9, 9], zs: [.4, .9] } };
+};
+S3SET_BUILD.boardroom = (K, set) => {
+  const { Wd, P, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 10, d: 10, h: 3.4, floor: '#4a3a34', wall: '#e9e4d8', ceiling: true, panelGap: 2.5, lines: .7 }), S = sh.S, { B, L, R, F } = sh;
+  s3SetViewWin(K, sh.walls.left.g, 'haze', 0, 1.7, 8.6, 3.0, { mull: 4, frame: '#3a3f4a' });
+  const bw = sh.walls.back.g; s3SetDisplay(K, bw, 'chart', 3.4, 1.9, 0, 1.75, .06, 0, { text: txt('screen', 'Q4: UP ONLY', 14) }); K.box(bw, '#3a2a24', 4, .8, .5, 0, .4, .25);
+  s3SetF(K, S, 'boardtable', 0, .6, 0, { w: 5.2 });
+  for (let i = 0; i < 4; i++) { K.cyl(S, '#e8f4f8', .04, .2, -.4 + (i % 2) * .8, .9, -1 + i * .9, 6); K.box(S, '#fbf7ef', .3, .01, .4, (i % 2 ? .45 : -.45), .81, -.8 + i * .9, { cast: false }); }
+  s3SetF(K, S, 'plant', R - .6, B + .6); s3SetF(K, S, 'plant', R - .6, F - .6); K.sign(sh.walls.right.g, txt('sign', 'NORTHSTAR HOLDINGS', 22), 3.6, .45, 0, 2.6, .04, { bg: '#e9e4d8', fg: '#2b3a4e', size: .6 });
+  sh.done();
+  P('table', [0, 3.9], Math.PI, { aliases: ['boardroom', 'meeting', 'board', 'everyone', 'center', 'investors'], r: 3.8, view: 0 });
+  P('head of the table', [0, -2.8], 0, { aliases: ['head', 'ceo', 'chair', 'boss'], view: Math.PI - .3 });
+  P('screen', [0, B + 1.6], Math.PI, { aliases: ['presentation', 'chart', 'slides', 'tv', 'pitch'], view: .15 });
+  P('window', [L + 1.2, 0], -Math.PI / 2, { aliases: ['windows', 'skyline', 'view', 'city'], view: .9 });
+  return { home: [2.2, 3.6], yaw: Math.PI };
+};
+S3SET_BUILD.elevator = (K, set) => {
+  const { Wd, P, txt } = s3SetCtx(K, set), sc = Wd.scene;
+  const sh = s3SetShell(K, set, { w: 10, d: 9, h: 4, floor: '#c9c3b8', wall: '#e9e4d8', tiles: 1.5, lines: 1.5 }), S = sh.S, { B, L, R, F } = sh;
+  // the car stands open-fronted against the back wall: walls, mirror, rail, button panel; ceiling and doors are separate occluders
+  const cz = B + 1.25, cw = 2.6, cd = 2.3, ch = 2.8;
+  const cg = K.grp(sc, 0, 0, cz); K.box(cg, '#b8bcc2', cw, .08, cd, 0, .04, 0, { cast: false }); [-1, 1].forEach(sd => K.box(cg, '#c9ccd2', .1, ch, cd, sd * cw / 2, ch / 2, 0, { cast: false }));
+  K.box(cg, '#a9c2cf', cw - .2, 2.2, .04, 0, 1.4, -cd / 2 + .06, { basic: true, cast: false }); [-1, 1].forEach(sd => K.box(cg, '#c9a23a', .05, .05, cd - .3, sd * (cw / 2 - .1), .95, 0));
+  K.box(cg, '#2b2630', .22, .5, .04, cw / 2 - .08, 1.3, .7); for (let i = 0; i < 6; i++) K.sph(cg, '#f2c14e', .025, cw / 2 - .1, 1.15 + i * .06, .68, { basic: true, cast: false });
+  s3Bake(K, cg); s3Reg(Wd, cg, { solid: false });
+  const cc = K.grp(sc, 0, ch, cz); K.box(cc, '#d8dadc', cw + .2, .12, cd + .1, 0, .06, 0, { cast: false }); K.box(cc, '#f6f7f0', 1.2, .02, .8, 0, -.01, 0, { basic: true, cast: false }); s3Bake(K, cc); s3Reg(Wd, cc, { solid: false });
+  const fr = K.grp(sc, 0, 0, cz + cd / 2 + .05); K.box(fr, '#9aa3ad', .3, ch + .3, .14, -cw / 2 - .1, (ch + .3) / 2, 0); K.box(fr, '#9aa3ad', .3, ch + .3, .14, cw / 2 + .1, (ch + .3) / 2, 0); K.box(fr, '#9aa3ad', cw + .5, .4, .14, 0, ch + .2, 0); s3Bake(K, fr); s3Reg(Wd, fr, { solid: false });
+  const dg = K.grp(sc, 0, 0, cz + cd / 2 + .1), ds = [1, -1].map(sd => { const m = K.box(dg, '#c9ccd2', cw / 2, ch, .05, sd * cw / 4, ch / 2, 0, { cast: false }); s3SetLive(m); return m; }); s3Reg(Wd, dg, { solid: false });
+  const open = set.doors === 'open' ? () => 1 : set.doors === 'closed' ? () => 0 : t => s3SetAmb(Wd) > 0 ? sst(s3SetU(Wd, t, 12) / .12) * (1 - sst((s3SetU(Wd, t, 12) - .62) / .12)) : 1;
+  Wd.anims.push(t => { const o = open(t); ds.forEach((m, i) => { m.position.x = (i ? -1 : 1) * (cw / 4 + o * cw * .48); }); });
+  // floor indicator above the car (counts while the doors are shut)
+  const fl = []; for (let n = 0; n < 6; n++) { const m = K.sign(fr, String((+set.floor0 || 1) + n * 7), .5, .3, 0, ch + .2, .08, { bg: '#1b1820', fg: '#ff9a3a', size: .7, basic: true }); s3SetLive(m); fl.push(m); }
+  Wd.anims.push(t => { const i = Math.min(5, Math.floor(s3SetU(Wd, t, 12) * 7)); fl.forEach((m, j) => { m.visible = j === (s3SetAmb(Wd) > 0 ? i : 0); }); });
+  // a second (closed) elevator in the side wall, lobby sign, desk, plants
+  const lw = sh.walls.left.g; K.box(lw, '#9aa3ad', 2.8, 3.1, .06, 1, 1.55, .02); [1, -1].forEach(sd => K.box(lw, '#c9ccd2', 1.1, 2.6, .06, 1 + sd * .56, 1.3, .07));
+  K.sign(sh.walls.back.g, txt('sign', 'LOBBY', 16), 2.2, .45, -3.4, 2.8, .04, { bg: '#e9e4d8', fg: '#2b3a4e', size: .6 }); s3SetF(K, S, 'plant', L + .6, B + .6); s3SetF(K, S, 'plant', R - .6, B + .6);
+  s3SetF(K, S, 'counter', R - 1.2, 2, -Math.PI / 2, { w: 2.4, color: '#2b3a4e' });
+  sh.done();
+  P('elevator', [0, cz + .1], 0, { aliases: ['lift', 'inside', 'elevatorpitch', 'pitch', 'car'], view: 0, r: 1.6 });
+  P('elevator doors', [0, cz + 2.4], Math.PI, { aliases: ['doors', 'wait', 'button', 'outside'], view: .3 });
+  P('lobby', [0, 2.2], Math.PI, { aliases: ['entrance', 'everyone', 'center', 'centre', 'hall', 'reception'], r: 4 });
+  return { home: [0, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 2], zs: [2.8, 3.1] } };
+};
+S3SET_BUILD.server_room = (K, set) => {
+  const { Wd, P, txt } = s3SetCtx(K, set);
+  const sh = s3SetShell(K, set, { w: 12, d: 10, h: 3.4, floor: '#c9ccd2', wall: '#3a4250', ceiling: '#2b3038', panelC: '#cfe6ff', tiles: .6, lines: .6, base: '#2b3038' }), S = sh.S, { B, L, R, F } = sh;
+  const ledG = [0, 1, 2, 3].map(() => K.grp(Wd.scene)), leds = { push: () => { } };
+  [-3.2, 0, 3.2].forEach((rx, j) => { const rg = K.grp(Wd.scene); for (let i = 0; i < 6; i++) { const z = B + 1.6 + i * .7; K.box(rg, '#23262e', .8, 2.3, .66, rx, 1.15, z); for (let u = 0; u < 7; u++) { K.box(rg, '#33373f', .02, .22, .6, rx + .41, .35 + u * .28, z, { cast: false }); [0, 1, 2].forEach(q => { K.box(ledG[(i * 7 + u * 3 + q + j) % 4], pick2(['#4fd18b', '#4fd18b', '#f2c14e', '#7fc8f8', '#e5545a'], i * 13 + u * 5 + q + j), .02, .03, .03, rx + .42, .4 + u * .28, z - .2 + q * .1, { basic: true, cast: false }); }); } } s3Bake(K, rg); s3Reg(Wd, rg); });
+  ledG.forEach((lg, i) => { s3Bake(K, lg); s3SetBlink(K, lg, .5 + i * .17, .55, i * .23); });
+  // glass door in the front wall, a console, cables in the ceiling tray
+  K.mesh(sh.walls.front.g, K.G.box(), s3SetGlass(K, '#cfe6ee', .3), 1.4, 2.4, .05, 3.6, 1.2, .03, { cast: false }); K.box(sh.walls.front.g, '#9aa3ad', 1.5, .08, .08, 3.6, 2.44, .03);
+  s3SetF(K, S, 'odesk', R - 1.2, 2.6, -Math.PI / 2, { mon: 2, screens: ['code', 'wave'] }); s3SetF(K, S, 'ochair', R - 1.95, 2.6, Math.PI / 2);
+  K.sign(sh.walls.back.g, txt('sign', 'SERVER ROOM', 18), 2.6, .4, 3.6, 2.8, .04, { bg: '#2b3038', fg: '#7fc8f8', size: .6, basic: true });
+  s3SetF(K, S, 'acunit', L + .9, 3.4, 0);
+  sh.done();
+  Wd.hemi.color.set('#cfe0ff');
+  P('racks', [1.6, 1.2], Math.PI, { aliases: ['servers', 'server', 'rack', 'cloud', 'data'], r: 3.5, view: .25 });
+  P('console', [R - 2.6, 2.6], -Math.PI / 2, { aliases: ['desk', 'terminal', 'computer', 'monitor'], view: -.6 });
+  P('glass door', [3.6, F - 1.2], 0, { aliases: ['door', 'entrance', 'exit'], view: Math.PI - .4 });
+  P('server room', [0, 3.2], Math.PI, { aliases: ['room', 'everyone', 'center', 'centre', 'here'], r: 4 });
+  return { home: [0, 3.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-3, 3], zs: [3.6, 3.8] } };
+};
+S3SET_BUILD.mansion = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene;
+  const S = s3SetOutdoor(K, set, { ground: '#8fbf5a' });
+  K.box(S, '#d8d2c6', 7, .04, 18, -6, .02, 5, { cast: false }); K.box(S, '#d8d2c6', 14, .04, 4, 0, .021, -1.2, { cast: false });
+  for (let z = -3; z < 14; z += 1) K.box(S, '#c9c3b8', 7, .005, .04, -6, .045, z, { cast: false });
+  // the house: two stacked white volumes, big lit glass, flat roofs, side balcony
+  const hg = K.grp(sc, 0, 0, -8), wall = '#f4f2ec', dk = '#2b2630';
+  K.box(hg, wall, 16, 3.6, 8, 0, 1.8, 0); K.box(hg, s3dark(wall, .1), 16.4, .25, 8.4, 0, 3.7, 0); K.box(hg, wall, 10, 3.2, 7, 3, 5.3, -.3); K.box(hg, s3dark(wall, .1), 10.4, .25, 7.4, 3, 7.0, -.3);
+  const gl = Wd.lit > .3 ? '#ffd9a0' : '#7fa6bf'; K.box(hg, gl, 5, 2.6, .06, -5, 1.6, 4.02, { basic: Wd.lit > .3, cast: false }); K.box(hg, gl, 4, 2.6, .06, 5, 1.6, 4.02, { basic: Wd.lit > .3, cast: false }); K.box(hg, gl, 8, 2.2, .06, 3, 5.2, 3.22, { basic: Wd.lit > .3, cast: false });
+  for (let i = 0; i < 4; i++) K.box(hg, dk, .08, 2.6, .08, -7.5 + i * 1.66, 1.6, 4.05, { cast: false });
+  K.box(hg, '#6b4430', 1.6, 2.8, .1, -.5, 1.4, 4.03); K.box(hg, '#c9a23a', .06, .9, .06, .1, 1.4, 4.1);
+  K.box(hg, '#e9e6de', 4.2, .2, 2.0, 5, 3.6, 5.0); for (let i = 0; i <= 8; i++) K.box(hg, dk, .04, 1, .04, 3 + i * .5, 4.2, 5.95); K.box(hg, dk, 4.2, .06, .06, 5, 4.7, 5.95); K.mesh(hg, K.G.box(), s3SetGlass(K, '#cfe6ee', .25), 4.2, .9, .03, 5, 4.2, 5.98, { cast: false });
+  K.sign(hg, txt('sign', 'VILLA', 10), 1.6, .4, -3.6, 3.2, 4.06, { bg: wall, fg: dk, size: .7 });
+  s3Bake(K, hg); s3Reg(Wd, hg, { core: { cx: 0, cz: -8, hx: 8, hz: 4 } });
+  [0, 1, 2].forEach(i => K.box(S, '#e9e6de', 4, .2, .8, -.5, .1 + i * .2, -2.4 - i * .8 + 1.6));
+  // pool with rippling water, loungers, palms
+  K.box(S, '#e9e6de', 10, .2, 5.6, 9, .1, 2.6, { cast: false }); K.box(S, '#3a9ac8', 8.6, .1, 4.2, 9, .15, 2.6, { cast: false });
+  s3SetWater(K, sc, 8.4, 4, 9, .22, 2.6, { color: '#4fb6e0', amp: .04, nx: 14, nz: 7, op: .9 });
+  if (s3SetAmb(Wd) > 0) { const fl = K.grp(sc); K.mesh(fl, K.G.ring(.5, 12), '#f08a3c', 1, 1, 1, 0, 0, 0, { rx: -Math.PI / 2, cast: false }); K.cyl(fl, '#f08a3c', .5, .12, 0, 0, 0, 12); s3SetLive(fl); Wd.anims.push(t => { const a = TAU * s3SetU(Wd, t, 20); fl.position.set(9 + 2.6 * Math.sin(a), .3, 2.6 + 1.2 * Math.cos(a)); fl.rotation.y = a; }); }
+  [10, 12].forEach(x => s3SetF(K, S, 'lounger', x, 7, Math.PI, { place: 'plaza', color: '#fbf7ef' })); s3SetF(K, S, 'umbrella', 11, 8.4, 0, { color: pal.awn[0] });
+  [[3.6, 1], [14.6, 0], [14.6, 6], [-11, 2], [-11, 9], [4, 10]].forEach(([x, z], i) => s3SetF(K, S, 'palm', x, z, i, { h: 5 + (i % 3) }));
+  for (let x = -16; x <= 16; x += 1.6) if (Math.abs(x + 6) > 3.6) K.cham(S, '#4f8a55', 1.5, 1.0, .9, x, .5, 14);
+  [-9.6, -2.4].forEach(x => { K.box(S, '#e9e6de', .6, 2, .6, x, 1, 14); K.ico(S, '#f2d04a', .15, x, 2.1, 14, { basic: true, cast: false }); });
+  for (let i = 0; i < 9; i++) K.box(S, dk, .06, 1.8, .06, -9.2 + i * .8, .9, 14.1);
+  s3Bake(K, S); s3SetBirds(K, 0, 0, 18, 12, 6); s3SetFall(K, 9, 2, 10, 6, { colors: [pal.leaf[0], pal.leaf[1]], P: 9, h: 6 });
+  Wd.groundY = (x, z) => (x > 3 && x < 7 && z > -4.5 && z < -2.8) ? 3.7 : (x > -2.5 && x < 1.5 && z < -1.6 && z > -4) ? (z > -2.4 ? .2 : z > -3.2 ? .4 : .6) : 0;
+  s3SetPlaceVehicle(K, set.car || 'supercar', -6, 3, Math.PI * .92, { name: 'supercar', color: set.carColor, aliases: ['lambo', 'sportscar', 'dreamcar'] });
+  P('front steps', [-.5, -1.2], Math.PI, { aliases: ['steps', 'door', 'entrance', 'frontdoor', 'house', 'mansion', 'home'], view: .45, r: 7.5 });
+  P('driveway', [-6, 7], Math.PI, { aliases: ['drive'], view: .3, r: 5 });
+  const pool = P('pool', [9, 5.4], Math.PI, { aliases: ['poolside', 'swim', 'swimming', 'water'], view: .2, r: 5 });
+  stand(pool, [[6.4, 5.6, 1], [13.2, 4.8, -1.4], [6, -.2, 1.6], [-2, 3, Math.PI], [1.5, 6, Math.PI], [-9.5, 8, 1], [4.8, 3.4, -.8], [12.8, .2, -1.6]]);
+  P('balcony', [5, -3.4], Math.PI, { aliases: ['upstairs', 'terrace'], view: 0, y: 3.7, r: 3 });
+  P('lawn', [2, 7], Math.PI, { aliases: ['garden', 'yard', 'grass', 'outside', 'everyone'], r: 6 });
+  P('gate', [-6, 12.6], 0, { aliases: ['entrance', 'gates'], view: Math.PI });
+  return { home: [-1, 2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 4], zs: [.8, 1.2] } };
+};
+S3SET_BUILD.downtown = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, S = s3SetOutdoor(K, set, { ground: '#6a6e76', skyline: true, skylineH: 40 }), X = 70;
+  K.box(S, '#4a4e56', 2 * X + 40, .02, 12, 0, .01, 0, { cast: false }); K.box(S, '#4a4e56', 12, .021, 2 * X + 40, 0, .011, 0, { cast: false });
+  for (let x = -X; x <= X; x += 4) if (Math.abs(x) > 8) { K.box(S, '#f3e6c2', 2, .01, .12, x, .025, 0, { cast: false }); [-3, 3].forEach(z => K.box(S, '#e8e8e8', 1.4, .01, .1, x, .025, z, { cast: false })); }
+  [1, -1].forEach(sd => { K.box(S, '#a8a6a0', 2 * X + 40, .16, 3.8, 0, .08, sd * 7.9, { cast: false }); K.box(S, '#a8a6a0', 3.8, .161, 2 * X + 40, sd * 7.9, .081, 0, { cast: false }); });
+  [[7.5, 0, 1], [-7.5, 0, 1], [0, 7.5, 0], [0, -7.5, 0]].forEach(([cx, cz, ax]) => { for (let k = -2; k <= 2; k++) K.box(S, '#f4f2ee', ax ? 2.2 : .5, .02, ax ? .5 : 2.2, cx + (ax ? 0 : k * 1.15), .03, cz + (ax ? k * 1.15 : 0), { cast: false }); });
+  s3Bake(K, S);
+  const swk = v => v > 6 && v < 9.8; Wd.groundY = (x, z) => ((swk(Math.abs(z)) && Math.abs(x) > 6) || (swk(Math.abs(x)) && Math.abs(z) > 6)) ? .16 : 0;
+  // towers along both sides (seeded widths/heights), a billboard, lobby with a revolving door
+  const r = rng(Wd.seed * 5 + 2);
+  [1, -1].forEach(sd => { for (let x = -X + 4; x < X; ) { const w = 8 + r() * 6; if (Math.abs(x + w / 2) < 11 || Math.abs(x) < 11) { x += 2; continue; } s3SetTower(K, sc, x + w / 2, sd * (10 + 4), w, 8, 14 + r() * 30); x += w + 1.2; } });
+  [1, -1].forEach(sd => [16, 28].forEach(z => s3SetTower(K, sc, sd * 14, -z * 1, 8, 8, 18 + r() * 20)));
+  const bb = K.grp(sc, -16, 0, -9.6); [1, -1].forEach(s2 => K.box(bb, '#3a3f4a', .3, 8, .3, s2 * 3.5, 4, 0)); K.box(bb, '#2b2630', 8.4, 4.4, .3, 0, 9.6, 0); K.sign(bb, txt('billboard', 'SLEEP IS FOR THE BROKE', 26), 8, 4, 0, 9.6, .17, { bg: pal.awn[2], fg: '#2b2630', size: .3 });
+  s3Bake(K, bb); s3Reg(Wd, bb);
+  const rv = K.grp(sc, 18, 0, -10.05); for (let i = 0; i < 2; i++) { const pn = K.mesh(rv, K.G.box(), s3SetGlass(K, '#cfe6ee', .4), 2.2, 2.4, .05, 0, 1.3, 0, { cast: false }); pn.rotation.y = i * Math.PI / 2; } K.cyl(rv, '#9aa3ad', .05, 2.6, 0, 1.3, 0, 6); s3SetSpin(K, rv, 'y', 9);
+  // street life: lights, lamps, food cart, bus stop, steam from a manhole
+  [[-9, -9, 0], [9, 9, Math.PI], [9, -9, 0], [-9, 9, Math.PI]].forEach(([x, z, ry], i) => s3SetF(K, sc, 'trafficlight', x, z, ry, { ph: i % 2 ? .5 : 0 }));
+  for (let x = -60; x <= 60; x += 15) [1, -1].forEach(sd => { if (Math.abs(x) > 11) s3SetF(K, sc, 'streetlamp', x, sd * 6.6, sd > 0 ? Math.PI : 0); });
+  s3SetF(K, sc, 'cartfood', 14, 7.4, Math.PI, { text: txt('cart', 'HOT DOGS', 12) });
+  s3BusStop(K, sc, -22, 6.8, Math.PI);
+  K.cyl(sc, '#3a3a40', .5, .03, -4, .02, 3.2, 10); s3SetSmoke(K, sc, -4, .1, 3.2, { s: .5, rise: 2.2, P: 4, n: 6, color: '#e8eaee' });
+  // traffic both ways, an elevated train and a plane overhead, pigeons
+  s3SetTraffic(K, [{ a: [-90, -1.6], b: [90, -1.6], n: 4, P: 13, kinds: ['car', 'taxi', 'van', 'taxi', 'bus'] }, { a: [90, 1.6], b: [-90, 1.6], n: 4, P: 15, kinds: ['taxi', 'car', 'bus', 'car'] }, { a: [-90, -4.4], b: [90, -4.4], n: 2, P: 10, kinds: ['taxi', 'car'] }, { a: [90, 4.6], b: [-90, 4.6], n: 2, P: 11, kinds: ['bike', 'scooter'] }]);
+  const tr = K.grp(sc, 0, 0, -48); for (let x = -120; x <= 120; x += 12) K.box(tr, '#8e9aa6', .8, 9, .8, x, 4.5, 0); K.box(tr, '#8e9aa6', 240, .6, 3, 0, 9.2, 0); s3Bake(K, tr);
+  const train = s3SetTrain(K, sc, 5); train.position.y = 9.5; s3SetPass(K, train, [-160, 9.5, -48], [160, 9.5, -48], 22, { run: .6, ph: .2 });
+  const pln = s3SetPlane(K, sc, 1.2); s3SetPass(K, pln, [-200, 70, -60], [200, 75, -30], 30, { run: .5, ph: .6 });
+  s3SetBirds(K, 4, 4, 10, 14, 6, { color: '#9aa0ae', wing: '#7b8090' });
+  const bus = s3SetPlaceVehicle(K, 'bus', -30, 4.6, -Math.PI / 2, { name: 'bus', aliases: ['citybus'] });
+  s3SetPlaceVehicle(K, 'taxi', 14, -4.5, Math.PI / 2, { name: 'taxi', aliases: ['cab'] });
+  P('street', [3, 8], Math.PI, { aliases: ['avenue', 'road', 'downtown', 'city', 'sidewalk', 'everyone', 'outside'], r: 9, view: 0 });
+  P('crosswalk', [7.5, 7.2], Math.PI, { aliases: ['crossing', 'zebra', 'intersection', 'corner'], view: -.5, r: 5 });
+  const cart = P('food cart', [14, 9.4], 0, { aliases: ['hotdog', 'hotdogs', 'cart', 'food', 'lunch'], view: Math.PI,
+    spots: { keeper: { p: [14, 6.4], face: 0 }, front: { p: [14, 8.9], face: Math.PI } } });
+  stand(cart, [[15.2, 9.2, Math.PI + .4], [16.2, 9.5, Math.PI + .6], [-10, 8.6, Math.PI], [24, -8.4, 0], [-28, -8.2, 0], [30, 8.8, Math.PI], [-6, -8.6, .3], [6, -8.5, -.3]]);
+  P('billboard', [-16, -7.6], Math.PI, { aliases: ['ad', 'sign', 'advert', 'poster'], view: 0, r: 8 });
+  P('lobby', [18, -8.5], Math.PI, { aliases: ['building', 'office', 'entrance', 'revolvingdoor', 'tower', 'skyscraper'], view: 0, r: 4 });
+  P('bus stop', [-21.4, 5.9], Math.PI, { aliases: ['busstop', 'stop', 'station'], view: 0 });
+  return { home: [2, 7.8], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6.3, 6.3], zs: [7.4, 8.6], y: .16 } };
+};
+S3SET_BUILD.suburb = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, S = s3SetOutdoor(K, set, {});
+  K.cyl(S, pal.road, 9, .02, 0, .01, 0, 24, { cast: false }); K.box(S, pal.road, 6, .021, 60, 0, .011, 36, { cast: false }); K.cyl(S, pal.grass, 2.6, .03, 0, .02, 0, 16, { cast: false });
+  K.mesh(S, K.G.ring(.95, 28), pal.curb, 19.4, 19.4, 1, 0, .03, 0, { rx: -Math.PI / 2, cast: false });
+  const angs = [-2.3, -1.4, -.45, .45, 1.4, 2.3], R = 17;
+  const houses = angs.map((a, i) => {
+    const x = Math.sin(a + Math.PI) * R, z = Math.cos(a + Math.PI) * R, ry = a, rr = rng(s3hash(`sub${i}`) + Wd.seed);
+    const o = s3House(K, { w: 6.4, d: 5.6, floors: 1 + (rr() < .6), wall: pick2(pal.walls, i * 3 + Wd.seed), roof: pick2(pal.roofs, i + Wd.seed), door: pick2(pal.doors, i), seed: s3hash(`subh${i}`), number: 10 + i * 2 });
+    K.box(o.g, '#e9e6de', 3.0, 2.6, 4.8, 4.6, 1.3, 0); K.box(o.g, '#d8d2c6', 2.6, 2.1, .06, 4.6, 1.05, 2.42); for (let k = 0; k < 5; k++) K.box(o.g, '#c9c3b8', 2.6, .03, .07, 4.6, .3 + k * .42, 2.45, { cast: false });
+    o.g.position.set(x, 0, z); o.g.rotation.y = ry; sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: z, hx: 4.5, hz: 4.5 } });
+    const at = (lx, lz) => s3L2W(x, z, ry, lx, lz);
+    const [dx, dz] = at(4.6, 6.5); K.box(S, '#c9c3b8', 2.8, .03, 7, dx, .02, dz, { cast: false, ry }); const [mx, mz] = at(-2.4, 8.6); const mb = K.grp(S, mx, 0, mz, ry); K.cyl(mb, '#6b4430', .05, 1.0, 0, .5, 0, 5); K.cham(mb, pick2(pal.awn, i), .3, .3, .5, 0, 1.1, 0);
+    for (let k = 0; k < 8; k++) { const [fx, fz] = at(-3.2 + k * .2 - 2.2, 4.2); K.box(S, '#fbf7ef', .08, .8, .05, fx, .4, fz, { ry }); }
+    s3Tree(K, sc, ...at(-4.5, 3.5), { kind: 'round' });
+    return { x, z, ry, at, door: at(o.door[0], o.door[1] + .6), drive: at(4.6, 5.5) };
+  });
+  // hoop, sprinkler, robot mower, kid's bike
+  const h2 = houses[2], [hx, hz] = h2.at(6.4, 5.2), hp = K.grp(S, hx, 0, hz, h2.ry + Math.PI); K.cyl(hp, '#3a3f4a', .07, 3, 0, 1.5, 0, 6); K.box(hp, '#fbf7ef', 1.1, .7, .05, 0, 3.0, .35); K.mesh(hp, K.G.ring(.8, 10), '#e5545a', .45, .45, 1, 0, 2.75, .6, { rx: -Math.PI / 2 });
+  const h4 = houses[4], [sx, sz] = h4.at(-1.5, 6.5), spr = K.grp(sc, sx, .1, sz); K.cyl(spr, '#3a3f4a', .06, .2, 0, 0, 0, 6); for (let k = 0; k < 6; k++) { const d = K.box(spr, '#bfe3f2', .04, .04, 1.5, 0, .15 + k * .02, .4 + k * .2, { cast: false }); d.rotation.x = -.3; } s3SetSpin(K, spr, 'y', 3);
+  if (s3SetAmb(Wd) > 0) { const h0 = houses[0], mw = K.grp(sc); K.cham(mw, '#4fae6a', .55, .22, .7, 0, .15, 0); K.box(mw, '#2b2630', .5, .05, .3, 0, .28, -.1); s3SetLive(mw); const pts = [h0.at(-4, 5), h0.at(-1, 5), h0.at(-1, 7.4), h0.at(-4, 7.4)], pl = s3SetPoly(pts.concat([pts[0]])); Wd.anims.push(t => { const s = pl.len * s3SetU(Wd, t, 16), [x, z] = s3SetPolyAt(pl, s), [ax, az] = s3SetPolyAt(pl, s + .3); mw.position.set(x, 0, z); mw.rotation.y = Math.atan2(ax - x, az - z); }); }
+  const bk = s3SetVehicle(K, 'bike', { color: pal.awn[0] }); const [bx, bz] = houses[1].at(-1, 6); bk.park = { x: bx, z: bz, yaw: 1 }; bk.update(0); bk.g.rotation.z = 1.4; bk.g.position.y = .3;
+  s3Bake(K, S); s3SetBirds(K, 0, 0, 16, 11, 5);
+  // a car comes into the court, loops round and leaves; the van sits in a driveway (drivable)
+  s3SetTraffic(K, [{ a: [1.6, 70], b: [-1.6, 70], n: 1, min: 1, P: 26, kinds: ['car'] }]).forEach(v => { const c = []; for (let k = 0; k <= 16; k++) { const a = k / 16 * TAU * .9 + .3; c.push([Math.sin(a) * 6.2, Math.cos(a) * 6.2]); } v.legs[0].pl = s3SetPoly([[1.6, 70], [1.6, 8]].concat(c.map(([x, z]) => [x, z])).concat([[-1.6, 8], [-1.6, 70]])); });
+  const hv = houses[3]; s3SetPlaceVehicle(K, 'van', ...hv.drive, hv.ry + Math.PI, { name: 'van', aliases: ['minivan'], text: set.van });
+  P('cul-de-sac', [0, 4], Math.PI, { aliases: ['culdesac', 'court', 'street', 'road', 'neighborhood', 'neighbourhood', 'suburb', 'everyone', 'outside'], r: 9, view: 0 });
+  P('home', houses[2].door, houses[2].ry + Math.PI, { aliases: ['house', 'myhouse', 'door', 'frontdoor'], view: houses[2].ry, r: 4 });
+  houses.forEach((h, i) => { if (i !== 2) P(`house ${10 + i * 2}`, h.door, h.ry + Math.PI, { aliases: [`house${i + 1}`, `number${10 + i * 2}`, i === 4 ? 'neighbor' : `h${i}`], view: h.ry, r: 4 }); });
+  P('driveway', houses[2].drive, houses[2].ry, { aliases: ['drive', 'garage'], view: houses[2].ry, r: 4 }); P('hoop', [hx, hz], h2.ry, { aliases: ['basketball', 'hoops'], view: h2.ry });
+  const lawn = P('lawn', houses[4].at(-1.5, 5.6), h4.ry, { aliases: ['yard', 'grass', 'sprinkler', 'mailbox'], view: h4.ry, r: 4 });
+  stand(lawn, houses.slice(0, 6).map(h => { const [x, z] = h.at(1.5, 8.6); return [x, z, h.ry]; }).concat([[3, 9, Math.PI], [-3, 9, Math.PI]]));
+  return { home: [0, 6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-1.4, 1.4], zs: [10.2, 10.6] } };
+};
+S3SET_BUILD.rooftop = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, S = K.grp(sc), Y = -42;
+  K.box(S, '#5a6068', 400, .1, 400, 0, Y, 0, { cast: false }); s3SetSkyline(K, 120, 34, { h: 30, y: Y }); if (Wd.tod.clouds) s3SetClouds(K);
+  const r = rng(Wd.seed * 9 + 1);
+  for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + r() * .2, d = 24 + r() * 30, w = 8 + r() * 8, h = 36 + r() * 16; s3SetTower(K, sc, Math.sin(a) * d, Math.cos(a) * d, w, w, h, { y: Y, shop: false }); }
+  K.box(S, '#a8a6a0', 20, .3, 16, 0, -.15, 0, { cast: false }); K.box(S, '#8a8f96', 20.4, 42, 16.4, 0, -21.3, 0, { cast: false });
+  [[0, -8, 20, .2], [0, 8, 20, .2], [-10, 0, .2, 16], [10, 0, .2, 16]].forEach(([x, z, w, d]) => K.box(S, '#c9c3b8', w + .2, 1.1, d + .2, x, .55, z));
+  K.mesh(S, K.G.circ(24), '#4a4e56', 7, 7, 1, -4, .02, -2, { rx: -Math.PI / 2, cast: false }); K.mesh(S, K.G.ring(.9, 24), '#f2c14e', 7, 7, 1, -4, .025, -2, { rx: -Math.PI / 2, cast: false });
+  K.box(S, '#fbf7ef', .4, .01, 2.2, -4.7, .03, -2, { cast: false }); K.box(S, '#fbf7ef', .4, .01, 2.2, -3.3, .03, -2, { cast: false }); K.box(S, '#fbf7ef', 1.0, .01, .4, -4, .03, -2, { cast: false });
+  // helicopter on the pad (rotor turns slowly), water tower, AC units, antenna, string lights, lounge, stair hut
+  const hc = K.grp(sc, -4, 0, -2, .6); K.cham(hc, pal.awn[1], 1.8, 1.6, 3.4, 0, 1.2, 0); K.mesh(hc, K.G.box(), s3SetGlass(K, '#bfe0ee', .5), 1.6, .9, 1.2, 0, 1.5, 1.2, { cast: false }); K.box(hc, pal.awn[1], .3, .35, 3.6, 0, 1.4, -3.2); K.box(hc, pal.awn[1], .08, 1.0, .5, 0, 1.8, -4.9); [1, -1].forEach(sd => K.box(hc, '#3a3f4a', .08, .08, 3.4, sd * .85, .15, 0)); K.cyl(hc, '#3a3f4a', .06, .5, 0, 2.2, 0, 6);
+  const rot = K.grp(hc, 0, 2.45, 0); K.box(rot, '#2b2630', .25, .05, 7.6, 0, 0, 0); K.box(rot, '#2b2630', 7.6, .05, .25, 0, 0, 0); s3SetSpin(K, rot, 'y', 3); s3Bake(K, hc); s3Reg(Wd, hc, { solid: false });
+  const wt = K.grp(sc, 6.5, 0, -5); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(wt, '#6b4430', .15, 3, .15, a * .9, 1.5, b * .9)); K.cyl(wt, '#8a6a52', 1.4, 2.6, 0, 4.3, 0, 12); K.cone(wt, '#5a4a3e', 1.5, 1, 0, 6.1, 0, 12); s3Bake(K, wt); s3Reg(Wd, wt);
+  [[7.5, 1], [7.5, 3.5]].forEach(([x, z]) => s3SetF(K, S, 'acunit', x, z, 0));
+  K.cyl(S, '#9aa3ad', .06, 6, -8.5, 3, 6.5, 5); const bl = K.sph(S, '#ff3a3a', .14, -8.5, 6.1, 6.5, { basic: true, cast: false }); s3SetBlink(K, bl, 1.4, .35);
+  for (let i = 0; i < 14; i++) { const b = K.sph(S, '#ffd27a', .07, 1 + i * .45, 2.4 - .25 * Math.sin(i / 13 * Math.PI), 5.6, { basic: true, cast: false }); s3SetBlink(K, b, 2.2, .8, i / 14); }
+  [1.5, 3.2, 4.9].forEach(x => s3SetF(K, S, 'lounger', x, 3.6, Math.PI, { place: 'plaza', color: pal.awn[0] }));
+  const hut = K.grp(sc, -7.5, 0, 5.5); K.box(hut, '#c9c3b8', 3, 2.8, 2.6, 0, 1.4, 0); K.box(hut, '#6b4430', 1, 2.1, .06, 1.2, 1.05, 1.31); K.sign(hut, txt('sign', 'ROOF', 8), 1, .3, -.6, 2.3, 1.32, { bg: '#c9c3b8', size: .7 }); s3Bake(K, hut); s3Reg(Wd, hut);
+  s3Bake(K, S); s3SetBirds(K, 0, 0, 16, 6, 6, { color: '#9aa0ae', wing: '#7b8090' });
+  const pln = s3SetPlane(K, sc, 1.2); s3SetPass(K, pln, [-200, 40, -80], [200, 48, -40], 26, { run: .5, ph: .3 });
+  Wd.groundY = () => 0;
+  P('ledge', [0, -6.6], 0, { aliases: ['edge', 'view', 'skyline', 'city', 'railing', 'parapet'], view: Math.PI, r: 4 });
+  P('helipad', [-4, .8], Math.PI, { aliases: ['helicopter', 'chopper', 'heli', 'pad'], view: .2, r: 4.5 });
+  P('water tower', [6.5, -2.4], Math.PI, { aliases: ['tower', 'tank'], view: .2 });
+  const lg = P('lounge', [3.2, 2.2], 0, { aliases: ['chairs', 'loungers', 'party', 'lights', 'everyone', 'roof', 'rooftop'], view: Math.PI - .3, r: 4 });
+  stand(lg, [[1, 1.2, -.5], [2.2, .6, -.2], [-1, 5, 2], [4, -4, 0], [-1.5, -5.8, 0], [1.5, -5.9, 0], [8, -1, -1.4], [-6, 3, 2]]);
+  P('door', [-6.3, 7.2], Math.PI, { aliases: ['stairs', 'exit', 'entrance', 'hut'], view: 0 });
+  return { home: [1.5, 0], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 5], zs: [5.8, 6.4] } };
+};
+S3SET_BUILD.parking = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, S = s3SetOutdoor(K, set, {});
+  K.box(S, '#55595f', 60, .02, 44, 0, .01, 0, { cast: false });
+  const rows = [-10, -2, 6]; rows.forEach(z => { for (let x = -24; x <= 24; x += 3) { K.box(S, '#f4f2ee', .1, .01, 5, x, .025, z, { cast: false }); } K.box(S, '#f4f2ee', 48, .01, .1, 0, .025, z, { cast: false }); });
+  for (let x = -20; x <= 20; x += 8) K.box(S, '#f2c14e', .3, .01, 2, x, .026, 10.5, { cast: false });
+  // store front (big box, spec sign), cart corral, light poles, booth + barrier arm
+  const st = K.grp(sc, 0, 0, -21); K.box(st, '#d8d2c6', 44, 8, 8, 0, 4, 0); K.box(st, pal.awn[1], 44.4, 1, 8.4, 0, 8.2, 0); K.box(st, Wd.lit > .3 ? Wd.winLit : '#7f9fb6', 10, 3, .06, 0, 1.5, 4.02, { basic: Wd.lit > .3, cast: false });
+  K.box(st, pal.awn[1], 16, 2, .1, 0, 6, 4.05); K.sign(st, txt('sign', 'MEGA MART', 18), 15, 1.7, 0, 6, 4.12, { bg: pal.awn[1], fg: '#ffffff', size: .6 }); s3Bake(K, st); s3Reg(Wd, st);
+  const cc = K.grp(S, 8, 0, 1.6); K.box(cc, '#9aa3ad', 3, 1, .05, 0, .5, -.6); K.box(cc, '#9aa3ad', 3, 1, .05, 0, .5, .6); for (let i = 0; i < 4; i++) { K.box(cc, '#c9ccd2', .6, .45, .9, -1 + i * .4, .6, 0); }
+  [[-16, 2], [0, 2], [16, 2], [-16, -14], [16, -14]].forEach(([x, z]) => { s3SetF(K, sc, 'streetlamp', x, z, 0); });
+  const bo = K.grp(sc, 26, 0, 14); K.box(bo, '#e9e6de', 1.6, 2.4, 1.6, 0, 1.2, 0); K.box(bo, '#9fd0e6', 1.5, .8, 1.62, 0, 1.6, 0, { cast: false }); K.box(bo, '#e5545a', 1.7, .2, 1.7, 0, 2.5, 0); s3Bake(K, bo); s3Reg(Wd, bo);
+  const arm = K.grp(sc, 25, 1, 12.6); K.box(arm, '#e5545a', 6, .12, .12, -3, 0, 0); for (let i = 0; i < 3; i++) K.box(arm, '#fbf7ef', .5, .13, .13, -1 - i * 2, 0, 0, { cast: false }); s3SetLive(arm); K.box(sc, '#3a3f4a', .3, 1, .3, 25, .5, 12.6);
+  Wd.anims.push(t => { const u = s3SetU(Wd, t, 10), up = s3SetAmb(Wd) > 0 ? sst((u - .1) / .1) * (1 - sst((u - .5) / .1)) : 0; arm.rotation.z = -up * 1.35; });
+  s3Bake(K, S);
+  const r = rng(Wd.seed * 41 + 3), cols = pal.awn.concat(pal.cloth.slice(0, 5), ['#e8e6df', '#2b2630', '#9aa3ad']);
+  rows.forEach((z, j) => { for (let x = -22.5; x <= 22.5; x += 3) [1, -1].forEach(sd => { if (r() < .45 || (j === 1 && x === 1.5 && sd < 0)) return; s3Car(K, sc, x, z + sd * 2.6, sd > 0 ? Math.PI : 0, pick2(cols, r() * 99 | 0)); }); });
+  s3SetTraffic(K, [{ a: [-34, 9.5], b: [34, 9.5], n: 2, P: 16, kinds: ['car', 'van'] }, { a: [34, 2.4], b: [-34, 2.4], n: 1, P: 20, kinds: ['car'] }]);
+  s3SetBirds(K, 0, -6, 14, 10, 4, { color: '#9aa0ae', wing: '#7b8090' });
+  s3SetPlaceVehicle(K, set.car || 'car', 1.5, -4.6, 0, { name: 'car', color: set.carColor, aliases: ['mycar', 'parkingspot', 'spot'] });
+  P('parking spot', [3.2, -1], 0, { aliases: ['lot', 'parking', 'parkinglot', 'carpark', 'everyone', 'outside'], view: Math.PI - .3, r: 7 });
+  const ent = P('store', [0, -15.2], Math.PI, { aliases: ['entrance', 'shop', 'megamart', 'doors', 'mall'], view: 0, r: 5 });
+  stand(ent, [[1.6, -15, Math.PI], [-1.4, -14.8, Math.PI], [3, -13.8, Math.PI], [-6, -15.6, 0], [6, -15.4, 0], [8.8, 2.6, Math.PI], [-12, 1.5, 1], [12, -5.6, -1.4]]);
+  P('barrier', [23.6, 15], Math.PI / 2, { aliases: ['booth', 'gate', 'exit', 'ticket', 'arm'], view: .5 });
+  P('cart corral', [8, 3.2], Math.PI, { aliases: ['carts', 'trolleys', 'cart'], view: 0 });
+  return { home: [3, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-8, 8], zs: [1.6, 2.0] } };
+};
+S3SET_BUILD.beach = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, S = s3SetOutdoor(K, set, { ground: '#2f7fa0', groundY: -1.2 });
+  K.box(S, '#ecd9a8', 400, 1.2, 210, 0, -.6, 95, { cast: false });
+  K.box(S, '#e2cc94', 200, .02, 6, 0, .01, -7, { cast: false });
+  s3SetWater(K, sc, 240, 100, 0, -.12, -60, { color: '#3aa6c8', amp: .08, nx: 30, nz: 12, P: 4 });
+  const foam = K.box(sc, '#f4f8f8', 200, .03, 1.2, 0, .03, -9.6, { cast: false }); s3SetLive(foam); Wd.anims.push(t => { const u = s3SetSin(Wd, t, 5); foam.position.z = -9.6 + .9 * u * s3SetAmb(Wd); foam.scale.z = 1 + .4 * u; });
+  [[-9, -2], [-4, 1], [4, -1], [9, 2]].forEach(([x, z], i) => { s3SetF(K, S, 'umbrella', x, z, 0, { color: pick2(pal.awn, i) }); s3SetF(K, S, 'lounger', x + .8, z + .6, Math.PI + .2, { place: 'plaza', color: pick2(['#fbf7ef', pal.awn[2]], i) }); K.box(S, pick2(pal.awn.concat(['#fbf7ef']), i + 2), 1, .02, 2, x - .9, .03, z + .6, { cast: false }); });
+  [[-14, 4], [-11, 7], [13, 5], [16, 8], [-2, 9]].forEach(([x, z], i) => s3SetF(K, S, 'palm', x, z, i, { h: 5 + (i % 3) }));
+  const lt = K.grp(sc, 0, 0, -3); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(lt, '#fbf7ef', .12, 2.4, .12, a * .7, 1.2, b * .7)); K.box(lt, '#e5545a', 1.8, 1.2, 1.8, 0, 3.0, 0); K.mesh(lt, K.G.pyr(), '#fbf7ef', 2.3, .8, 2.3, 0, 3.6, 0); K.box(lt, '#fbf7ef', .6, .05, 2.2, 0, 1.2, 1.6).rotation.x = .9; K.sign(lt, 'LIFEGUARD', 1.6, .3, 0, 3.0, .91, { bg: '#e5545a', fg: '#ffffff', size: .6 }); s3Bake(K, lt); s3Reg(Wd, lt, { solid: false });
+  const vn = K.grp(S, -10, 0, -6); [1, -1].forEach(sd => K.cyl(vn, '#fbf7ef', .05, 2.5, sd * 4, 1.25, 0, 5)); K.box(vn, '#2b2630', 8, .8, .02, 0, 2.0, 0, { cast: false }); K.box(vn, '#fbf7ef', 8, .06, .03, 0, 2.42, 0);
+  if (s3SetAmb(Wd) > 0) { const ball = K.ico(sc, '#f2d04a', .13, 0, 0, 0); s3SetLive(ball); Wd.anims.push(t => { const u = s3SetU(Wd, t, 2.4), s = u < .5 ? u * 2 : 2 - u * 2, k = frac(u * 2); ball.position.set(-10 + .6 * Math.sin(TAU * u), 2.2 + 2.4 * Math.sin(Math.PI * k), -6 + lerp(-3, 3, s)); }); }
+  const sh = K.grp(sc, 12, 0, -1); K.box(sh, '#a8754f', 4, 2.4, 2.6, 0, 1.2, 0); K.box(sh, '#6b4430', 4.2, 1, .6, 0, 1.05, 1.5); K.mesh(sh, K.G.prism(), '#d9b26a', 4.8, 1.2, 3.4, 0, 2.4, 0); K.sign(sh, txt('sign', 'TIKI BAR', 12), 2.6, .5, 0, 2.05, 1.32, { bg: '#f2c14e', fg: '#6b4430', size: .65 }); s3Bake(K, sh); s3Reg(Wd, sh);
+  for (let i = 0; i < 3; i++) { const b = K.box(S, pick2(pal.awn, i + 1), .5, 2.2, .1, -16 + i * .6, 1.1, -1); b.rotation.z = .1; }
+  s3Bake(K, S);
+  const boat = K.grp(sc); K.cham(boat, '#fbf7ef', 2, 1, 5, 0, .3, 0); K.box(boat, pal.awn[1], 1.6, 1, 1.6, 0, 1.1, -.5); s3SetPass(K, boat, [-90, .1, -30], [90, .1, -34], 24, { run: .7 });
+  const js = K.grp(sc); K.cham(js, pal.awn[0], .8, .5, 2, 0, .25, 0); K.box(js, '#2b2630', .3, .4, .3, 0, .7, .2); s3SetPass(K, js, [70, .05, -16], [-70, .05, -18], 14, { run: .45, ph: .4 });
+  s3SetBirds(K, 0, -8, 16, 8, 7);
+  P('shore', [0, -7.4], 0, { aliases: ['water', 'sea', 'ocean', 'waves', 'surf', 'swim'], view: Math.PI - .2, r: 6 });
+  P('umbrella', [-3.2, 2.6], Math.PI, { aliases: ['towel', 'lounger', 'sunbathe', 'chill', 'relax'], view: .2 });
+  P('lifeguard tower', [0, -1], Math.PI, { aliases: ['lifeguard', 'tower'], view: .2 });
+  const bar = P('beach bar', [12, 1.6], Math.PI, { aliases: ['bar', 'tiki', 'shack', 'drinks', 'smoothie'], view: .2, spots: { keeper: { p: [12, -.4], face: 0 }, front: { p: [12, 1.6], face: Math.PI } } });
+  stand(bar, [[13.2, 2.2, Math.PI - .4], [10.8, 2.3, Math.PI + .4], [-7, -6.8, 0], [-13, -6.4, 0], [6, -8, 0], [2, 4.6, Math.PI], [-6, 5, Math.PI], [7, 5.5, Math.PI]]);
+  P('volleyball', [-10, -3], Math.PI, { aliases: ['net', 'game'], view: .3, r: 5 });
+  P('beach', [0, 3], Math.PI, { aliases: ['sand', 'everyone', 'outside'], r: 8 });
+  return { home: [0, 3.5], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6, 6], zs: [5.6, 6.2] } };
+};
+S3SET_BUILD.campus = (K, set) => {
+  const { Wd, P, stand } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, S = s3SetOutdoor(K, set, {});
+  const stone = '#ddd2bc';
+  [[0, -5.3, 22, 1.8], [0, 5.3, 22, 1.8], [-11, 0, 1.8, 12.4], [11, 0, 1.8, 12.4], [0, 0, 1.8, 30], [0, -13, 1.8, 6]].forEach(([x, z, w, d]) => K.box(S, stone, w, .04, d, x, .02, z, { cast: false }));
+  K.mesh(S, K.G.circ(20), stone, 7, 7, 1, 0, .03, 0, { rx: -Math.PI / 2, cast: false });
+  const names = s3SetLines(set.halls, ['OLD MAIN', 'SCIENCE HALL', 'COMMERCE HALL'], 3, 20);
+  const halls = [s3SetHall2(K, sc, 0, -21, 0, { name: names[0], clock: true, w: 20 }), s3SetHall2(K, sc, -21, 0, Math.PI / 2, { name: names[1] || 'HALL', w: 18 }), s3SetHall2(K, sc, 21, 0, -Math.PI / 2, { name: names[2] || 'HALL', w: 18 })];
+  // statue: an abstract figure on a plinth (no likeness), plaque text from the spec
+  const sg = K.grp(sc, 0, 0, 0); K.box(sg, stone, 1.6, 1.4, 1.6, 0, .7, 0); K.box(sg, s3dark(stone, .1), 2, .2, 2, 0, .1, 0); K.sign(sg, s3SetTxt(set.plaque, 'THE FOUNDER', 18), 1.3, .3, 0, .85, .81, { bg: stone, fg: '#2b2630', size: .6 });
+  const br = '#7a6a4a'; K.mesh(sg, K.G.taper(.5), br, .8, 1.4, .6, 0, 2.1, 0); K.cham(sg, br, .4, .45, .4, 0, 3.05, 0); K.box(sg, br, .18, .8, .18, .45, 2.6, .1).rotation.z = -.9; K.box(sg, br, .5, .35, .06, .9, 3.0, .15);
+  s3Bake(K, sg); s3Reg(Wd, sg);
+  [[-6, -6.6, 0], [6, -6.6, 0], [-6, 6.6, Math.PI], [6, 6.6, Math.PI], [-12.6, -3, Math.PI / 2], [12.6, 3, -Math.PI / 2]].forEach(([x, z, ry]) => s3Bench(K, sc, x, z, ry, { place: 'plaza' }));
+  [[-7, -9], [7, -9], [-7, 9], [7, 9], [-14, -8], [14, -8], [-14, 8], [14, 8], [-4, 13], [4, 13]].forEach(([x, z]) => { const tr = s3Tree(K, sc, x, z, { kind: 'round' }); s3SetSway(K, tr, .025, 3.4); });
+  [[-3, -6.4], [3, 6.4], [-10, 4], [10, -4]].forEach(([x, z], i) => s3SetF(K, sc, 'streetlamp', x, z, i % 2 ? Math.PI : 0));
+  s3Bake(K, S); s3SetBirds(K, 0, -4, 15, 13, 6); s3SetFall(K, 0, 0, 22, 16, { P: 8, h: 7 });
+  P('quad', [0, 3.6], Math.PI, { aliases: ['campus', 'lawn', 'green', 'university', 'college', 'school', 'everyone', 'outside'], r: 9, view: 0 });
+  P('statue', [0, 2.2], Math.PI, { aliases: ['founder', 'plinth', 'monument'], view: 0, r: 2.6 });
+  [[names[0], halls[0]], [names[1], halls[1]], [names[2], halls[2]]].forEach(([n, h], i) => n && P(n.toLowerCase(), h.door, [Math.PI, Math.PI / 2, -Math.PI / 2][i], { aliases: i ? ['hall' + (i + 1)] : ['oldmain', 'hall', 'steps', 'clock', 'building', 'class'], view: [0, Math.PI / 2, -Math.PI / 2][i], r: 6 }));
+  const bn = P('bench', [-6, -5.6], 0, { aliases: ['benches', 'sit'], view: Math.PI - .3 });
+  stand(bn, [[-2.4, 5.6, 1.4], [-1.3, 5.4, -1.6], [8.6, -5.6, 2.6], [-9.4, 5, 1], [11.4, 4.4, -1.6], [-11.6, -6, 1.6], [3, -12, 0], [-3, -13.5, .4]]);
+  return { home: [0, 5.6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-9.8, 9.8], zs: [5.1, 5.5] } };
+};
+// kinds s3SetF knows (props in the spec reach them through s3Furn)
+const S3SET_KIT_KINDS = new Set(['odesk', 'ochair', 'cabinet', 'whiteboard', 'pingpong', 'snackwall', 'standdesk', 'beanbag', 'squatrack', 'gbench', 'treadmill', 'dbrack', 'punchbag', 'armchair', 'boommic', 'panel', 'onair', 'cafetable', 'stool', 'espresso', 'pastry',
+  'nightstand', 'alarm', 'lectern', 'bookshelf', 'readtable', 'booth', 'boardtable', 'teller', 'stanchion', 'vault', 'atm', 'column', 'gateseats', 'recliner', 'lounger', 'umbrella', 'palm', 'cartfood', 'trafficlight', 'streetlamp', 'acunit', 'stall',
+  'printer', 'copier', 'blower', 'cannon', 'snowmachine', 'moneygun', 'confetticannon', 'leafblower', 'pile', 'heap', 'snowpile', 'cashpile', 'paperpile', 'foampile', 'banner'].concat(Object.keys(S3SET_VEH_KINDS)));
+// spray of particles from a nozzle (snow, confetti, cash, leaves, foam): instanced, loop-snapped; on when rec.windows is empty or t is inside one
+function s3SetSpray(K, rec, o, dir, kind) {
+  const Wd = K.Wd, T3 = K.T3; if (kind === 'air' || kind === 'none') return;
+  const n = 48, cols = { snow: ['#ffffff'], foam: ['#f4f8fb'], cash: ['#5fae5a', '#7cc46a'], leaves: ['#d9823a', '#e0b23a', '#b8502f'], paper: ['#fbfbf7'] }[kind] || ['#e5545a', '#f2c14e', '#3c8db3', '#4fd18b', '#b48ead'];
+  const m = new T3.InstancedMesh(s3Geos(T3).box(), new T3.MeshLambertMaterial({ color: '#ffffff' }), n); m.frustumCulled = false; Wd.scene.add(m);
+  for (let i = 0; i < n; i++) m.setColorAt(i, new T3.Color(cols[i % cols.length])); m.instanceColor.needsUpdate = true;
+  const mx = new T3.Matrix4(), q = new T3.Quaternion(), e = new T3.Euler(), sc = new T3.Vector3(), ps = new T3.Vector3(), r = rng(s3hash(kind) + Wd.seed), jit = [];
+  for (let i = 0; i < n; i++) jit.push([r() - .5, r() - .5, r() - .5, r()]);
+  const sz = kind === 'cash' ? [.16, .01, .08] : kind === 'foam' ? [.22, .22, .22] : kind === 'snow' ? [.07, .07, .07] : [.09, .01, .06], v0 = kind === 'foam' ? 4 : 7.5, grav = kind === 'snow' || kind === 'confetti' || kind === 'cash' ? 3 : 9.8;
+  Wd.anims.push(Object.assign(t => {
+    const on = !rec.windows.length ? s3SetAmb(Wd) > 0 : rec.windows.some(([a, b]) => t >= a && t <= b);
+    m.visible = on; if (!on) return;
+    for (let i = 0; i < n; i++) {
+      const j = jit[i], u = s3SetU(Wd, t, 1.8, i / n), T = u * 1.8;
+      ps.set(o.x + (dir.x + j[0] * .35) * v0 * T, o.y + (dir.y + j[1] * .2) * v0 * T - .5 * grav * T * T, o.z + (dir.z + j[2] * .35) * v0 * T);
+      if (ps.y < .02) ps.y = .02;
+      e.set(T * 6 + j[3] * 6, T * 4, T * 5); q.setFromEuler(e); sc.set(...sz).multiplyScalar(kind === 'foam' ? (.6 + u) : 1); mx.compose(ps, q, sc); m.setMatrixAt(i, mx);
+    }
+    m.instanceMatrix.needsUpdate = true;
+  }, { keep: 1 }));
+  return m;
+}
+// S-DIRECT: turn a blower on for [t0, t1] (chain seconds); several windows allowed
+function s3SetBlowerSet(Wd, rec, t0, t1) { if (rec && Number.isFinite(+t0) && Number.isFinite(+t1)) rec.windows.push([+t0, +t1]); return rec; }
+// piles that can grow: snow, foam, paper, cash, leaves. s3SetPile → record { g, kind, k (0..1) }; s3SetPileGrow(Wd, pile, t0, dur, to, from)
+function s3SetPile(K, p, kind, x, z, o = {}) {
+  const Wd = K.Wd, k0 = s3n(kind), g = K.grp(p, x, o.y || 0, z), inner = K.grp(g), r = rng(s3hash(k0 + x + z) + Wd.seed), R = s3num(o.r ?? o.size, 1.2);
+  if (k0 === 'cash' || k0 === 'money') { for (let i = 0; i < 26; i++) { const a = r() * TAU, d = r() * R * .8, h = (1 - d / R) * R * .7; const b = K.box(inner, i % 3 ? '#5fae5a' : '#7cc46a', .32, .08, .16, Math.sin(a) * d, h * r() + .04, Math.cos(a) * d); b.rotation.y = r() * 3; } }
+  else if (k0 === 'paper') { for (let i = 0; i < 24; i++) { const a = r() * TAU, d = r() * R * .8; const b = K.box(inner, '#fbfbf7', .42, .02, .3, Math.sin(a) * d, (1 - d / R) * R * .6 * r() + .02, Math.cos(a) * d); b.rotation.set(r() * .3, r() * 3, r() * .3); } }
+  else { const col = k0 === 'foam' ? '#f4f8fb' : k0 === 'leaves' ? '#d9823a' : '#ffffff', c2 = k0 === 'leaves' ? '#e0b23a' : s3mix(col, '#c9d8e2', .3); K.ico(inner, col, R, 0, 0, 0, { sy: .55 }); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + r(); K.ico(inner, i % 2 ? col : c2, R * (.35 + r() * .25), Math.sin(a) * R * .7, R * .12, Math.cos(a) * R * .7, { sy: .6 }); } K.ico(inner, col, R * .5, 0, R * .4, 0, { sy: .8 }); }
+  s3Bake(K, inner);
+  const pile = { kind: 'pile', pile: k0, g, inner, k: s3num(o.grow, 1), legs: [] };
+  pile.set = k => { pile.k = clamp(k); inner.scale.set(.15 + .85 * pile.k, Math.max(.001, pile.k), .15 + .85 * pile.k); inner.visible = pile.k > .002; };
+  pile.set(pile.k); s3SetLive(g);
+  Wd.anims.push(Object.assign(t => { if (!pile.legs.length) return; let k = pile.legs[0].from; for (const L of pile.legs) { if (t < L.t0) break; k = lerp(L.from, L.to, sst((t - L.t0) / L.dur)); } pile.set(k); }, { keep: 1 }));
+  (Wd.piles = Wd.piles || []).push(pile);
+  return pile;
+}
+function s3SetPileGrow(Wd, pile, t0, dur = 2, to = 1, from) { if (!pile) return; pile.legs.push({ t0: +t0 || 0, dur: Math.max(.05, +dur || 2), to: clamp(+to), from: from == null ? (pile.legs.length ? pile.legs[pile.legs.length - 1].to : 0) : clamp(+from) }); pile.legs.sort((a, b) => a.t0 - b.t0); return pile; }
+
+// ---------- dispatch (called from s3SetTown / s3SetRoom, which s3World in 46d calls) ----------
+function s3SetAmbOf(Wd, set) { const v0 = Wd.chain && Wd.chain.scenes && Wd.chain.scenes[0].spec.visual || {}; return clamp(s3num(set.ambient ?? v0.ambient, .85), 0, 1); }
+// ambient 0: everything this kit animates is held at its t = 0 pose (director-driven things: vehicles, piles, blowers still run)
+function s3SetFreeze(Wd, n0) { if (s3SetAmb(Wd) > 0) return; for (let i = n0; i < Wd.anims.length; i++) { const f = Wd.anims[i]; if (!f.keep && !f.frozen) { const g = () => f(0); g.frozen = 1; Wd.anims[i] = g; } } }
+// retro looks (46e) pick a surface texture from the material's colour; inside these kits only ground colours keep one
+// (road → asphalt, grass, walk → paving, leaf, wood), everything else is flat unless it asks with o.tex (no brick sofas)
+function s3SetTexWrap(K) {
+  const p = K.pal, map = new Map(), add = (c, k) => asArr(c).forEach(x => { if (typeof x === 'string' && !map.has(x.toLowerCase())) map.set(x.toLowerCase(), k); });
+  add(p.road, 'asphalt'); add(p.grass, 'grass'); add([p.walk, p.curb, p.stone], 'paving'); add(p.leaf, 'leaf'); add([p.wood, p.trunk], 'wood');
+  const keep = {}, spec = { box: [1, 8], cham: [1, 8], cyl: [1, 8], cone: [1, 8], ico: [1, 6], sph: [1, 6], mesh: [2, 9] };
+  Object.entries(spec).forEach(([k, [ci, oi]]) => { const f = keep[k] = K[k]; K[k] = (...a) => { const c = a[ci]; if (typeof c === 'string' && !(a[oi] && a[oi].tex)) a[oi] = { ...(a[oi] || {}), tex: map.get(c.toLowerCase()) || 'none' }; return f(...a); }; });
+  return () => Object.assign(K, keep);
+}
+function s3SetBuildSet(K, set, sk) {
+  const Wd = K.Wd; Wd.amb = s3SetAmbOf(Wd, set); Wd.setKind = sk; const n0 = Wd.anims.length;
+  const unwrap = s3SetTexWrap(K); let out;
+  try { out = S3SET_BUILD[sk](K, set) || {}; } finally { unwrap(); }
+  Wd.lanes = out.lanes ? { y: 0, ...out.lanes } : { kind: 'loop', xs: [-2, 2], zs: [1.2, 1.5], y: 0 };
+  // s3World assigns home/homeYaw after the town/room builder returns; keep this set's values (until 46d asks S3SET_BUILD directly)
+  const home = (out.home || [0, 2]).slice(), yaw = out.yaw ?? Math.PI;
+  Object.defineProperty(Wd, 'home', { get: () => home, set: () => { }, configurable: true, enumerable: true });
+  Object.defineProperty(Wd, 'homeYaw', { get: () => yaw, set: () => { }, configurable: true, enumerable: true });
+  { const uw = s3SetTexWrap(K); try { s3SetSpecVehicles(K, set); } finally { uw(); } } s3SetFreeze(Wd, n0); s3SetLightDrift(Wd); s3SetAutoSpots(Wd);
+}
+// make sure the crowd planner has enough standing spots inside the set (it falls back to town-plaza coordinates otherwise)
+function s3SetAutoSpots(Wd) {
+  const have = Wd.placeList.reduce((n, p) => n + (p.kind === 'shop' ? (p.spots.queue || []).length : 0), 0); if (have >= 18) return;
+  const R = Wd.room, inside = (x, z) => !R || (Math.abs(x) < R.w / 2 - .5 && Math.abs(z) < R.d / 2 - .5);
+  const free = (x, z) => inside(x, z) && !Wd.solids.some(b => x > b.min.x - .3 && x < b.max.x + .3 && z > b.min.z - .3 && z < b.max.z + .3) && !Wd.seats.some(st => Math.hypot(st.p[0] - x, st.p[1] - z) < .6);
+  const out = [];
+  Wd.placeList.forEach(p => { if (p.kind === 'vehicle') return; for (let k = 0; k < 6; k++) { const a = k / 6 * TAU + .3, d = 1.2 + (k % 2) * .6, x = p.p[0] + Math.sin(a) * d, z = p.p[1] + Math.cos(a) * d; if (free(x, z) && !out.some(q => Math.hypot(q[0] - x, q[1] - z) < .9)) out.push([x, z, a + Math.PI]); } });
+  const host = Wd.placeList.find(p => p.kind === 'shop') || Wd.placeList.find(p => p.kind !== 'vehicle'); if (!host) return;
+  host.kind = 'shop'; host.spots.queue = (host.spots.queue || []).concat(out.slice(0, 18 - have).map(([x, z, f]) => ({ p: [x, z], face: f })));
+}
+// set.vehicles: [{kind, name, at, color, text}] — parked drivable vehicles (each becomes a place)
+function s3SetSpecVehicles(K, set) {
+  const Wd = K.Wd;
+  asArr(set.vehicles).slice(0, 4).forEach((v, i) => {
+    if (typeof v === 'string') v = { kind: v }; if (!v || typeof v !== 'object') return;
+    const kind = S3SET_VEH_KINDS[s3n(v.kind || v.type || 'car')] || 'car';
+    let p = null, yaw = s3num(v.rot ?? v.yaw, null); if (yaw != null) yaw *= D2R;
+    if (Array.isArray(v.at) && v.at.length >= 2) p = [s3num(v.at[0], 0), s3num(v.at[1], 0)];
+    else if (v.at != null) { const k = s3n(v.at), pl = Wd.places[k] || Wd.placeList.find(q => q.aliases.includes(k) || s3n(q.name).includes(k)); if (pl) { p = s3L2W(pl.p[0], pl.p[1], pl.face, 2.2, 1.5); if (yaw == null) yaw = pl.face + Math.PI / 2; } }
+    if (!p) { const h = Wd.home || [0, 0]; p = [h[0] + 3 + i * 3, h[1] + 1.5]; }
+    s3SetPlaceVehicle(K, kind, p[0], p[1], yaw ?? Math.PI / 2, { name: s3SetTxt(v.name, kind, 20), color: v.color, text: v.text });
+  });
+}
+// town: second street with market stalls and a playground, more traffic, signals, birds, leaves, a train and a plane
+function s3SetTownExtras(K, set) {
+  const Wd = K.Wd, pal = K.pal, sc = Wd.scene, Z = -36, X = 60, st = K.grp(sc);
+  K.box(st, pal.road, 2 * X + 20, .02, 6, 0, .012, Z, { cast: false }); for (let x = -X; x <= X; x += 3.2) K.box(st, pal.mark, 1.5, .01, .14, x, .026, Z, { cast: false });
+  [1, -1].forEach(sd => { K.box(st, pal.walk, 2 * X + 20, .08, 2.3, 0, .04, Z + sd * 4.15, { cast: false }); K.box(st, pal.curb, 2 * X + 20, .11, .16, 0, .055, Z + sd * 3.06, { cast: false }); });
+  K.box(st, pal.road, 6, .015, 30, 40, .011, -18, { cast: false });
+  // playground (south of the second street)
+  K.box(st, '#e2cc94', 16, .04, 9, 0, .02, Z - 10, { cast: false });
+  const sw = K.grp(st, -4, 0, Z - 10); [[-1.6, 1], [1.6, 1], [-1.6, -1], [1.6, -1]].forEach(([a, b]) => { const l = K.box(sw, pal.awn[1], .1, 2.8, .1, a, 1.3, b * .5); l.rotation.x = -b * .18; }); K.box(sw, pal.awn[1], 3.4, .12, .12, 0, 2.6, 0);
+  [-.7, .7].forEach((sx, i) => { const sg = K.grp(sw, sx, 2.6, 0); K.box(sg, '#3a3f4a', .02, 2, .02, -.25, -1, 0); K.box(sg, '#3a3f4a', .02, 2, .02, .25, -1, 0); K.box(sg, pal.awn[0], .6, .06, .3, 0, -2, 0); s3SetLive(sg); Wd.anims.push(t => { sg.rotation.x = .5 * s3SetAmb(Wd) * s3SetSin(Wd, t, 2.6, i * .5); }); });
+  const sl = K.grp(st, 3, 0, Z - 10); K.box(sl, pal.awn[2], 1, 2, 1, 0, 1, -1.4); const ch = K.box(sl, pal.awn[0], .9, .08, 3.2, 0, 1.0, .2); ch.rotation.x = .62; for (let i = 0; i < 5; i++) K.box(sl, '#5a5f68', .9, .06, .2, 0, .3 + i * .4, -2.0);
+  const mg = K.grp(sc, 0, .1, Z - 13); K.cyl(mg, '#e5545a', 1.5, .12, 0, .2, 0, 12); K.cyl(mg, '#3a3f4a', .06, 1, 0, .7, 0, 6); for (let i = 0; i < 4; i++) { const b = K.box(mg, '#f2c14e', .05, .05, 2.6, 0, .9, 0); b.rotation.y = i * Math.PI / 4; } s3SetSpin(K, mg, 'y', 8);
+  s3SetBench(); function s3SetBench() { s3Bench(K, sc, -7, Z - 6.5, 0, { place: 'plaza' }); s3Bench(K, sc, 7, Z - 6.5, 0, { place: 'plaza' }); }
+  // market stalls on the north side of the second street, facing it
+  const names = s3SetLines(set.stalls, ['FRUIT', 'FLOWERS', 'BREAD', 'CHEESE'], 4, 14);
+  names.forEach((nm, i) => { const x = -13 + i * 8.6, z = Z + 6.2; s3SetF(K, st, 'stall', x, z, Math.PI, { text: nm, color: pal.awn[i % pal.awn.length], si: i });
+    const pl = s3Place(Wd, nm.toLowerCase() + ' stall', { kind: 'shop', p: [x, z - 1.9], face: 0, view: Math.PI, r: 3.5, aliases: i ? ['stall' + (i + 1)] : ['market', 'stall', 'stalls', 'marketstall'], spots: { keeper: { p: [x, z + .3], face: Math.PI }, front: { p: [x, z - 1.6], face: 0 }, queue: [{ p: [x + 1.2, z - 2.1], face: .4 }] } }); });
+  for (let x = -48; x <= 48; x += 9.5) { if (Math.abs(x) < 12) continue; const rr = rng(s3hash(`st2${x}`)); const o = s3House(K, { w: 5.4, d: 5, floors: 1 + (rr() < .5), wall: pick2(pal.walls, x + 7), roof: pick2(pal.roofs, x + 3), door: pick2(pal.doors, x), seed: s3hash(`h2${x}`), variant: rr() < .3 ? 'porch' : null }); o.g.position.set(x, 0, Z - 9); sc.add(o.g); s3Bake(K, o.g); s3Reg(Wd, o.g, { core: { cx: x, cz: Z - 9, hx: 2.7, hz: 2.5 } }); }
+  s3Bake(K, st);
+  const prevG = Wd.groundY; Wd.groundY = (x, z) => { const az = Math.abs(z - Z); if (Math.abs(x) < X + 10 && az > 3.06 && az < 5.3) return .08; return prevG(x, z); };
+  s3Place(Wd, 'market', { kind: 'market', p: [0, Z + 3.6], face: 0, view: Math.PI, r: 9, aliases: ['secondstreet', 'backstreet', 'stalls', 'farmersmarket'] });
+  s3Place(Wd, 'playground', { kind: 'playground', p: [0, Z - 6], face: Math.PI, view: 0, r: 7, aliases: ['swings', 'swing', 'slide', 'kids', 'park'] });
+  // ambient: more traffic both ways, bikes, signals, birds, leaves, a train and a plane
+  s3SetTraffic(K, [{ a: [70, 1.45], b: [-70, 1.45], n: 3, P: 19, kinds: ['car', 'bus', 'van'] }, { a: [-70, -2.55], b: [70, -2.55], n: 1, P: 12, kinds: ['bike'] }, { a: [-70, Z - 1.45], b: [70, Z - 1.45], n: 2, P: 15, kinds: ['car', 'van'] }, { a: [70, Z + 1.45], b: [-70, Z + 1.45], n: 1, P: 13, kinds: ['scooter'] }]);
+  [[24.5, 3.4, Math.PI], [29.5, -3.4, 0], [-24.5, -3.4, 0], [-29.5, 3.4, Math.PI]].forEach(([x, z, ry], i) => s3SetF(K, sc, 'trafficlight', x, z, ry, { ph: i % 2 ? .5 : 0 }));
+  s3SetBirds(K, 0, -9, 13, 9, 6);
+  if (Wd.pal !== S3_WORLDS.snow) s3SetFall(K, 0, -10, 14, 18, { P: 8, h: 5 });
+  const tr = K.grp(sc, 0, 0, 62); K.box(tr, s3dark(pal.grass, .15), 260, 1.2, 6, 0, .6, 0, { cast: false }); K.box(tr, '#5a5f68', 260, .2, 2.6, 0, 1.3, 0, { cast: false }); s3Bake(K, tr);
+  const train = s3SetTrain(K, sc, 4, { stripe: pal.awn[0] }); s3SetPass(K, train, [-150, 1.3, 62], [150, 1.3, 62], 24, { run: .6, ph: .1 });
+  const pln = s3SetPlane(K, sc, 1.1); s3SetPass(K, pln, [-200, 60, -90], [200, 66, -50], 28, { run: .5, ph: .55 });
+}
+
+// handles for tests, debugging and other streams (no spec input reaches these)
+window.__s3sets = { kinds: () => Object.keys(S3SET_BUILD), drive: s3SetVehicleDrive, seat: s3SetVehicleSeat, find: s3SetFindVehicle, pileGrow: s3SetPileGrow, blowerSet: s3SetBlowerSet };
+
 // ---------- scene3d direction: verbs → per-character tracks, poses blended by time, crowd with a rule, shot planner, camera ----------
 const S3_VERBS = {
   walk: 'walk walks walking go goes going head heads move moves stroll strolls wander wanders approach approaches enter enters come comes step steps return returns leave leaves exit exits walkto goto arrive arrives cross crosses follow follows pace paces',
@@ -3913,7 +5813,57 @@ const S3_VERBS = {
   wag: 'wag wags flick flicks purr purrs',
   appear: 'appear appears',
   vanish: 'vanish vanishes disappear disappears',
+  // shorts genres (hustle / gym / office / game parodies). Listed after the base verbs: shared synonyms map here.
+  enter: 'enter enters walkin walksin comein comesin',
+  exit: 'exit exits leave leaves walkout walksout',
+  flex: 'flex flexes flexing showoff showsoff muscles bicep biceps pose poses',
+  lift: 'lift lifts lifting deadlift deadlifts weights workout workouts press presses overheadpress gym pump',
+  curl: 'curl curls bicepcurl dumbbell dumbbells',
+  bench: 'bench benches benchpress',
+  laptop: 'laptop grind grinds grinding hustle hustles emails coding',
+  present: 'present presents presenting whiteboard slides teach teaches lecture lectures pointboard',
+  pitch: 'pitch pitches pitching sell sells selling negotiate negotiates convince convinces',
+  handshake: 'handshake handshakes shakehands shakeshands deal',
+  high_five: 'highfive highfives hifive',
+  fist_bump: 'fistbump fistbumps dap daps',
+  count_money: 'countmoney countsmoney count counts counting cash money',
+  throw_money: 'throwmoney throwsmoney makeitrain makesitrain throwcash',
+  check_watch: 'checkwatch checkswatch lookatwatch checktime',
+  sip: 'sip sips sipping',
+  take_call: 'takecall takescall answerphone phonecall onthephone',
+  record: 'record records recording podcast podcasts mic microphone broadcast livestream',
+  selfie: 'selfie selfies filmselfie vlog vlogs film films filming',
+  drive: 'drive drives driving ride rides cruise cruises',
+  get_in: 'getin getsin hopin hopsin',
+  get_out: 'getout getsout hopout hopsout',
+  slam: 'slam slams slamdesk bang bangs',
+  mic_drop: 'micdrop micdrops dropmic dropsmic',
+  sprint: 'sprint sprints dash dashes bolt bolts',
+  trip: 'trip trips stumble stumbles slip slips',
+  faint: 'faint faints passout passesout swoon swoons collapse collapses',
+  kneel: 'kneel kneels kneeling propose proposes',
+  pray: 'pray prays praying beg begs plead pleads',
+  meditate: 'meditate meditates meditating zen',
+  cold_plunge: 'coldplunge plunge plunges icebath shiver shivers',
+  wake_up: 'wakeup wakesup wake wakes awaken awakens',
+  alarm: 'alarm alarms beep beeps',
+  double_facepalm: 'doublefacepalm headinhands despair despairs',
+  point_at_camera: 'pointatcamera pointsatcamera pointatyou pointsatyou',
+  walk_and_talk: 'walkandtalk walksandtalks walktalk strut struts swagger swaggers',
+  entourage: 'entourage squad posse',
+  scatter: 'scatter scatters disperse disperses',
+  freeze_frame: 'freezeframe recordscratch',
+  slowmo: 'slowmo slowmotion',
+  spawn: 'spawn spawns respawn respawns',
+  despawn: 'despawn despawns',
+  letterbox: 'letterbox cutscene',
+  mission_start: 'missionstart mission queststart',
+  spray: 'spray sprays spraying hose hoses blast blasts cannon',
+  pile: 'pile piles heap heaps',
+  group_photo: 'groupphoto teamphoto photo photos picture',
 };
+// verbs a small local model can use without care (catalog.json "robust_verbs" mirrors the shorts ones)
+const S3_ROBUST_SHORTS = ['flex', 'lift', 'laptop', 'present', 'pitch', 'handshake', 'high_five', 'count_money', 'throw_money', 'check_watch', 'take_call', 'selfie', 'slam', 'sprint', 'trip', 'faint', 'facepalm', 'point_at_camera', 'walk_and_talk', 'freeze_frame'];
 const S3_VMAP = new Map(); Object.entries(S3_VERBS).forEach(([k, s]) => { S3_VMAP.set(s3n(k), k); s.split(/\s+/).forEach(w => S3_VMAP.set(s3n(w), k)); });
 function s3Verb(x) {
   const k = s3n(x); if (!k) return null;
@@ -3925,7 +5875,10 @@ function s3Verb(x) {
   return null;
 }
 const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 1.0, cheer: 1.6, clap: 1.6, facepalm: 1.7, cry: 2.2, laugh: 1.8, nod: .9, shake_head: 1.1, talk: 2.4, think: 2.2,
-  eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1 };
+  eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
+  flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
+  take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
+  slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -3983,7 +5936,7 @@ function s3World(chain) {
   sc.add(key); sc.add(key.target); Wd.key = key; Wd.hemi = hemi;
   Wd.keyDir = new T3.Vector3(Math.sin(tod.az * D2R) * Math.cos(tod.el * D2R), Math.sin(tod.el * D2R), Math.cos(tod.az * D2R) * Math.cos(tod.el * D2R));
   const K = s3Kit(Wd); Wd.K = K;
-  if (kind === 'town') { s3SetTown(K, set); Wd.home = [0, 4.3]; Wd.homeYaw = Math.PI; }
+  if (kind === 'town') { s3SetTown(K, set); try { if (Wd.home == null) Wd.home = [0, 4.3]; } catch (e) { /* the set pins it */ } Wd.homeYaw = Math.PI; }
   else { if (set.diorama) sc.background = new T3.Color(tod.stars ? '#1c2540' : s3mix(tod.sky, '#ffffff', .1)); s3SetRoom(K, set); Wd.homeYaw = 0;
     // night interiors: cool moonlight through the window, warm lamp-lit room (cozy, not grey-blue)
     if (tod.stars) { hemi.color.set('#9a8fb8'); hemi.groundColor.set('#4a3a3a'); hemi.intensity = .85; key.intensity = .55; } }
@@ -4007,6 +5960,7 @@ function s3World(chain) {
   s3Crowd(Wd, crowdV);
   s3Compile(Wd);
   chain.scenes.forEach(s => { s.s3shots = s3PlanShots(Wd, s); });
+  Wd.warp = s3dWarp(Wd);
   chain.W = Wd;
   return Wd;
 }
@@ -4023,7 +5977,7 @@ function s3AddChar(Wd, d, extra, idx) {
   if (d.facing != null || d.face != null) { const f = d.facing ?? d.face; if (typeof f === 'number') yaw = f * D2R; else { const t2 = s3Target(Wd, f, null, 0); if (t2) yaw = Math.atan2(t2.p[0] - p[0], t2.p[1] - p[1]); } }
   if (yaw == null) yaw = Wd.homeYaw;
   const c = { name: d.name || 'extra', key: s3n(d.name || ''), def: d, rig, kind, extra, x0: p[0], z0: p[1], yaw0: yaw, y0: s3num(d.y, 0),
-    moves: [], yawK: [], post: [], layers: [], expr: [], props: [], looks: [], ph: (s3hash(d.name || idx) % 1000) / 1000, gait: null, rule: false, expr0: s3Expr(d.face || d.expression || d.mood || '') || (extra ? 'neutral' : 'neutral') };
+    moves: [], yawK: [], post: [], layers: [], expr: [], props: [], looks: [], pops: [], ph: (s3hash(d.name || idx) % 1000) / 1000, gait: null, rule: false, expr0: s3Expr(d.face || d.expression || d.mood || '') || (extra ? 'neutral' : 'neutral') };
   // starting props: "holds"/"item"/"carry" (one or two items), a hat-slot prop via "on_head"
   asArr(d.holds ?? d.item ?? d.items ?? d.carry ?? d.carries ?? d.holding).slice(0, 2).forEach(it => { if (it == null || typeof it === 'object') return; const k = s3PropKind(it); c.props.push({ t: -1e9, slot: S3_TWO_HANDED.has(k) ? 'both' : 'R', item: k }); });
   if (d.on_head) c.props.push({ t: -1e9, slot: 'head', item: s3PropKind(d.on_head) });
@@ -4179,7 +6133,11 @@ const S3_GAIT = {   // cycle length C (per leg-length unit), speed v, stance fra
   fly: { C: 2, v: 3.2, sf: .5, lift: 0, arm: 0, lean: 0, el: 0 },
 };
 function s3PosAt(c, t) {
-  if (c.walker) { const w = c.walker, d = frac((w.off + w.v * t) / w.cv.len) * w.cv.len, q = s3CurveAt(w.cv, d);
+  if (c.follow && t >= c.follow.t0) {   // entourage: hold a slot behind the leader, a beat late
+    const F = c.follow, q = s3PosAt(F.L, t - F.lag), rx = Math.cos(q.yaw), rz = -Math.sin(q.yaw), fx = Math.sin(q.yaw), fz = Math.cos(q.yaw);
+    return { x: q.x + rx * F.off[0] + fx * F.off[1], z: q.z + rz * F.off[0] + fz * F.off[1], y: 0, yaw: q.yaw, mv: q.mv, d: q.d + F.off[1] * .3, m: q.m, gait: q.gait === 'drive' ? 'run' : q.gait };
+  }
+  if (c.walker && !(c.walkEnd != null && t >= c.walkEnd)) { const w = c.walker, d = frac((w.off + w.v * t) / w.cv.len) * w.cv.len, q = s3CurveAt(w.cv, d);
     // step around the named cast (they never walk through a scene's actors): smooth sideways bulge, away from the actor
     if (w.avoid) { let ox = 0, oz = 0; const nx = Math.cos(q.yaw), nz = -Math.sin(q.yaw); for (const o of w.avoid) { if (o === c) continue; const p = s3PosAt(o, t), dx = q.x - p.x, dz = q.z - p.z, dd = Math.hypot(dx, dz); if (dd < 1.6) { const side = (dx * nx + dz * nz) >= 0 ? 1 : -1, k = (1 - dd / 1.6); ox += nx * side * 1.1 * k * k * (3 - 2 * k); oz += nz * side * 1.1 * k * k * (3 - 2 * k); } } q.x += ox; q.z += oz; }
     return { x: q.x, z: q.z, yaw: s3CurveYaw(w.cv, d) + (c.gait === 'backwards' ? Math.PI : 0), mv: 1, d: w.off + w.v * t, m: null, gait: c.gait || 'walk', y: 0 }; }
@@ -4249,6 +6207,7 @@ function s3WhoList(Wd, who, fallback) {
 }
 function s3Compile(Wd) {
   const list = [];
+  Wd.events = []; Wd.warps = []; Wd.shakes = []; Wd.boxes = []; Wd.flyins = []; Wd.walkTalk = []; Wd.vfx = [];
   Wd.chain.scenes.forEach(s => {
     const v = s.spec.visual, base = s.a;
     let ord = 0;
@@ -4267,7 +6226,8 @@ function s3Compile(Wd) {
     if (!verb) { if (a.do != null) s3warn(`unknown verb "${String(a.do).slice(0, 30)}" → gesture`); }
     const v = verb || 'gesture';
     if (v === 'sticker' || (v === 'bubble' && !a.who)) { Wd.stickers.push({ t0: a.t0 ?? a.def, dur: s3num(a.dur, v === 'bubble' ? 2.2 : 1.5), text: String(a.text ?? a.to ?? a.item ?? '!'), who: a.who ? s3WhoList(Wd, a.who, null)[0] : null, style: s3n(a.style || (a.who ? 'pop' : /later|hour|minute|day|week|year|ago|meanwhile/i.test(String(a.text)) ? 'card' : 'pop')), color: a.color }); return; }
-    const whos = s3WhoList(Wd, a.who, Wd.hero);
+    let whos = s3WhoList(Wd, a.who, Wd.hero);
+    if (['group_photo', 'freeze_frame', 'letterbox', 'mission_start', 'slowmo'].includes(v)) whos = whos.filter(c => !c.extra).slice(0, 1).concat(whos.length && whos.every(c => c.extra) ? whos.slice(0, 1) : []).slice(0, 1);   // world-level beats run once
     whos.forEach((c, wi) => {
       const k = c.name + '|' + a.sk;
       let t0 = a.t0 ?? Math.max(a.def, busy.get(k) ?? -1e9);
@@ -4276,7 +6236,14 @@ function s3Compile(Wd) {
       if (a.t0 == null) busy.set(k, end);
     });
   });
-  Wd.chars.forEach(c => { c.moves.sort((a, b) => a.t0 - b.t0); c.yawK.sort((a, b) => a.t - b.t); c.post.sort((a, b) => a.t - b.t); c.expr.sort((a, b) => a.t - b.t); c.props.sort((a, b) => a.t - b.t); });
+  const srt = () => Wd.chars.forEach(c => { c.moves.sort((a, b) => a.t0 - b.t0); c.yawK.sort((a, b) => a.t - b.t); c.post.sort((a, b) => a.t - b.t); c.expr.sort((a, b) => a.t - b.t); c.props.sort((a, b) => a.t - b.t); c.pops.sort((a, b) => a.t - b.t); });
+  srt();
+  // letterbox windows: a visual's "letterbox": true covers its scene
+  Wd.chain.scenes.forEach(s => { const lb = s.spec.visual.letterbox; if (lb === true || lb === 'on') Wd.boxes.push({ a: s.a, b: s.b }); });
+  // everyone does something: background business in free time, crowd reactions to big moments
+  try { s3dBusiness(Wd); s3dCrowdReact(Wd); } catch (e) { console.error(e); s3warn('background business failed: ' + e.message); }
+  srt();
+  Wd.chars.forEach(c => c.layers.sort((a, b) => (b.biz ? 1 : 0) - (a.biz ? 1 : 0) || a.t0 - b.t0));   // business first, scripted layers blend over it
 }
 function s3LastMoveEnd(c) { return c.moves.length ? c.moves[c.moves.length - 1].t0 + c.moves[c.moves.length - 1].T : -1e9; }
 function s3PostAt(c, t) { let p = null; for (const k of c.post) { if (k.t > t) break; p = k; } return p; }
@@ -4320,6 +6287,8 @@ function s3Apply(Wd, c, verb, a, t0) {
   const L = (kind, extra = {}) => { const l = { t0, t1: t0 + dur, kind, tg, item: a.item, text: a.text, ...extra }; c.layers.push(l); return l.t1; };
   const expr = a.expr ? s3Expr(a.expr) : null;
   if (expr && verb !== 'react') c.expr.push({ t: t0, name: expr, d: dur + .4 });
+  s3dEvent(Wd, c, verb, t0);
+  if (a.slowmo != null && a.slowmo !== false && !Wd.loopP) { const k = clamp(typeof a.slowmo === 'number' ? a.slowmo : .35, .1, .9); Wd.warps.push({ a: t0 - .15, b: t0 - .15 + Math.min(3.2, (dur + .3) / k), k }); }
   switch (verb) {
     case 'walk': case 'run': case 'sneak': case 'backwards': case 'hop': case 'fly': {
       if (verb === 'walk' && a._str && tg == null && a.to) return t0;
@@ -4361,11 +6330,466 @@ function s3Apply(Wd, c, verb, a, t0) {
     case 'talk': { s3Face(c, t0, tg); const t1 = a.dur != null ? t0 + dur : Math.max(t0 + 1.2, (a.shotEnd ?? t0 + dur) - .1); c.layers.push({ t0, t1, kind: 'talk', tg }); if (a.text) Wd.stickers.push({ t0, dur: Math.min(t1 - t0, 3), text: String(a.text), who: c, style: 'bubble' }); return t1; }
     case 'bubble': Wd.stickers.push({ t0, dur, text: String(a.text ?? a.to ?? '...'), who: c, style: 'bubble' }); c.layers.push({ t0, t1: t0 + dur, kind: 'talk' }); return t0 + dur;
     case 'idle': return t0 + dur;
-    case 'vanish': c.post.push({ t: t0, kind: 'gone', d: .25 }); return t0 + .3;
-    case 'appear': c.post.push({ t: t0, kind: 'stand', d: .25 }); if (c.post.length === 1) c.post.unshift({ t: -1e9, kind: 'gone', d: 0 }); return t0 + .3;
+    case 'vanish': c.post.push({ t: t0 + .3, kind: 'gone', d: 0 }); c.pops.push({ t: t0, dir: -1 }); return t0 + .35;
+    case 'appear': c.post.push({ t: t0, kind: 'stand', d: 0 }); if (c.post.length === 1) c.post.unshift({ t: -1e9, kind: 'gone', d: 0 }); c.pops.push({ t: t0, dir: 1 }); return t0 + .4;
     case 'dance': case 'type': case 'phone': case 'read': case 'crouch': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: verb, tg, pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (verb === 'phone') c.props.push({ t: t0, slot: 'R', item: 'phone', tmp: t1 }); if (verb === 'read') c.props.push({ t: t0, slot: 'both', item: 'book', tmp: t1 }); return t1; }
-    default: { s3Face(c, t0, tg); return L(verb); }
+    default: { const r = s3dApply(Wd, c, verb, a, t0, tg, dur, L); if (r != null) return r; s3Face(c, t0, tg); return L(verb); }
   }
+}
+
+// ---------- shorts direction: genre verbs, events the crowd reacts to, background business, time warps ----------
+// optional props from the cast kit (S-CAST): used when present, otherwise a stand-in or empty hands
+const s3dProp = (want, fb) => (typeof S3_PROP_KINDS !== 'undefined' && S3_PROP_KINDS.includes(want)) ? want : fb;
+// moments that make the crowd turn and react: r = radius (m), hold = look time, react = gesture for some of them, p = share, expr = face
+const S3D_EVENTS = {
+  fall: { r: 14, hold: 2.2, react: 'flinch', p: .45, expr: 'shock' }, trip: { r: 14, hold: 2.2, react: 'flinch', p: .45, expr: 'shock' }, faint: { r: 14, hold: 2.4, react: 'flinch', p: .4, expr: 'shock' },
+  jump: { r: 8, hold: 1.6 }, flex: { r: 9, hold: 2, react: 'clap', p: .25, expr: 'shock' }, dance: { r: 10, hold: 2.4, react: 'clap', p: .3, expr: 'happy' },
+  cheer: { r: 10, hold: 1.8, react: 'clap', p: .45, expr: 'happy' }, slam: { r: 12, hold: 1.8, react: 'flinch', p: .5, expr: 'shock' }, alarm: { r: 10, hold: 1.4, react: 'flinch', p: .4 },
+  mic_drop: { r: 14, hold: 2.2, react: 'cheer', p: .45, expr: 'shock' }, throw_money: { r: 14, hold: 2.6, react: 'cheer', p: .6, expr: 'happy' },
+  panic: { r: 12, hold: 2, react: 'flinch', p: .35, expr: 'shock' }, appear: { r: 10, hold: 1.6, expr: 'surprised' }, spawn: { r: 10, hold: 1.6, expr: 'surprised' },
+  walk_and_talk: { r: 8, hold: 2.5 }, entourage: { r: 10, hold: 3 }, drive: { r: 10, hold: 2.4 }, sprint: { r: 9, hold: 1.8 }, high_five: { r: 7, hold: 1.4, react: 'clap', p: .3 },
+  stomp: { r: 8, hold: 1.4 }, bubble: { r: 0 }, spray: { r: 12, hold: 2.6, react: 'flinch', p: .3, expr: 'shock' },
+};
+function s3dEvent(Wd, c, verb, t0) {
+  const ev = S3D_EVENTS[verb]; if (!ev || !ev.r || c.extra || !Wd.events) return;
+  Wd.events.push({ t: t0, c, kind: verb, ...ev });
+  if (verb === 'slam' || verb === 'mic_drop') Wd.shakes.push({ t: t0 + (verb === 'slam' ? .42 : .75), amp: verb === 'slam' ? 1 : .6, c });
+}
+// world time: slow-motion windows run at k, freeze frames at 0; the clock jumps back to real time at the window's end (a cut)
+function s3dWarp(Wd) {
+  const ws = (Wd.warps || []).filter(w => w.b > w.a).sort((a, b) => a.a - b.a);
+  if (!ws.length || Wd.loopP) return null;
+  return t => { for (const w of ws) if (t >= w.a && t < w.b) return w.a + (t - w.a) * w.k; return t; };
+}
+// "frame": "4:3" | 1.333 | {"aspect": "4:3"} → width / height of the visible picture
+function s3dAspect(f) {
+  if (f == null || f === false) return null;
+  if (typeof f === 'number' && f > .2 && f < 5) return f;
+  if (typeof f === 'object') return s3dAspect(f.aspect ?? f.ratio);
+  const m = /^\s*(\d+(?:\.\d+)?)\s*[:x\/]\s*(\d+(?:\.\d+)?)\s*$/.exec(String(f)); if (m && +m[2] > 0) return +m[1] / +m[2];
+  const k = s3n(f); return { inset: 4 / 3, tv: 4 / 3, crt: 4 / 3, ps2: 4 / 3, retro: 4 / 3, square: 1, wide: 16 / 9, cinema: 2.35 }[k] || null;
+}
+// a two-person verb: walk to the partner if far, face each other, both play the layer
+function s3dPair(Wd, c, a, t0, tg, kind, dur, walkTo = 1.6) {
+  let t = t0;
+  if (tg && tg.c) {
+    const q = s3PosAt(c, t), p = s3PosAt(tg.c, t);
+    if (Math.hypot(p.x - q.x, p.z - q.z) > walkTo) t = s3Move(Wd, c, {}, t, 'walk', { p: [p.x, p.z], c: tg.c });
+    const q2 = s3PosAt(c, t), p2 = s3PosAt(tg.c, t);
+    c.yawK.push({ t: t, yaw: Math.atan2(p2.x - q2.x, p2.z - q2.z), d: .3 });
+    tg.c.yawK.push({ t: t, yaw: Math.atan2(q2.x - p2.x, q2.z - p2.z), d: .3 });
+    tg.c.layers.push({ t0: t + .05, t1: t + .05 + dur, kind, tg: { c, p: [q2.x, q2.z] }, partner: true });
+    s3dEvent(Wd, c, kind, t);
+  }
+  c.layers.push({ t0: t, t1: t + dur, kind, tg });
+  return t + dur;
+}
+// money rain / sparks: deterministic flat particles (a pure function of time)
+function s3dParticles(Wd, c, t0, dur, o = {}) {
+  const T3 = Wd.T3, n = o.n || 28, grp = new T3.Group(), col = o.color || '#6dbb5a';
+  const geo = new T3.PlaneGeometry(o.w || .2, o.h || .1), mat = new T3.MeshBasicMaterial({ color: new T3.Color(col), side: T3.DoubleSide });
+  const ms = []; for (let i = 0; i < n; i++) { const m = new T3.Mesh(geo, mat); m.visible = false; grp.add(m); ms.push(m); }
+  Wd.scene.add(grp);
+  const r = rng(s3hash('pt' + c.name + t0.toFixed(2)));
+  const P = ms.map((m, i) => ({ ts: t0 + .2 + (dur - .2) * i / n, vx: (r() - .5) * 2.6, vz: (r() - .5) * 2.6, vy: 2.2 + r() * 1.6, sp: (r() - .5) * 9, life: 1.8 + r() * .8 }));
+  Wd.anims.push(t => {
+    ms.forEach((m, i) => {
+      const pp = P[i], u = t - pp.ts; if (u < 0 || u > pp.life) { m.visible = false; return; }
+      const q = s3PosAt(c, pp.ts), hy = c.rig.height * 1.05, fall = Math.max(0, u - .35);
+      m.visible = true;
+      m.position.set(q.x + Math.sin(q.yaw) * .35 + pp.vx * u * .6, Wd.groundY(q.x, q.z) + hy + pp.vy * Math.min(u, .35) - 1.1 * fall * fall * .9 + .1 * Math.sin(u * 7 + i), q.z + Math.cos(q.yaw) * .35 + pp.vz * u * .6);
+      m.rotation.set(u * pp.sp, u * pp.sp * .7, u * 3);
+      if (m.position.y < .02) m.visible = false;
+    });
+  });
+}
+// the vehicle for drive / get_in / get_out: S-SETS' hook when present, else the parked-car kit made movable
+function s3dVehicle(Wd, kind, color) {
+  if (typeof s3Vehicle === 'function') { try { const g = s3Vehicle(Wd, { kind, color }); if (g) return g; } catch (e) { s3warn('vehicle hook failed: ' + e.message); } }
+  if (typeof s3Car !== 'function') return null;
+  const n0 = Wd.solids.length, n1 = Wd.occ.length;
+  const g = s3Car(Wd.K, Wd.scene, 0, 0, 0, s3color(color, Wd.pal, Wd.pal.awn ? Wd.pal.awn[0] : '#c9567a'));
+  Wd.solids.splice(n0); Wd.occ.splice(n1);   // a moving car is not a keep-out box
+  return g;
+}
+function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
+  const lay = (kind, extra = {}) => { const l = { t0, t1: t0 + dur, kind, tg, item: a.item, text: a.text, ...extra }; c.layers.push(l); return l.t1; };
+  const hold = (item, slot = 'R', t1 = t0 + dur) => { if (item) c.props.push({ t: t0, slot, item, tmp: t1 }); };
+  const ex = n => c.expr.push({ t: t0, name: n, d: dur + .3 });
+  switch (verb) {
+    case 'enter': {   // walk in from off to the side instead of popping in
+      const q = s3PosAt(c, t0), end = tg ? tg.p : [q.x, q.z], sd = s3hash(c.name) % 2 ? 1 : -1, yw = q.yaw + sd * Math.PI / 2;
+      const st = [end[0] + Math.sin(yw) * 6, end[1] + Math.cos(yw) * 6];
+      c.moves.push({ t0: t0 - .03, cv: s3Curve([[q.x, q.z], st], 0), v: 1e3, ta: .001, T: .021, gait: 'walk', dir: 1, C: 1, tp: true });
+      return s3Move(Wd, c, {}, t0, 'walk', { p: end, face: tg && tg.face });
+    }
+    case 'exit': {
+      const q = s3PosAt(c, t0), yw = tg ? Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z) : q.yaw + (s3hash(c.name) % 2 ? 1 : -1) * Math.PI / 2;
+      const end = s3Move(Wd, c, {}, t0, 'walk', { p: [q.x + Math.sin(yw) * 7, q.z + Math.cos(yw) * 7] });
+      c.post.push({ t: end, kind: 'gone', d: 0 }); return end;
+    }
+    case 'sprint': return s3Move(Wd, c, { ...a, speed: s3num(a.speed, 1) * 1.35 }, t0, 'run', tg);
+    case 'trip': { c.post.push({ t: t0 + .25, kind: 'fall', d: .45 }); c.layers.push({ t0, t1: t0 + .35, kind: 'flinch' }); c.expr.push({ t: t0, name: 'shock', d: 1.6 }); if (a.dur != null) c.post.push({ t: t0 + dur, kind: 'stand', d: .8 }); Wd.shakes.push({ t: t0 + .6, amp: .5, c }); return t0 + 1.2; }
+    case 'faint': { c.layers.push({ t0, t1: t0 + .6, kind: 'shiver' }); c.post.push({ t: t0 + .5, kind: 'fallback', d: 1.0 }); c.expr.push({ t: t0, name: s3Expr('dizzy') ? 'dizzy' : 'shock', d: a.dur != null ? dur : 1e9 }); if (a.dur != null) c.post.push({ t: t0 + dur, kind: 'stand', d: .9 }); Wd.shakes.push({ t: t0 + 1.4, amp: .4, c }); return t0 + 1.6; }
+    case 'wake_up': { const p = s3PostAt(c, t0); let t = t0; if (p && p.kind !== 'stand') { c.post.push({ t, kind: 'stand', d: .8 }); t += .8; } c.expr.push({ t: t0, name: 'sleepy', d: 1.8 }); c.layers.push({ t0: t, t1: t + 2, kind: 'stretch' }); return t + 2; }
+    case 'alarm': { c.layers.push({ t0, t1: t0 + .5, kind: 'flinch' }, { t0: t0 + .4, t1: t0 + dur, kind: 'panic' }); c.expr.push({ t: t0, name: 'shock', d: dur }); Wd.stickers.push({ t0, dur: Math.min(1.4, dur), text: 'BEEP BEEP', who: c, style: 'pop', color: 'yellow' }); return t0 + dur; }
+    case 'flex': ex(a.expr ? s3Expr(a.expr) : 'smug'); return lay('flex');
+    case 'lift': hold(s3dProp('barbell', s3dProp('dumbbell', null)), 'both'); ex('determined'); return lay('lift');
+    case 'curl': hold(s3dProp('dumbbell', null)); ex('determined'); return lay('curl');
+    case 'bench': ex('determined'); return lay('bench');
+    case 'laptop': { let t = t0; if (tg && tg.place) { const r = s3Apply(Wd, c, 'sit', { ...a, dur: null }, t0); t = r; } c.props.push({ t, slot: 'both', item: 'laptop', tmp: t + dur }); c.layers.push({ t0: t, t1: t + dur, kind: 'type' }); return t + dur; }
+    case 'present': s3Face(c, t0, tg && !tg.place ? null : null); return lay('present');
+    case 'pitch': { s3Face(c, t0, tg); c.layers.push({ t0, t1: t0 + dur, kind: 'talk', tg }); if (a.text) Wd.stickers.push({ t0, dur: Math.min(dur, 3), text: String(a.text), who: c, style: 'bubble' }); return lay('pitch'); }
+    case 'handshake': return s3dPair(Wd, c, a, t0, tg, 'handshake', dur);
+    case 'high_five': return s3dPair(Wd, c, a, t0, tg, 'high_five', dur);
+    case 'fist_bump': return s3dPair(Wd, c, a, t0, tg, 'fist_bump', dur);
+    case 'count_money': hold(s3dProp('cash', s3dProp('money', 'card'))); ex('smug'); return lay('count_money');
+    case 'throw_money': { hold(s3dProp('cash', s3dProp('money', 'card'))); ex('happy'); s3dParticles(Wd, c, t0, dur); return lay('throw_money'); }
+    case 'check_watch': return lay('check_watch');
+    case 'sip': hold(s3dProp('cup', 'cup')); return lay('sip');
+    case 'take_call': hold('phone'); return lay('take_call');
+    case 'record': { hold(s3dProp('mic', null)); c.layers.push({ t0, t1: t0 + dur, kind: 'talk' }); return lay('record'); }
+    case 'selfie': { hold('phone'); c.layers.push({ t0, t1: t0 + dur, kind: 'talk' }); c.looks.push({ t0, t1: t0 + dur, camera: true }); return lay('selfie'); }
+    case 'slam': ex('angry'); return lay('slam');
+    case 'mic_drop': { const mic = s3dProp('mic', null); if (mic) c.props.push({ t: t0, slot: 'R', item: mic }, { t: t0 + .75, slot: 'R', item: null }); ex('smug'); return lay('mic_drop'); }
+    case 'kneel': return lay('kneel');
+    case 'pray': ex('sad'); return lay('pray');
+    case 'meditate': c.expr.push({ t: t0, name: s3Expr('asleep') ? 'asleep' : 'sleepy', d: dur }); return lay('meditate');
+    case 'cold_plunge': ex('shock'); return lay('shiver');
+    case 'double_facepalm': return lay('double_facepalm');
+    case 'point_at_camera': { c.looks.push({ t0, t1: t0 + dur, camera: true }); const q = s3PosAt(c, t0); return lay('point', { tg: { camera: true, p: [q.x + Math.sin(q.yaw) * 4, q.z + Math.cos(q.yaw) * 4], y: c.rig.height * .9 } }); }
+    case 'walk_and_talk': {
+      const q = s3PosAt(c, t0), far = Math.max(4, s3num(a.dist ?? a.distance, 1.25 * Math.max(dur, 3.5)));
+      const end = s3Move(Wd, c, { ...a, dur: a.dur != null ? dur : null }, t0, 'walk', tg || { p: [q.x + Math.sin(q.yaw) * far, q.z + Math.cos(q.yaw) * far] });
+      c.layers.push({ t0, t1: end, kind: 'talk' }); Wd.walkTalk.push({ c, t0, t1: end });
+      if (a.text) Wd.stickers.push({ t0, dur: Math.min(end - t0, 3), text: String(a.text), who: c, style: 'bubble' });
+      return end;
+    }
+    case 'entourage': {
+      const names = asArr(a.with ?? a.followers ?? a.crew);
+      let fol = names.length ? s3WhoList(Wd, names, null) : [];
+      const n = clamp(Math.round(s3num(a.count ?? a.n, fol.length ? 0 : 3)), 0, 6);
+      for (let i = 0; i < n; i++) fol.push(s3AddChar(Wd, { name: `crew${c.name}${i}`, look_seed: `crew${Wd.seed}-${i}`, kind: 'person', accessory: ['sunglasses'], top: i % 2 ? '#2b2b33' : '#3a3a44', body: i % 3 === 1 ? 'broad' : 'base' }, true, 200 + i));
+      fol.forEach((f, i) => { const row = 1 + Math.floor(i / 2), sd = i % 2 ? 1 : -1; f.follow = { L: c, t0: f.crosser ? t0 : -1e9, lag: .25 * row, off: [sd * .75 * row, -1.1 * row] }; f.walker = null; f.activity = null; });
+      if (tg || a.to) return s3Move(Wd, c, a, t0, 'walk', tg);
+      return t0 + .3;
+    }
+    case 'scatter': {   // run away from a point (or the hero) — used with who: crowd / everyone
+      const src = tg ? tg.p : Wd.hero ? (() => { const q = s3PosAt(Wd.hero, t0); return [q.x, q.z]; })() : [0, 0];
+      if (c.walker || c === Wd.hero) return t0;
+      const q = s3PosAt(c, t0), dx = q.x - src[0], dz = q.z - src[1], d = Math.hypot(dx, dz) || 1;
+      if (d > 14) return t0;
+      c.expr.push({ t: t0, name: 'panic', d: 2.5 }); c.activity = null;
+      return s3Move(Wd, c, { speed: 1 }, t0 + (s3hash(c.name) % 7) * .05, 'run', { p: [q.x + dx / d * 6, q.z + dz / d * 6] });
+    }
+    case 'freeze_frame': {
+      Wd.warps.push({ a: t0, b: t0 + dur, k: 0 }); Wd.vfx.push({ kind: 'freeze', a: t0, b: t0 + dur });
+      if (a.text) Wd.stickers.push({ t0: t0 + .1, dur: dur - .1, text: String(a.text), who: null, style: 'card' });
+      return t0 + dur;
+    }
+    case 'slowmo': Wd.warps.push({ a: t0, b: t0 + dur, k: clamp(s3num(a.speed ?? a.k, .35), .1, .9) }); return t0;
+    case 'spawn': { c.post.push({ t: t0, kind: 'stand', d: 0 }); if (!c.post.some(p => p.t < t0)) c.post.unshift({ t: -1e9, kind: 'gone', d: 0 }); c.pops.push({ t: t0, dir: 1 }); return t0 + .4; }
+    case 'despawn': c.post.push({ t: t0 + .3, kind: 'gone', d: 0 }); c.pops.push({ t: t0, dir: -1 }); return t0 + .35;
+    case 'letterbox': Wd.boxes.push({ a: t0, b: t0 + (a.dur != null ? dur : 1e9) }); return t0;
+    case 'mission_start': Wd.flyins.push(t0); Wd.boxes.push({ a: t0, b: t0 + 1.6 }); return t0;
+    case 'drive': case 'get_in': case 'get_out': return s3dDrive(Wd, c, verb, a, t0, tg, dur);
+    case 'spray': return s3dSpray(Wd, c, a, t0, tg, a.dur != null ? dur : 3);
+    case 'pile': { const at = tg ? (tg.c ? { p: [0, 0], c: tg.c } : { p: tg.p.slice() }) : (() => { const q = s3PosAt(c, t0); return { p: [q.x + Math.sin(q.yaw) * 1.5, q.z + Math.cos(q.yaw) * 1.5] }; })(); s3dPile(Wd, at, { what: a.what || a.item, size: a.size, t0: a.instant || a.dur === 0 ? -1e9 : t0, dur: a.dur != null ? dur : 2.5, name: a.name }); return t0; }
+    case 'group_photo': return s3dGroupPhoto(Wd, a, t0, tg, a.dur != null ? dur : 3);
+  }
+  return null;
+}
+// drive: the character sits in a vehicle that moves along the path; get_in walks to it, get_out steps out
+function s3dDrive(Wd, c, verb, a, t0, tg, dur) {
+  if (c.kind !== 'person') return t0;
+  if (!c.car) {
+    const q = s3PosAt(c, t0), g = s3dVehicle(Wd, a.vehicle || a.with || 'car', a.color);
+    if (!g) { s3warn('drive: no vehicle kit — walking instead'); return s3Move(Wd, c, a, t0, 'run', tg); }
+    const rgt = [Math.cos(q.yaw), -Math.sin(q.yaw)];
+    c.car = { g, in: [], park: [q.x + rgt[0] * 1.3, q.z + rgt[1] * 1.3], yaw: q.yaw };
+    const car = c.car;
+    Wd.anims.push(t => {   // the car is wherever its driver sits; parked otherwise
+      let inside = false; for (const w of car.in) if (t >= w.a && t < w.b) inside = true;
+      const ps = s3PosAt(c, Wd.warp ? Wd.warp(t) : t);
+      if (inside) { car.g.position.set(ps.x - Math.cos(ps.yaw) * .35, Wd.groundY(ps.x, ps.z), ps.z + Math.sin(ps.yaw) * .35); car.g.rotation.y = ps.yaw; car.last = [car.g.position.x, car.g.position.z, ps.yaw]; }
+      else { const lw = car.in.filter(w => w.b <= t).pop(), p = lw ? lw.at : [car.park[0], car.park[1], car.yaw]; car.g.position.set(p[0], Wd.groundY(p[0], p[1]), p[1]); car.g.rotation.y = p[2]; }
+    });
+  }
+  const car = c.car;
+  const open = car.in.find(w => w.b >= 1e8);
+  const seat = { h: .62 };
+  if (verb === 'get_out') {
+    if (!open) return t0;
+    const q = s3PosAt(c, t0); open.b = t0 + .2; open.at = [q.x - Math.cos(q.yaw) * .35, q.z + Math.sin(q.yaw) * .35, q.yaw];
+    c.post.push({ t: t0, kind: 'stand', d: .4 });
+    c.moves.push({ t0: t0 + .15, cv: s3Curve([[q.x, q.z], [q.x + Math.cos(q.yaw) * -1.4, q.z - Math.sin(q.yaw) * -1.4]], 0), v: 2.4, ta: .2, T: 1.4 / 2.4 + .2, gait: 'walk', dir: 1, C: 1.55 });
+    c.drive = null; return t0 + .9;
+  }
+  let t = t0;
+  if (!open) {
+    // walk to the driver's door, then sit in
+    const pk = car.in.length ? car.in[car.in.length - 1].at : [car.park[0], car.park[1], car.yaw];
+    if (verb === 'get_in' || car.in.length || true) { const door = [pk[0] - Math.cos(pk[2]) * 1.25 + Math.cos(pk[2]) * .35, pk[1] + Math.sin(pk[2]) * 1.25 - Math.sin(pk[2]) * .35]; const q = s3PosAt(c, t); if (Math.hypot(door[0] - q.x, door[1] - q.z) > .4 && verb === 'get_in') t = s3Move(Wd, c, {}, t, 'walk', { p: door }); }
+    const q = s3PosAt(c, t), seatP = [pk[0] + Math.cos(pk[2]) * .35, pk[1] - Math.sin(pk[2]) * .35];
+    c.moves.push({ t0: t, cv: s3Curve([[q.x, q.z], seatP], 0), v: 1e3, ta: .001, T: .021, gait: 'walk', dir: 1, C: 1, tp: true });
+    c.yawK.push({ t: t + .02, yaw: pk[2], d: 0 });
+    c.post.push({ t: t + .02, kind: 'sit', seat, d: .25 });
+    car.in.push({ a: t, b: 1e9 }); t += .3;
+    if (verb === 'get_in') return t;
+  }
+  // drive along the path / to the target (or ahead), car-speed profile, no footsteps
+  const q = s3PosAt(c, t), far = s3num(a.dist ?? a.distance, 18);
+  const pts = [[q.x, q.z]]; asArr(a.path || a.via).forEach(p => { const tp = s3Target(Wd, p, c, t); if (tp) pts.push(tp.p); });
+  pts.push(tg ? tg.p.slice() : [q.x + Math.sin(q.yaw) * far, q.z + Math.cos(q.yaw) * far]);
+  const cv = s3Curve(pts, 2.2); if (cv.len < .5) return t;
+  const v = s3num(a.speed, 1) * 6.5, ta = Math.min(1.2, cv.len / v * .5);
+  c.moves.push({ t0: t, cv, v, ta, T: cv.len / v + ta, gait: 'drive', dir: 1, C: 9 });
+  Wd.events.push({ t, c, kind: 'drive', ...S3D_EVENTS.drive });
+  return t + cv.len / v + ta;
+}
+// background business: anyone with nothing scripted does something that fits where they are and what they hold
+function s3dBusiness(Wd) {
+  const sc = Wd.chain.scenes, A = sc[0].a, B = sc[sc.length - 1].b + (Wd.loopP ? 0 : 1);
+  const bs = Wd.places.busstop;
+  Wd.chars.forEach((c, ci) => {
+    if (c.kind !== 'person' || c.walker || c.follow || c.crosser) return;
+    if (c.extra && c.activity && !['idle', 'look'].includes(c.activity)) return;   // already busy at their place
+    if (c.layers.some(l => l.t1 >= 1e8 && l.t0 <= A + .1)) return;               // a loop runs all the time (rule / type loop)
+    const busy = [];
+    c.layers.forEach(l => busy.push([l.t0 - .35, l.t1 + .45]));
+    c.moves.forEach(m => busy.push([m.t0 - .4, m.t0 + m.T + .5]));
+    c.post.forEach((p, i) => { if (p.kind !== 'stand' && p.kind !== 'sit') busy.push([p.t - .2, (c.post[i + 1] ? c.post[i + 1].t : 1e9) + .6]); else busy.push([p.t - .2, p.t + Math.max(.6, p.d + .3)]); });
+    busy.sort((a, b) => a[0] - b[0]);
+    const r = rng(s3hash('biz' + c.name + Wd.seed));
+    let t = A + (Wd.loopP ? .4 : .15 + r() * .8), k = 0;
+    while (t < B - 1.4 && k < 60) {
+      const L = 2.2 + r() * 1.6, b = busy.find(x => x[1] > t && x[0] < t + L);
+      if (b) { t = Math.max(t + .2, b[1]); continue; }
+      const t1 = Math.min(t + L, B - (Wd.loopP ? .4 : 0)); if (t1 - t < 1.2) break;
+      s3dBiz(Wd, c, t, t1, r, k, bs);
+      t = t1 + .5 + r() * .9; k++;
+    }
+  });
+}
+function s3dBiz(Wd, c, t0, t1, r, k, bs) {
+  const q = s3PosAt(c, t0), held = s3Held(c, t0), pst = s3PostAt(c, t0), seated = pst && pst.kind === 'sit', free = !held.R && !held.both;
+  const L = (kind, x = {}) => c.layers.push({ t0, t1, kind, pri: -1, biz: true, ...x });
+  const look = tg => c.looks.unshift({ t0, t1, tg, biz: true });
+  // a neighbour to chat with
+  let nb = null, nd = 2.6;
+  Wd.chars.forEach(o => { if (o === c || o.kind !== 'person' || o.walker || s3dGone(o, t0)) return; const p = s3PosAt(o, t0); if (p.mv) return; const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < nd) { nd = d; nb = o; } });
+  const keeper = Wd.placeList.find(p => p.spots && p.spots.keeper && Math.hypot(p.spots.keeper.p[0] - q.x, p.spots.keeper.p[1] - q.z) < 1.3);
+  const pool = [];
+  if (held.R === 'phone') pool.push('phone', 'phone'); else if (held.R === 'cup') pool.push('sip', 'sip'); else if (held.R === 'book' || held.both === 'book' || held.R === 'newspaper') pool.push('read', 'read');
+  else if (held.R || held.both) pool.push('admire', 'fidget');
+  if (keeper) pool.push('wipe', 'wipe', 'look_around');
+  if (bs && Math.hypot(bs.p[0] - q.x, bs.p[1] - q.z) < 3.5) pool.push('check_watch', 'look_street');
+  if (nb) pool.push('chat', 'chat', 'chat');
+  if (seated) pool.push(free ? 'phone' : 'fidget', 'look_around', free ? 'read' : 'fidget');
+  else pool.push('fidget', 'look_around', 'hips', free ? 'phone' : 'check_watch', 'check_watch');
+  const pick = pool[Math.floor(r() * pool.length) % pool.length];
+  switch (pick) {
+    case 'phone': if (free) c.props.push({ t: t0, slot: 'R', item: 'phone', tmp: t1 }); L('phone'); break;
+    case 'read': if (free) c.props.push({ t: t0, slot: 'both', item: 'book', tmp: t1 }); L('read'); break;
+    case 'sip': L('sip'); break;
+    case 'chat': { const p = s3PosAt(nb, t0); look({ c: nb, p: [p.x, p.z] }); L('chat', { tg: { c: nb, p: [p.x, p.z] } }); if (!seated && Math.abs(wrapA(Math.atan2(p.x - q.x, p.z - q.z) - q.yaw)) > 1.1 && c.extra) c.yawK.push({ t: t0, yaw: Math.atan2(p.x - q.x, p.z - q.z), d: .5 }); break; }
+    case 'look_street': look({ p: [q.x + (bs ? -8 : 0), q.z] }); L('fidget'); break;
+    case 'look_around': { const a = q.yaw + (r() < .5 ? -1 : 1) * (.6 + r() * .6); look({ p: [q.x + Math.sin(a) * 5, q.z + Math.cos(a) * 5] }); break; }
+    default: L(pick);
+  }
+}
+// the crowd turns to look at big moments; some react (clap, cheer, flinch), faces follow
+function s3dCrowdReact(Wd) {
+  (Wd.events || []).forEach(ev => {
+    if (!ev.r) return;
+    const q = s3PosAt(ev.c, ev.t);
+    Wd.chars.forEach(o => {
+      if (o === ev.c || o.kind !== 'person' || o.follow) return;
+      if (s3dGone(o, ev.t)) return;
+      if (!o.extra && o.layers.some(l => !l.biz && l.t0 < ev.t + 2 && l.t1 > ev.t - .2)) return;   // busy with the script
+      const p = s3PosAt(o, ev.t), d = Math.hypot(p.x - q.x, p.z - q.z);
+      if (d > ev.r || d < .4) return;
+      const r = rng(s3hash(ev.t.toFixed(2) + o.name + ev.kind)), t0 = ev.t + .1 + r() * .35 + d * .03;
+      o.looks.push({ t0, t1: t0 + ev.hold, tg: { c: ev.c, p: [q.x, q.z] }, crowd: true });
+      if (!o.walker && !p.mv && !o.post.some(pp => pp.kind === 'sit' && pp.t <= t0)) { const y = Math.atan2(q.x - p.x, q.z - p.z); if (Math.abs(wrapA(y - p.yaw)) > 1.3) { o.yawK.push({ t: t0, yaw: y, d: .5 }); if (o.extra) o.yawK.push({ t: t0 + ev.hold + .6, yaw: p.yaw, d: .7 }); } }
+      if (ev.react && r() < ev.p && !o.walker) o.layers.push({ t0: t0 + .15, t1: t0 + .15 + (S3_DUR[ev.react] || 1.4), kind: ev.react, pri: -1, biz: true });
+      if (ev.expr && r() < .7) o.expr.push({ t: t0, name: ev.expr, d: ev.hold });
+    });
+  });
+}
+// gesture poses of the shorts verbs (written into q, blended by the caller's envelope); true when handled
+function s3dGest(q, c, l, u, osc, t, Wd) {
+  switch (l.kind) {
+    case 'flex': { const p = sst(u / .35); armP(q, 1, 80 * p, 72 * p + 7, 118 * p, 0); armP(q, -1, 80 * p, 72 * p + 7, 118 * p, 0); q[Q.spx] -= 4 * p; q[Q.nkx] -= 6 * p; q[Q.lex] -= 10 * Math.max(0, osc(1.3)) * p; q[Q.rex] -= 10 * Math.max(0, osc(1.3, 1)) * p; q[Q.by] += .02 * Math.abs(osc(1.3)) * p; return true; }
+    case 'curl': { const a = .5 + .5 * osc(.75), b = .5 + .5 * osc(.75, Math.PI); armP(q, 1, 8, 9, 20 + 120 * a, 0); armP(q, -1, 8, 9, 20 + 120 * b, 0); q[Q.spx] -= 3; return true; }
+    case 'lift': { const a = .5 + .5 * osc(.6); armP(q, 1, 0, 95 + 70 * a, 95 - 85 * a); armP(q, -1, 0, 95 + 70 * a, 95 - 85 * a); q[Q.hy] -= .06 * (1 - a); legP(q, 1, 12 * (1 - a), 6, 25 * (1 - a), -12 * (1 - a)); legP(q, -1, 12 * (1 - a), 6, 25 * (1 - a), -12 * (1 - a)); q[Q.nkx] -= 6; return true; }
+    case 'bench': { const a = .5 + .5 * osc(.55); q[Q.brx] = -82; q[Q.by] += .3; q[Q.hy] = 0; legP(q, 1, 85, 10, 95, 0); legP(q, -1, 85, 10, 95, 0); armP(q, 1, 90, 14, 90 - 80 * a); armP(q, -1, 90, 14, 90 - 80 * a); return true; }
+    case 'present': { const beat = Math.floor(u / 1.6) % 2; if (beat === 0) { armP(q, 1, 20, 70, 15, 0); q[Q.nky] += 20; } else { armP(q, -1, 40 + 15 * Math.max(0, osc(1.2)), 30, 60, 10); armP(q, 1, 30, 25, 50); } q[Q.nkx] += 2 * osc(1.7); return true; }
+    case 'pitch': { const a = Math.max(0, osc(1.8)), b = Math.max(0, osc(1.8, Math.PI)); armP(q, 1, 38 + 20 * a, 14, 80 - 25 * a, -12); armP(q, -1, 38 + 20 * b, 14, 80 - 25 * b, -12); q[Q.spx] += 6; q[Q.nkx] += 5 * a; return true; }
+    case 'handshake': { const p = sst(u / .4); armP(q, -1, 55 * p, 6, 40, -8); q[Q.rsx] -= 7 * osc(3) * sst((u - .4) / .2); return true; }
+    case 'high_five': { const p = sst(u / .35); armP(q, -1, 145 * p, 18, 15, -5); if (u > .42 && u < .55) q[Q.by] += .02; return true; }
+    case 'fist_bump': { const p = sst(u / .35), x = sst((u - .55) / .2); armP(q, -1, 78 * p, 6 + 60 * x, 25 + 40 * x, -6); return true; }
+    case 'count_money': armP(q, 1, 50, 8, 85, -20); armP(q, -1, 55, 8, 88 + 14 * Math.max(0, osc(4.5)), -26); q[Q.nkx] += 18; return true;
+    case 'throw_money': { const f = Math.max(0, osc(2.2)); armP(q, -1, 60 + 85 * f, 20, 40 - 25 * f, 0); armP(q, 1, 48, 10, 80, -18); q[Q.nkx] -= 6; q[Q.by] += .02 * f; return true; }
+    case 'check_watch': { const p = sst(u / .3); armP(q, 1, 68 * p, 8, 118 * p, -34 * p); q[Q.nkx] += 22 * p; q[Q.nky] += 14 * p; return true; }
+    case 'sip': { const p = Math.max(0, Math.sin(Math.PI * clamp(u / Math.max(.8, (l.t1 - l.t0))))); armP(q, -1, 40 + 55 * p, 6, 80 + 55 * p, -20); q[Q.nkx] -= 10 * p; return true; }
+    case 'take_call': armP(q, -1, 40, 26, 150, -8); q[Q.nkz] -= 9; q[Q.nkx] += 3 * osc(.9); armP(q, 1, 20 + 15 * Math.max(0, osc(1.1)), 12, 60); return true;
+    case 'record': armP(q, -1, 62, 6, 142, -14); q[Q.spx] += 9; q[Q.nkx] += 2 * osc(1.6); armP(q, 1, 30 + 18 * Math.max(0, osc(1.1)), 12, 70); return true;
+    case 'selfie': armP(q, -1, 118, 24, 12, 10); armP(q, 1, 40, 60, 140 - 20 * Math.max(0, osc(1)), 10); q[Q.nkz] += 8; q[Q.nkx] -= 4; return true;
+    case 'slam': { const up = u < .38 ? sst(u / .3) : 1 - sst((u - .38) / .06), hit = u >= .42 ? 1 - sst((u - .42) / .5) : 0; armP(q, 1, 40 + 95 * up, 12, 40 + 50 * up); armP(q, -1, 40 + 95 * up, 12, 40 + 50 * up); q[Q.spx] += 18 * hit - 6 * up; q[Q.by] -= .03 * hit; return true; }
+    case 'mic_drop': { const p = sst(u / .3); armP(q, -1, 30 * p, 78 * p, 15, 0); q[Q.nkz] += 10 * p; q[Q.nkx] -= 6 * p; if (u > .8) { q[Q.rez] -= 30; } armP(q, 1, 0, 10, 15); return true; }
+    case 'kneel': { q[Q.hy] -= .3; legP(q, 1, 88, 4, 92, 2); legP(q, -1, -8, 4, 98, 30); q[Q.spx] += 2; return true; }
+    case 'pray': { q[Q.hy] -= .3; legP(q, 1, 0, 4, 100, 30); legP(q, -1, 0, 4, 100, 30); q[Q.by] -= .04; armP(q, 1, 62, 4, 112, -40); armP(q, -1, 62, 4, 112, -40); q[Q.nkx] += 16; return true; }
+    case 'meditate': { q[Q.hy] -= .42; legP(q, 1, 88, 42, 135, 0); legP(q, -1, 88, 42, 135, 0); armP(q, 1, 28, 28, 40, 10); armP(q, -1, 28, 28, 40, 10); q[Q.by] += .03 + .02 * osc(.25); q[Q.spx] -= 2 * osc(.25); return true; }
+    case 'shiver': { armP(q, 1, 58, -4, 125, 40); armP(q, -1, 58, -4, 125, 40); q[Q.bry] += 3 * Math.sin(TAU * 12 * u); q[Q.hy] -= .06; q[Q.nkx] += 8; return true; }
+    case 'double_facepalm': armP(q, 1, 105, 8, 140, -22); armP(q, -1, 105, 8, 140, -22); q[Q.nkx] += 18; q[Q.spx] += 8; q[Q.nky] += 8 * osc(1.4); return true;
+    case 'chat': { q[Q.nkx] += 3 * osc(1.5, c.ph * 6); q[Q.nky] += 4 * osc(.6, c.ph * 3); const sp = Math.floor((u + c.ph * 3) / 2.2) % 2 === 0; if (sp) { const beat = Math.max(0, osc(1.1, c.ph * 4)); armP(q, -1, 28 + 22 * beat, 14, 70 + 12 * beat, -10); } else q[Q.nkx] += 7 * Math.max(0, osc(1.6)); return true; }
+    case 'wipe': { armP(q, -1, 52 + 8 * Math.sin(TAU * 1.1 * u), 12 + 12 * Math.cos(TAU * 1.1 * u), 40); q[Q.spx] += 12; q[Q.nkx] += 12; return true; }
+    case 'admire': { armP(q, -1, 48, 8, 85, -12); q[Q.nkx] += 14; q[Q.nkz] += 6 * osc(.5); return true; }
+    case 'fidget': { const s = Math.sin(TAU * u / 2.6); q[Q.spz] += 4 * s; q[Q.hy] -= .015 * Math.abs(s); q[Q.nky] += 10 * Math.sin(TAU * u / 3.4 + 1); armP(q, 1, 6 + 8 * Math.max(0, s), 9, 18); armP(q, -1, 6 + 8 * Math.max(0, -s), 9, 18); legP(q, s > 0 ? 1 : -1, 6 * Math.abs(s), 3, 12 * Math.abs(s), -4 * Math.abs(s)); return true; }
+    case 'hips': { const p = sst(u / .4); armP(q, 1, -8 * p, 38 * p + 7, 95 * p, 30 * p); armP(q, -1, -8 * p, 38 * p + 7, 95 * p, 30 * p); q[Q.spz] += 3 * Math.sin(TAU * u / 3); q[Q.nky] += 9 * Math.sin(TAU * u / 2.8); return true; }
+    case 'spray': { const jit = 2 * Math.sin(TAU * 9 * u); armP(q, 1, 72 + jit, 14, 30, -18); armP(q, -1, 66 + jit, 10, 22, -10); q[Q.spx] += 8; q[Q.hy] -= .04; legP(q, 1, 18, 5, 14, -6); return true; }
+    case 'drive': armP(q, 1, 62, 12, 55, -10); armP(q, -1, 62, 12, 55, -10); q[Q.nky] += 6 * Math.sin(TAU * u / 3.1); return true;
+  }
+  return false;
+}
+// motion self-check: per shot, seconds with no camera motion and no visible body motion (QA flags static shots)
+function s3dMotionReport(opt = {}) {
+  const out = [], dt = opt.dt || .1;
+  if (S3.err || !window.THREE) return { shots: out, staticShots: 0, note: 'scene3d unavailable' };
+  s3Chains().forEach(chain => {
+    let Wd; try { Wd = s3World(chain); } catch (e) { return; }
+    const camAt = S3.camAt && S3.camAt.get(chain);
+    chain.scenes.forEach(s => (s.s3shots || []).forEach((sh, k) => {
+      const a = Math.max(sh.t0, s.a), b = Math.min(sh.t1, s.b); if (b - a < .15) return;
+      let camStill = 0, bodyStill = 0, dead = 0, n = 0, prev = null;
+      for (let t = a; t < b - dt / 2; t += dt) {
+        const cp = (camAt && camAt(t)) || s3CamPose(Wd, sh, t, W / H), d = cp.pos.distanceTo(cp.tgt) || 1;
+        const tw = Wd.warp ? Wd.warp(t) : t;
+        const st = Wd.chars.filter(c => !s3dGone(c, tw)).map(c => { if (c.kind === 'person') { s3PersonPose(Wd, c, tw); return { c, q: Float32Array.from(c.rig.q), p: s3PosAt(c, tw) }; } const p = s3PosAt(c, tw); return { c, q: null, p }; });
+        if (prev) {
+          const cam = (cp.pos.distanceTo(prev.cp.pos) + cp.tgt.distanceTo(prev.cp.tgt)) / d / dt;
+          const fx = cp.tgt.x - cp.pos.x, fy = cp.tgt.y - cp.pos.y, fz = cp.tgt.z - cp.pos.z, fl = Math.hypot(fx, fy, fz) || 1;
+          let body = 0;
+          st.forEach(x => {
+            const o = prev.st.find(y => y.c === x.c); if (!o) return;
+            const h = x.c.rig.height || .5, dx = x.p.x - cp.pos.x, dy = x.p.y + h * .6 - cp.pos.y, dz = x.p.z - cp.pos.z, D = Math.hypot(dx, dy, dz) || 1;
+            if ((fx * dx + fy * dy + fz * dz) / (fl * D) < Math.cos(cp.fov * D2R * .62)) return;      // off screen
+            if (h / (D * 2 * Math.tan(cp.fov * D2R / 2)) < .12) return;                               // too small to read
+            let j = 0; if (x.q && o.q) for (let i = 0; i < NQ; i++) j += Math.abs(x.q[i] - o.q[i]) * (i === Q.by || i === Q.bz || i === Q.hy || i === Q.bx ? 100 : 1);
+            const root = Math.hypot(x.p.x - o.p.x, x.p.z - o.p.z) / dt, turn = Math.abs(wrapA(x.p.yaw - o.p.yaw)) / dt;
+            body = Math.max(body, j / dt / 60, root / .35, turn / .8);
+          });
+          const cs = cam < .08, bs = body < 1;
+          camStill += cs ? dt : 0; bodyStill += bs ? dt : 0; dead += cs && bs ? dt : 0; n++;
+        }
+        prev = { cp: { pos: cp.pos.clone(), tgt: cp.tgt.clone() }, st };
+      }
+      const len = b - a;
+      out.push({ scene: s.i, shot: k, t0: +a.toFixed(2), len: +len.toFixed(2), type: sh.type, move: sh.move, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'),
+        cameraStill: +camStill.toFixed(2), bodyStill: +bodyStill.toFixed(2), dead: +dead.toFixed(2), static: dead > Math.max(.8, len * .5) });
+    }));
+  });
+  const tot = out.reduce((a, x) => a + x.len, 0);
+  return { shots: out, staticShots: out.filter(x => x.static).length, deadSeconds: +out.reduce((a, x) => a + x.dead, 0).toFixed(2), cameraStillSeconds: +out.reduce((a, x) => a + x.cameraStill, 0).toFixed(2),
+    avgShot: out.length ? +(tot / out.length).toFixed(2) : 0, total: +tot.toFixed(2) };
+}
+window.__s3MotionReport = opt => { const r = s3dMotionReport(opt); if (S3_DEBUG) r.shots.filter(x => x.static).forEach(x => (window.__errors || []).push(`scene3d motion: scene ${x.scene + 1} shot ${x.shot + 1} (${x.type} ${x.subject}) static for ${x.dead}s of ${x.len}s`)); return r; };
+
+// ---------- cutaway gags: spray streams, growing piles, group photos ----------
+const S3D_STUFF = {
+  foam: { cols: ['#f4f1ea', '#e6eef2', '#ffffff'], blob: 1, flat: 0 }, snow: { cols: ['#ffffff', '#e3eefa', '#cfe0f2'], blob: 1, flat: 0 },
+  confetti: { cols: ['#e8574e', '#f2c23a', '#4fa3d9', '#6cc26a', '#c46ad1'], blob: .35, flat: 1 }, cash: { cols: ['#6dbb5a', '#58a24a', '#86cf72'], blob: .6, flat: 1 },
+  paper: { cols: ['#f7f5ef', '#e9e6dc', '#ffffff'], blob: .7, flat: 1 }, water: { cols: ['#5aa7d8', '#7cc0e8', '#4b93c4'], blob: .5, flat: 0, puddle: true },
+};
+const s3dStuff = w => S3D_STUFF[{ money: 'cash', bills: 'cash', dollars: 'cash', paperwork: 'paper', papers: 'paper', documents: 'paper', bubbles: 'foam', soap: 'foam', ice: 'snow', glitter: 'confetti' }[s3n(w)] || s3n(w)] || S3D_STUFF.foam;
+// a pile that grows over [t0, t0+dur] (world time) at a point or around a character's feet; stays as aftermath; optional name = a place
+function s3dPile(Wd, at, o) {
+  const K = Wd.K, T3 = Wd.T3, st = s3dStuff(o.what), size = clamp(s3num(o.size, .9), .3, 4), n = Math.round(clamp(26 * size, 14, 70));
+  const g = new T3.Group(); Wd.scene.add(g);
+  const r = rng(s3hash('pile' + at.p.join(',') + o.what + (o.t0 || 0).toFixed(2)));
+  const parts = [];
+  if (st.puddle) { const m = K.cyl(g, st.cols[0], size, .03, 0, .015, 0, 16, { cast: false }); parts.push({ m, lv: 0, s: 1, puddle: true }); }
+  for (let i = 0; i < n; i++) {
+    const lv = i / n, a = r() * TAU, d = size * Math.sqrt(r()) * (1 - lv * .55), h = size * .62 * (1 - (d / size) ** 2) * (.25 + lv * .85);
+    const col = st.cols[i % st.cols.length], sz = (st.flat ? .14 : .2 + r() * .14) * Math.sqrt(size) * (st.puddle ? .5 : 1);
+    const m = st.flat ? K.box(g, col, sz * 1.6, sz * .18, sz, Math.sin(a) * d, h, Math.cos(a) * d, { ry: r() * 3, rx: (r() - .5) * .6, cast: false }) : K.ico(g, col, sz, Math.sin(a) * d, h, Math.cos(a) * d, { cast: i % 3 === 0 });
+    parts.push({ m, lv, s: m.scale.clone() }); m.visible = false;
+  }
+  const P = { g, at, t0: o.t0 ?? -1e9, dur: Math.max(.1, s3num(o.dur, 2.5)), c: at.c || null, size };
+  Wd.anims.push(t => {
+    const k = clamp((t - P.t0) / P.dur);
+    const base = P.c ? s3PosAt(P.c, Math.min(t, P.t0 + P.dur)) : { x: at.p[0], z: at.p[1] };
+    g.position.set(base.x, Wd.groundY(base.x, base.z), base.z);
+    parts.forEach(pp => { const u = pp.puddle ? k : clamp((k - pp.lv * .92) / .08); pp.m.visible = u > 0; if (u > 0) pp.m.scale.copy(pp.s).multiplyScalar(pp.puddle ? Math.max(.05, k) : E.outBack(u)); });
+  });
+  if (o.name) { const pl = { name: String(o.name), kind: 'pile', p: at.p.slice(), face: 0, view: null, r: size * 1.6 + 1, spots: {}, aliases: [s3n(o.name), 'pile', 'mess', 'aftermath'], y: 0 }; Wd.places[s3n(o.name)] = pl; Wd.placeList.push(pl); P.place = pl; }
+  (Wd.piles = Wd.piles || []).push(P);
+  return P;
+}
+// a stream of stuff from the actor's hands to the target (arcing, deterministic), plus a nozzle; feeds a pile at the target
+function s3dSpray(Wd, c, a, t0, tg, dur) {
+  const T3 = Wd.T3, K = Wd.K, st = s3dStuff(a.what || a.item || 'foam'), N = 46, flight = .7;
+  const g = new T3.Group(); Wd.scene.add(g);
+  const geo = new T3.IcosahedronGeometry(1, 0), mats = st.cols.map(col => new T3.MeshBasicMaterial({ color: new T3.Color(col) }));
+  const ms = []; for (let i = 0; i < N; i++) { const m = new T3.Mesh(geo, mats[i % mats.length]); m.visible = false; m.scale.setScalar(st.flat ? .05 : .09); g.add(m); ms.push(m); }
+  const noz = new T3.Group(); K.cyl(noz, '#3a3a44', .07, .5, 0, 0, .25, 8); K.cone(noz, '#e8574e', .1, .16, 0, 0, .52, 8); noz.children.forEach(m => { m.rotation.x = Math.PI / 2; }); noz.visible = false; Wd.scene.add(noz);
+  const rate = N / flight, end = t0 + dur;
+  const dst = t => tg ? (tg.c ? (() => { const q = s3PosAt(tg.c, t); return [q.x, (tg.c.rig.height || 1) * .55, q.z]; })() : [tg.p[0], (tg.y && !tg.place ? tg.y : .4), tg.p[1]]) : (() => { const q = s3PosAt(c, t); return [q.x + Math.sin(q.yaw) * 4, .3, q.z + Math.cos(q.yaw) * 4]; })();
+  Wd.anims.push(t => {
+    const on = t >= t0 && t < end + flight;
+    noz.visible = t >= t0 - .2 && t < end + .3;
+    const q = s3PosAt(c, t), d = dst(t), src = [q.x + Math.sin(q.yaw) * .55, Wd.groundY(q.x, q.z) + (c.rig.height || 1) * .5, q.z + Math.cos(q.yaw) * .55];
+    if (noz.visible) { noz.position.set(src[0] - Math.sin(q.yaw) * .3, src[1], src[2] - Math.cos(q.yaw) * .3); noz.rotation.y = Math.atan2(d[0] - src[0], d[2] - src[2]); }
+    ms.forEach((m, i) => {
+      if (!on) { m.visible = false; return; }
+      const cyc = Math.floor(((t - t0) * rate - i) / N), te = t0 + (cyc * N + i) / rate, s = (t - te) / flight;
+      if (te < t0 || te > end || s < 0 || s > 1) { m.visible = false; return; }
+      const h = s3hash(i + ':' + cyc), jx = ((h % 100) / 100 - .5) * .5, jz = (((h >> 7) % 100) / 100 - .5) * .5, arc = .9 + ((h >> 13) % 50) / 100;
+      m.visible = true;
+      m.position.set(lerp(src[0], d[0] + jx, s), lerp(src[1], d[1], s) + arc * 4 * s * (1 - s), lerp(src[2], d[2] + jz, s));
+      m.rotation.set(s * 6 + i, s * 4, 0);
+    });
+  });
+  c.layers.push({ t0, t1: end, kind: 'spray', tg });
+  if (a.pile !== false && tg) s3dPile(Wd, tg.c ? { p: [0, 0], c: tg.c } : { p: tg.p.slice() }, { what: a.what || a.item || 'foam', size: a.size, t0: t0 + flight * .8, dur: dur, name: a.name || a.pile_name });
+  s3dEvent(Wd, c, 'spray', t0);
+  return end;
+}
+// everyone assembles in staggered rows facing the lens, front row kneeling; then a flash and a freeze frame
+function s3dGroupPhoto(Wd, a, t0, tg, dur) {
+  let mem = a.who != null && !['everyone', 'everybody', 'all'].includes(s3n(a.who)) ? s3WhoList(Wd, a.who, null) : Wd.chars.filter(c => !c.extra && c.kind === 'person');
+  const named = Wd.chars.filter(c => !c.extra);
+  const ctr = tg ? tg.p.slice() : (() => { let x = 0, z = 0; named.forEach(c => { const q = s3PosAt(c, t0); x += q.x; z += q.z; }); return named.length ? [x / named.length, z / named.length] : Wd.home.slice(); })();
+  const extraN = clamp(Math.round(s3num(a.extras ?? a.count, 8)), 0, 16);
+  if (s3n(a.who) !== '' && !['everyone', 'everybody', 'all', ''].includes(s3n(a.who ?? 'everyone'))) { /* named group only */ }
+  else Wd.chars.filter(c => c.extra && c.kind === 'person' && !c.crosser && !c.follow).map(c => { const q = s3PosAt(c, t0); return { c, d: Math.hypot(q.x - ctr[0], q.z - ctr[1]) }; }).sort((x, y) => x.d - y.d).slice(0, extraN).forEach(x => mem.push(x.c));
+  mem = [...new Set(mem)].filter(c => c.kind === 'person');
+  if (!mem.length) return t0;
+  const f = tg && tg.face != null ? tg.face : (Wd.kind === 'town' ? (Math.abs(ctr[1]) > 3 ? (ctr[1] > 0 ? 0 : Math.PI) : Math.PI / 2) : 0);
+  const fw = [Math.sin(f), Math.cos(f)], rt = [Math.cos(f), -Math.sin(f)];
+  // named cast in the middle of the front rows, extras around
+  mem.sort((x, y) => (x.extra ? 1 : 0) - (y.extra ? 1 : 0));
+  const per = 5, rows = []; mem.forEach((c, i) => { const r = Math.floor(i / per); (rows[r] = rows[r] || []).push(c); });
+  let last = t0;
+  rows.forEach((row, ri) => row.forEach((c, j) => {
+    const k = j - (row.length - 1) / 2, x = ctr[0] + rt[0] * (k * .82 + (ri % 2) * .41) - fw[0] * ri * .75, z = ctr[1] + rt[1] * (k * .82 + (ri % 2) * .41) - fw[1] * ri * .75;
+    if (c.walker && c.walkEnd == null) { const q = s3PosAt(c, t0); c.x0 = q.x; c.z0 = q.z; c.yaw0 = q.yaw; c.walkEnd = t0; }
+    c.activity = null;
+    const q = s3PosAt(c, t0), far = Math.hypot(q.x - x, q.z - z);
+    let t = t0 + (ri * per + j) * .06;
+    if (far > 14) { c.moves.push({ t0: t, cv: s3Curve([[q.x, q.z], [x, z]], 0), v: 1e3, ta: .001, T: .021, gait: 'walk', dir: 1, C: 1, tp: true }); t += .05; }
+    else if (far > .2) t = s3Move(Wd, c, { speed: far > 5 ? 1.25 : 1 }, t, far > 5 ? 'run' : 'walk', { p: [x, z] });
+    c.yawK.push({ t, yaw: f, d: .4 });
+    last = Math.max(last, t + .4);
+    c._photo = { row: ri, t };
+  }));
+  const tf = Math.max(t0 + dur, last + .8);
+  mem.forEach(c => { const p = c._photo; if (p.row === 0 && rows.length > 1) c.layers.push({ t0: p.t + .2, t1: tf + 1.4, kind: 'kneel', biz: true }); c.layers.push({ t0: p.t + .3, t1: tf - .05, kind: 'fidget', pri: -1, biz: true }); if (c.rig.B && ((s3hash(c.name) % 3) === 0)) c.layers.push({ t0: tf - .6, t1: tf + 1.4, kind: 'cheer' }); c.expr.push({ t: tf - .8, name: 'happy', d: 2.4 }); c.looks.push({ t0: p.t + .3, t1: tf + 1.4, camera: true }); });
+  Wd.warps.push({ a: tf, b: tf + 1.3, k: 0 }); Wd.vfx.push({ kind: 'flash', a: tf, b: tf + 1.3 }, { kind: 'freeze', a: tf, b: tf + 1.3 });
+  (Wd.photos = Wd.photos || []).push({ a: t0, b: tf + 1.3, mem, f, ctr });
+  if (a.banner || a.text) { const txt = String(a.banner || a.text).slice(0, 40); try { if (typeof s3Banner === 'function') s3Banner(Wd, { text: txt, p: [ctr[0] - fw[0] * (rows.length * .75 + .6), ctr[1] - fw[1] * (rows.length * .75 + .6)], face: f }); else { const bx = Wd.K.grp(Wd.scene, ctr[0] - fw[0] * (rows.length * .75 + .5), 0, ctr[1] - fw[1] * (rows.length * .75 + .5), f); Wd.K.sign(bx, txt, 3.4, .6, 0, 2.5, 0, { bg: '#e8574e', fg: '#ffffff' }); [-1.6, 1.6].forEach(x => Wd.K.box(bx, '#5a4636', .07, 2.7, .07, x, 1.35, 0)); Wd.anims.push(t => { bx.visible = t >= t0 - .05; bx.scale.y = t >= t0 ? Math.max(.01, E.outBack(clamp((t - t0) / .4))) : .01; }); } } catch (e) { s3warn('banner: ' + e.message); } }
+  return tf + 1.3;
 }
 
 // ---------- poses ----------
@@ -4451,7 +6875,7 @@ function s3GestPose(q, c, l, u, t, Wd, look) {
       armP(q, 1, 30 + 25 * Math.sin(b / 2), 60 + 60 * Math.max(0, Math.sin(b / 2)), 60); armP(q, -1, 30 - 25 * Math.sin(b / 2), 60 + 60 * Math.max(0, -Math.sin(b / 2)), 60);
       legP(q, 1, 10 * Math.max(0, Math.sin(b / 2)), 4, 25 * Math.max(0, Math.sin(b / 2)), -10 * Math.max(0, Math.sin(b / 2))); legP(q, -1, 10 * Math.max(0, -Math.sin(b / 2)), 4, 25 * Math.max(0, -Math.sin(b / 2)), -10 * Math.max(0, -Math.sin(b / 2))); break; }
     case 'flinch': q[Q.spx] -= 8; q[Q.nkx] -= 8; armP(q, 1, 25, 30, 60); armP(q, -1, 25, 30, 60); q[Q.by] += .03; break;
-    case 'gesture': default: { const p = Math.sin(Math.PI * clamp(u / 1.2)); armP(q, -1, 30 + 25 * p, 12, 75, -12); q[Q.nkx] += 6 * p; break; }
+    case 'gesture': default: { if (s3dGest(q, c, l, u, osc, t, Wd)) break; const p = Math.sin(Math.PI * clamp(u / 1.2)); armP(q, -1, 30 + 25 * p, 12, 75, -12); q[Q.nkx] += 6 * p; break; }
   }
 }
 // carried items: arm poses per slot (persist while walking)
@@ -4472,10 +6896,10 @@ function s3PersonPose(Wd, c, t) {
   armP(S3_TMP, 1, 0, 7, 10); q[Q.lsx] += 2.5 * br; q[Q.rsx] -= 2.5 * br;
   const ps = s3PosAt(c, t);
   // extras' place activity
-  if (c.activity && !ps.mv) { const k = c.activity === 'talk2' ? 'talk' : c.activity; if (k !== 'idle' && k !== 'look') { S3_TMP.set(q); s3GestPose(S3_TMP, c, { kind: k }, t + ph * 10, t, Wd); for (let i = 0; i < NQ; i++) q[i] = S3_TMP[i]; } }
+  if (c.activity && !ps.mv) { let k = c.activity === 'talk2' ? 'talk' : c.activity; if (k === 'talk') { const sp = Math.floor(t / Wd.per(2.6)) % 2 === (c.activity === 'talk2' ? 1 : 0); if (!sp) k = 'nod'; } if (k !== 'idle' && k !== 'look') { S3_TMP.set(q); s3GestPose(S3_TMP, c, { kind: k }, t + ph * 10, t, Wd); for (let i = 0; i < NQ; i++) q[i] = S3_TMP[i]; } }
   // locomotion
-  const w = c.walker ? 1 : sst(ps.mv * 1.4);
-  if (w > 0.001) { const g = ps.gait || 'walk', G = S3_GAIT[g] || S3_GAIT.walk; s3Gait(q, c, g, frac(ps.d / Math.max(.1, c.walker ? G.C * (B.legT + B.legS) / .58 * R.sc : ps.m.C) + ph), w, B); }
+  const w = (c.walker && !(c.walkEnd != null && t >= c.walkEnd)) ? 1 : (ps.gait === 'drive' ? 0 : sst(ps.mv * 1.4));
+  if (w > 0.001 && (ps.m || c.walker)) { const g = ps.gait || 'walk', G = S3_GAIT[g] || S3_GAIT.walk; s3Gait(q, c, g, frac(ps.d / Math.max(.1, !ps.m ? G.C * (B.legT + B.legS) / .58 * R.sc : ps.m.C) + ph), w, B); }
   // posture
   const pst = s3PostAt(c, t);
   let post = null;
@@ -4556,7 +6980,8 @@ function s3ApplyPerson(Wd, c, t, cam) {
   for (const e of c.expr) { if (e.t > t) break; if (t <= e.t + e.d) en = e.name; }
   if (ps.mv > .3 && ps.gait === 'run' && en === 'neutral') en = 'determined';
   for (const l of c.layers) if (t >= l.t0 && t <= l.t1) { const m = { wave: 'happy', cheer: 'happy', laugh: 'laugh', cry: 'sad', facepalm: 'bored', panic: 'panic', stomp: 'angry', shake_head: 'deadpan', think: 'confused', dance: 'happy', stretch: 'sleepy' }[l.kind]; if (m && !c.expr.some(e => e.t >= l.t0 - .1 && e.t <= l.t1)) en = m; }
-  s3FaceSet(Wd, c, S3_EXPR[en] || S3_EXPR.neutral, t, c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1));
+  s3FaceSet(Wd, c, S3_EXPR[en] || S3_EXPR.neutral, t, c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1) || (c.layers.some(l => l.kind === 'chat' && t >= l.t0 && t <= l.t1 && Math.floor((t - l.t0 + c.ph * 3) / 2.2) % 2 === 0) ? 'chat' : false));
+  s3dPop(c, t);
 }
 function s3FaceSet(Wd, c, E_, t, talking) {
   const F = c.rig.face, per = Wd.per;
@@ -4569,8 +6994,8 @@ function s3FaceSet(Wd, c, E_, t, talking) {
   let mk = E_.m, open = 0;
   if (talking) {
     const ws = s3Words(); let lo = 0, hi = ws.length - 1, k = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ws[m].s <= t) { k = m; lo = m + 1; } else hi = m - 1; }
-    const w = ws[k]; if (w && t <= w.e + .02) { const u = (t - w.s) / Math.max(.06, w.e - w.s); open = Math.sin(Math.PI * clamp(u)) * (.55 + .45 * ((s3hash(w.w) % 100) / 100)) * (.75 + .25 * Math.sin(TAU * 7 * t)); }
-    else if (!ws.length) open = .5 + .5 * Math.sin(TAU * 4.3 * t + c.ph * 9);
+    const w = ws[k]; if (talking !== 'chat' && w && t <= w.e + .02) { const u = (t - w.s) / Math.max(.06, w.e - w.s); open = Math.sin(Math.PI * clamp(u)) * (.55 + .45 * ((s3hash(w.w) % 100) / 100)) * (.75 + .25 * Math.sin(TAU * 7 * t)); }
+    else if (!ws.length || talking === 'chat') open = Math.max(0, Math.sin(TAU * 3.1 * t + c.ph * 9) * Math.sin(TAU * .9 * t + c.ph * 3));
     if (open > .15) mk = 'open';
   }
   for (const n in F.mouths) F.mouths[n].visible = n === mk;
@@ -4579,10 +7004,16 @@ function s3FaceSet(Wd, c, E_, t, talking) {
   else F.mouths[mk].scale.x = (mk === 'flat' ? .12 : mk === 'o' ? .075 : mk === 'grin' ? .17 : mk === 'smile' ? .16 : F.mouths[mk].scale.x) * (mk === 'flat' || mk === 'o' ? ms : 1);
   F.blush.forEach(b => { b.visible = !!E_.blush; });
 }
+function s3dPop(c, t) {   // spawn / despawn: a quick scale pop (overshoot in, squash out)
+  const R = c.rig; if (!c.pops.length && R._s0 == null) return; if (R._s0 == null) R._s0 = R.root.scale.x;
+  let s = 1; for (const p of c.pops) { const u = (t - p.t) / (p.dir > 0 ? .35 : .3); if (u >= 0 && u < 1) s = p.dir > 0 ? Math.max(.01, E.outBack(u)) : Math.max(.01, (1 - u) * (1 - u) * (1 + 1.4 * u)); }
+  R.root.scale.setScalar(R._s0 * s);
+}
 function s3ApplyCreature(Wd, c, t) {
   const R = c.rig, ps = s3PosAt(c, t), per = Wd.per, ph = c.ph;
   const gy = Wd.groundY(ps.x, ps.z);
-  R.root.position.set(ps.x, gy + ps.y, ps.z); R.root.rotation.y = ps.yaw;
+  R.root.position.set(ps.x, gy + ps.y, ps.z); R.root.rotation.y = ps.yaw; s3dPop(c, t);
+  { const pst = c.post.length ? s3PostAt(c, t) : null; R.root.visible = !(pst && pst.kind === 'gone'); }
   const held = s3Held(c, t);
   if (c.kind === 'bird') {
     const fly = ps.y > .05 || (ps.m && ps.m.fly), wf = fly ? 1 : 0, mv = ps.mv;
@@ -4619,20 +7050,40 @@ const S3_SHOT = {
   tracking: { fh: 3.0, fov: 46, el: 15, ty: .55, mw: 3.4 }, follow: 'tracking', track: 'tracking',
   insert: { fh: 1.0, fov: 34, el: 28, ty: 0, mw: 1.1 }, detail: 'insert', object: 'insert',
   iso: { fh: 8.5, fov: 30, el: 32, ty: 0 }, diorama: 'iso',
+  // to-camera address (early-2000s console cutscene): medium, eye level, subject off-centre, looking into the lens
+  address: { fh: 2.05, fov: 38, el: 3, ty: .76, mw: 2.7, off: .2 },
+  // aftermath: a wide that holds the named pile / prop and the speaker together
+  aftermath: { fh: 4.2, fov: 44, el: 16, ty: .5, mw: 3.8 }, reveal: 'aftermath', result: 'aftermath', tocamera: 'address', direct: 'address', confessional: 'address', talkinghead: 'address', piece: 'address',
+  // game: third-person follow camera behind a character
+  third_person: { fh: 2.6, fov: 50, el: 13, ty: .9, mw: 2.8 }, thirdperson: 'third_person', behind: 'third_person', gameplay: 'third_person', game: 'third_person', tps: 'third_person',
 };
 const s3ShotType = s => { let k = s3n(s); if (S3_SHOT[k] && typeof S3_SHOT[k] === 'string') k = S3_SHOT[k]; return S3_SHOT[k] ? k : null; };
-const S3_MOVES = ['glide', 'push', 'pull', 'orbit', 'static', 'handheld', 'drone', 'rise', 'snap', 'follow', 'pan'];
-const s3Move_ = s => { const k = s3n(s); const m = { dolly: 'push', dollyin: 'push', pushin: 'push', zoomin: 'push', zoom: 'push', dollyout: 'pull', pullback: 'pull', zoomout: 'pull', reveal: 'pull', truck: 'glide', slide: 'glide', track: 'glide', tracking: 'glide', crane: 'rise', lift: 'rise', still: 'static', locked: 'static', shaky: 'handheld', snapzoom: 'snap', punchin: 'snap', whip: 'snap', aerial: 'drone', circle: 'orbit', arc: 'orbit' }[k] || k; return S3_MOVES.includes(m) ? m : null; };
+const S3_MOVES = ['glide', 'push', 'pull', 'orbit', 'static', 'handheld', 'drone', 'rise', 'crane', 'snap', 'follow', 'pan', 'drift', 'whip', 'lead', 'flyin', 'follow3p', 'auto'];
+const s3Move_ = s => { const k = s3n(s); const m = { dolly: 'push', dollyin: 'push', pushin: 'push', zoomin: 'push', zoom: 'push', dollyout: 'pull', pullback: 'pull', zoomout: 'pull', reveal: 'pull', truck: 'drift', slide: 'glide', track: 'glide', tracking: 'glide', lift: 'crane', jib: 'crane', still: 'static', locked: 'static', lockedoff: 'static', shaky: 'handheld', snapzoom: 'snap', punchin: 'snap', whippan: 'whip', whipto: 'whip', aerial: 'drone', circle: 'orbit', arc: 'orbit', float: 'drift', sway: 'handheld', dollyfollow: 'follow', walkandtalk: 'lead', backtrack: 'lead', mission: 'flyin', missionstart: 'flyin', thirdperson: 'follow3p', default: 'auto' }[k] || k; return S3_MOVES.includes(m) ? (m === 'auto' ? null : m) : null; };
 function s3ShotList(v) {
   let shots = asArr(v.shots).filter(x => x && (typeof x === 'object' || typeof x === 'string')).map(x => typeof x === 'string' ? { shot: x } : x);
   if (!shots.length && (v.shot || v.subject || v.camera)) shots = [{ shot: v.shot, subject: v.subject, camera: v.camera, angle: v.angle }];
+  // montage: a rapid run of short shots from a list ("Milo lifts", {"who":"Milo","do":"laptop","shot":"insert"}, …)
+  const mt = Array.isArray(v.montage) ? { items: v.montage } : (v.montage && typeof v.montage === 'object' ? v.montage : null);
+  if (mt) {
+    const items = asArr(mt.items || mt.shots).slice(0, 16), each = clamp(s3num(mt.each, .55), .25, 2);
+    const sizes = ['close', 'medium', 'insert', 'close', 'low', 'medium'];
+    items.forEach((it, k) => { if (it == null) return; const o = typeof it === 'string' ? { actions: [it] } : { ...it };
+      if (!o.actions && !o.action && (o.do || o.verb)) o.actions = [{ who: o.who, do: o.do || o.verb, item: o.item, to: o.to }];
+      if (!shots.length && k === 0 && !(mt.cue != null || mt.at != null)) { /* montage is the whole scene */ }
+      const sz = o.shot || sizes[k % sizes.length];
+      shots.push({ ...o, shot: sz === 'low' ? 'medium' : sz, angle: o.angle || (sz === 'low' ? 'low' : undefined), subject: o.subject ?? o.who, camera: o.camera || (k % 2 ? 'snap' : 'push'), _mont: { k, each, at: mt.at, cue: mt.cue } }); });
+  }
   return shots;
 }
 function s3ShotTimes(s, shots) {
   if (!shots.length) return [];
   const beats = (s.sc.phrases || []).map(p => p.start);
-  const n = shots.length, dur = s.b - s.a;
-  return shots.map((sh, i) => {
+  const plain = shots.filter(x => !x._mont);
+  const n = plain.length, dur = s.b - s.a;
+  return shots.map((sh, i0) => {
+    if (sh._mont) { const m = sh._mont, st = typeof m.at === 'number' ? m.at : (s3Cue(s, m.cue) ?? (n ? dur * .5 : 0)); return clamp(st + m.k * m.each, 0, Math.max(0, dur - .2)); }
+    const i = plain.indexOf(sh);
     if (i === 0) return 0;
     const at = typeof sh.at === 'number' ? sh.at : typeof sh.time === 'number' ? sh.time : s3Cue(s, sh.cue);
     if (at != null) return clamp(at, 0, dur);
@@ -4640,21 +7091,96 @@ function s3ShotTimes(s, shots) {
     return dur * i / n;
   });
 }
-// planner: one shot per sentence (long sentences split), framing chosen from what the sentence mentions
+// pace: how often the planner cuts. calm ≈ 3.4 s shots, lively ≈ 2.1 s (vertical default), frantic ≈ 1.25 s
+const S3_PACE = { calm: { min: 2.4, max: 4.6, tgt: 3.4 }, lively: { min: 1.4, max: 3.0, tgt: 2.1 }, frantic: { min: .8, max: 1.8, tgt: 1.25 } };
+function s3dPace(Wd, s) {
+  const k = s3n(s.spec.visual.pace ?? SPEC.pace ?? (Wd.loopP ? 'calm' : VERT ? 'lively' : 'calm'));
+  return S3_PACE[{ slow: 'calm', chill: 'calm', relaxed: 'calm', normal: 'lively', medium: 'lively', fast: 'frantic', hype: 'frantic', chaotic: 'frantic' }[k] || k] || S3_PACE.lively;
+}
+// a cut point near `want` (global seconds) on a word start, preferring stressed words (long, capitalised, after a comma, numbers)
+function s3dCutAt(want, lo, hi, span = .7) {
+  const ws = s3Words(); let best = null, bs = -1e9;
+  for (let i = 0; i < ws.length; i++) {
+    const w = ws[i]; if (w.s <= lo + .45 || w.s >= hi - .45 || Math.abs(w.s - want) > span) continue;
+    let sc = -Math.abs(w.s - want) * 1.6; const prev = ws[i - 1];
+    if (w.k.length >= 5) sc += .5; if (/^[A-Z]/.test(w.w)) sc += .4; if (prev && /[,;:.!?—-]$/.test(prev.w)) sc += 1; if (/\d/.test(w.w)) sc += .4;
+    if (sc > bs) { bs = sc; best = w.s; }
+  }
+  return best;
+}
+// the stressed word of a window (global seconds): the punch-in point of a snap zoom
+function s3dStress(a, b) {
+  const ws = s3Words().filter(w => w.s >= a + .15 && w.s < b - .2); if (!ws.length) return null;
+  let best = null, bs = -1e9; ws.forEach((w, i) => { let sc = w.k.length + (/[!?]$/.test(w.w) ? 4 : 0) + (/^[A-Z]/.test(w.w) && i ? 2 : 0) + (/\d/.test(w.w) ? 2 : 0) + i * .15; if (sc > bs) { bs = sc; best = w; } });
+  return best ? best.s : null;
+}
+const s3dGone = (c, t) => { const p = s3PostAt(c, t); return !!(p && p.kind === 'gone'); };
+// conversation partner of c around [t0, t1]: whoever c addresses / is addressed by, else the nearest named person
+function s3dPartner(Wd, c, t0, t1) {
+  if (!c) return null;
+  const hit = new Map(), add = (o, w) => { if (o && o !== c && !o.extra && o.kind === 'person' && !s3dGone(o, (t0 + t1) / 2)) hit.set(o, (hit.get(o) || 0) + w); };
+  c.layers.forEach(l => { if (l.tg && l.tg.c && l.t0 < t1 + 3 && l.t1 > t0 - 3) add(l.tg.c, 3); });
+  Wd.chars.forEach(o => { if (o.extra) return; o.layers.forEach(l => { if (l.tg && l.tg.c === c && l.t0 < t1 + 3 && l.t1 > t0 - 3) add(o, 3); }); });
+  const q = s3PosAt(c, t0);
+  Wd.chars.forEach(o => { if (o === c || o.extra || o.kind !== 'person') return; const p = s3PosAt(o, t0), d = Math.hypot(p.x - q.x, p.z - q.z); if (d < 6) add(o, 1.5 - d / 6); });
+  let best = null, bw = 0; hit.forEach((w, o) => { if (w > bw) { bw = w; best = o; } });
+  return best;
+}
+const s3dProps = new Set(['fish', 'phone', 'cup', 'book', 'card', 'umbrella', 'balloon', 'baguette', 'box', 'briefcase', 'ball', 'flower', 'sign', 'laptop', 'trophy', 'key', 'pizza', 'cash', 'money', 'dumbbell', 'mic', 'watch']);
+// who is holding a prop mentioned in this text? → an insert shot of it
+function s3dInsertOf(Wd, text, t) {
+  const words = String(text || '').toLowerCase().split(/[^a-z]+/).filter(w => w.length > 2);
+  for (const w of words) {
+    const k = s3PropKind(w); if (!s3dProps.has(k) && !s3dProps.has(w)) continue;
+    for (const c of Wd.chars) { if (c.extra || c.kind !== 'person' || s3dGone(c, t)) continue; const h = s3Held(c, t); if (h.R === k || h.both === k) return c; }
+  }
+  return null;
+}
+// default camera move per shot type and beat: the camera never sits still unless the author says "static"
+function s3dDefaultMove(Wd, o) {
+  const { type, text, prev, subs, rr, isLoop, t0, t1 } = o;
+  if (isLoop) return 'orbit';
+  const main = subs.find(x => x.c);
+  if (main && subs.length === 1 && Wd.walkTalk.some(w => w.c === main.c && Math.min(t1, w.t1) - Math.max(t0, w.t0) > Math.max(.6, .5 * (t1 - t0)))) return 'lead';
+  if (type === 'tracking') return 'follow';
+  if (type === 'third_person') return 'follow3p';
+  if (type === 'top_down') return 'rise';
+  if (type === 'iso') return 'orbit';
+  if (type === 'insert') return 'push';
+  if (type === 'address') { if (main && main.c.moves.some(m => Math.min(t1, m.t0 + m.T) - Math.max(t0, m.t0) > .5 * (t1 - t0) && m.cv.len > 1.5)) return 'lead'; return rr() < .6 ? 'drift' : 'handheld'; }
+  if (type === 'over_shoulder') return 'drift';
+  const punch = /[!]$/.test(text.trim()) || (text.trim().split(/\s+/).length <= 4 && text.trim().length > 0);
+  const speakerChange = prev && main && prev.subs.some(x => x.c) && !prev.subs.some(x => x.c === main.c) && (prev.type === 'close' || prev.type === 'medium' || prev.type === 'address');
+  const pickNot = arr => { const c2 = arr.filter(m => !prev || m !== prev.move); const a2 = c2.length ? c2 : arr; return a2[Math.floor(rr() * a2.length) % a2.length]; };
+  if (type === 'close') return punch ? 'snap' : speakerChange ? 'whip' : pickNot(['push', 'drift', 'push']);
+  if (type === 'wide' || type === 'aftermath') return pickNot(['drone', 'crane', 'glide', 'orbit']);
+  if (speakerChange && rr() < .5) return 'whip';
+  return pickNot(type === 'full' ? ['glide', 'orbit', 'push', 'crane'] : ['push', 'glide', 'orbit', 'drift', 'crane']);
+}
+// planner: one shot per sentence, split by `pace` at stressed words; coverage rotates sizes, reaction cutaways and inserts
 function s3PlanShots(Wd, s) {
   const v = s.spec.visual, base = s.a, dur = s.b - s.a, out = [];
   let shots = s3ShotList(v);
   const scIdx = Wd.chain.scenes.indexOf(s), first = scIdx === 0;
   const prevShots = scIdx > 0 ? (Wd.chain.scenes[scIdx - 1].s3shots || []) : [];
+  const isLoop = !!Wd.loopP, pace = s3dPace(Wd, s);
   if (!shots.length) {
     const ph = (s.sc.phrases || []).filter(p => p.end > p.start);
     const segs = [];
     if (!ph.length) segs.push({ a: 0, b: dur, text: s.spec.say || '' });
-    ph.forEach((p, i) => { const a = i === 0 ? 0 : p.start - .05, b = i + 1 < ph.length ? ph[i + 1].start - .05 : dur; if (b - a > 3.2) { const m = (a + b) / 2; segs.push({ a, b: m, text: p.text }, { a: m, b, text: p.text, second: true }); } else segs.push({ a, b, text: p.text }); });
-    shots = segs.map(g => ({ _auto: true, at: g.a, text: g.text, second: g.second }));
+    ph.forEach((p, i) => {
+      const a = i === 0 ? 0 : p.start - .05, b = i + 1 < ph.length ? ph[i + 1].start - .05 : dur;
+      const n = isLoop ? 1 : (b - a > pace.max ? Math.max(2, Math.round((b - a) / pace.tgt)) : 1);
+      let cur = a; const cuts = [];
+      for (let k = 1; k < n; k++) { const want = a + (b - a) * k / n, c = s3dCutAt(base + want, base + cur, base + b); const lt = c != null ? c - base - .04 : want; if (lt - cur >= pace.min * .6 && b - lt >= pace.min * .6) { cuts.push(lt); cur = lt; } }
+      const bounds = [a, ...cuts, b];
+      for (let k = 0; k + 1 < bounds.length; k++) segs.push({ a: bounds[k], b: bounds[k + 1], text: p.text, part: k, parts: bounds.length - 1 });
+    });
+    shots = segs.map(g => ({ _auto: true, at: g.a, text: g.text, second: g.part > 0, part: g.part || 0, parts: g.parts || 1 }));
   }
-  const times = shots.some(x => x._auto) ? shots.map(x => x.at) : s3ShotTimes(s, shots);
-  const isLoop = !!Wd.loopP;
+  let times = shots.some(x => x._auto) ? shots.map(x => x.at) : s3ShotTimes(s, shots);
+  // montage shots carry their own times: order everything by time
+  if (shots.some(x => x._mont)) { const ord = shots.map((sh, i) => [sh, times[i], i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]); shots = ord.map(x => x[0]); times = ord.map(x => x[1]); }
   shots.forEach((sh, i) => {
     const t0 = base + times[i], t1 = base + (i + 1 < shots.length ? times[i + 1] : dur + T);
     const rr = rng(s3hash(`${s.i}:${i}:${Wd.seed}`));
@@ -4662,8 +7188,8 @@ function s3PlanShots(Wd, s) {
     let move = s3Move_(sh.camera || sh.move || sh.motion);
     let subj = sh.subject ?? sh.on ?? sh.target ?? sh.who ?? sh.focus;
     const text = String(sh.text || (!sh._auto && i === 0 ? s.spec.say || '' : ''));
-    // subjects: named, else the people acting in this shot, else names/places in the sentence, else the hero
-    let subs = [];
+    const prev = out.length ? out[out.length - 1] : prevShots[prevShots.length - 1];
+    let subs = [], react = null, low = false;
     if (subj != null) subs = asArr(subj).map(x => s3SubjOf(Wd, x, t0)).filter(Boolean);
     if (!subs.length) {
       const acts = asArr(sh.actions || sh.action).map(a => s3Act(a, Wd)).filter(Boolean);
@@ -4673,29 +7199,125 @@ function s3PlanShots(Wd, s) {
         Wd.chars.forEach(c => { if (!c.extra && c.key && words.includes(c.key)) subs.push({ c }); });
         if (!subs.length) { const pl = Wd.placeList.find(p => words.includes(s3n(p.name)) || p.aliases.some(a => a.length > 3 && words.includes(a))); if (pl && pl.kind !== 'street') subs.push({ place: pl, mentioned: true }); }
       }
-      if (!subs.length && sh._auto && sh.second && out.length) subs = out[out.length - 1].subs;
-      if (!subs.length) { const act = (Wd.chars.filter(c => !c.extra && (c.moves.some(m => m.t0 < t1 && m.t0 + m.T > t0) || c.layers.some(l => l.t0 < t1 && l.t1 > t0)))); subs = act.length ? act.slice(0, 2).map(c => ({ c })) : (Wd.hero ? [{ c: Wd.hero }] : [{ place: Wd.placeList[0] }]); }
+      // coverage for the later parts of a split sentence: insert of the prop talked about, a reaction cutaway, or another size
+      if (!subs.length && sh._auto && sh.second && out.length) {
+        const last = out[out.length - 1], lc = (last.subs.find(x => x.c) || {}).c;
+        const ins = s3dInsertOf(Wd, text, t0), partner = lc ? s3dPartner(Wd, lc, t0, t1) : null;
+        if (ins && !out.some(o => o.type === 'insert' && o.t0 > t0 - 6)) { subs = [{ c: ins }]; type = type || 'insert'; }
+        else if (partner && sh.part % 2 === 1 && !s3dGone(partner, t0)) { subs = [{ c: partner }]; type = type || (rr() < .6 ? 'close' : 'medium'); react = lc; }
+        else { subs = last.subs; if (!type) { const rot = ['close', 'medium', 'low', 'wide', 'full'].filter(x => x !== last.type && !(x === 'low' && last.low)); type = rot[(s.i + sh.part) % rot.length]; if (type === 'low') { type = 'medium'; low = true; } } }
+      }
+      if (!subs.length) { const act = (Wd.chars.filter(c => !c.extra && !s3dGone(c, t0 + .2) && (c.moves.some(m => m.t0 < t1 && m.t0 + m.T > t0) || c.layers.some(l => !l.biz && l.t0 < t1 && l.t1 > t0)))); subs = act.length ? act.slice(0, 2).map(c => ({ c })) : (Wd.hero && !s3dGone(Wd.hero, t0 + .2) ? [{ c: Wd.hero }] : [{ place: Wd.placeList[0] }]); }
     }
+    // never cut to an empty frame: drop subjects that are gone, fall back to the hero or a place
+    subs = subs.filter(x => !x.c || !s3dGone(x.c, t0 + .15) || !s3dGone(x.c, t1 - .15));
+    if (!subs.length) subs = Wd.hero && !s3dGone(Wd.hero, t0 + .2) ? [{ c: Wd.hero }] : [{ place: Wd.placeList[0] }];
     if (!type) {
-      const prev = out.length ? out[out.length - 1] : prevShots[prevShots.length - 1];
       const words = text.trim().split(/\s+/).filter(Boolean);
       const punch = /[!]$/.test(text.trim()) || (words.length && words.length <= 5 && !sh.second) || /\bexcept\b|\bbut\b.*\bme\b/i.test(text);
       const moving = subs.some(x => x.c && x.c.moves.some(m => m.t0 < t1 - .3 && m.t0 + m.T > t0 + .3 && m.cv.len > 2));
       if (isLoop) type = 'iso';
-      else if (first && i === 0) type = 'medium';
+      else if (first && i === 0) type = Wd.kind === 'town' && !subs.some(x => x.c) ? 'wide' : 'medium';
       else if (subs.some(x => x.place)) type = 'wide';
       else if (punch && !(prev && prev.type === 'close') && !sh.second) type = 'close';
       else if (moving) type = 'tracking';
       else if (subs.length >= 2) type = prev && prev.type === 'medium' ? 'full' : 'medium';
       else { const mix = ['full', 'medium', 'wide', 'medium', 'full']; type = mix[(s.i + i) % mix.length]; if (prev && prev.type === type) type = type === 'medium' ? 'full' : 'medium'; }
     }
-    if (!move) move = isLoop ? 'orbit' : type === 'wide' ? (rr() < .5 ? 'drone' : 'glide') : type === 'close' ? (sh._auto && /[!]$/.test(text.trim()) ? 'snap' : 'push') : type === 'tracking' ? 'follow' : type === 'top_down' ? 'rise' : ['glide', 'push', 'orbit', 'glide'][(s.i * 3 + i) % 4];
+    if (type === 'aftermath' && !subs.some(x => x.place && x.place.kind === 'pile')) { const pl = (Wd.piles || []).filter(p => p.place && p.t0 < t1).map(p => p.place).pop() || (Wd.piles || []).map(p => p.place).filter(Boolean).pop(); if (pl) subs.push({ place: pl }); if (!subs.some(x => x.c) && Wd.hero) subs.push({ c: Wd.hero }); }
+    if (!move) move = s3dDefaultMove(Wd, { type, text, prev, subs, rr, isLoop, t0, t1 });
     const side = sh.side != null ? (s3n(sh.side) === 'left' || +sh.side < 0 ? -1 : 1) : ((s.i + i) % 2 ? 1 : -1);
     let ang = null; const an = s3n(sh.angle);
     if (an) ang = { front: 0, frontal: 0, side: 75, profile: 80, left: 70, right: -70, back: 180, behind: 180, threequarter: 35, low: 0, high: 0 }[an] ?? (Number.isFinite(+sh.angle) ? +sh.angle : null);
-    out.push({ t0, t1, type, move, subs, explicitSubj: subj != null, side, ang, low: an === 'low', high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt });
+    const o = { t0, t1, type, move, subs, explicitSubj: subj != null, side, ang, low: an === 'low' || low, high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt,
+      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || move === 'static', text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox };
+    if (react) o.react = react;
+    out.push(o);
   });
+  // montage: after the run, return to the shot it interrupted
+  for (let i = 0; i < out.length; i++) {
+    const sh = out[i]; if (!sh.mont || (out[i + 1] && out[i + 1].mont)) continue;
+    const end = sh.t0 + (shots.find(x => x._mont) || { _mont: { each: .55 } })._mont.each, before = out.slice(0, i).reverse().find(x => !x.mont);
+    if (before && end < sh.t1 - .5) { out.splice(i + 1, 0, { ...before, t0: end, t1: sh.t1, move: before.move === 'static' ? 'static' : 'push', mont: false }); sh.t1 = end; }
+  }
+  // author shots that hold too long for the pace get camera-only coverage (the actions keep their timing)
+  if (!isLoop) for (let i = 0; i < out.length; i++) {
+    const sh = out[i]; if (!sh.author || sh.hold || sh.mont || sh.type === 'iso' || sh.type === 'tracking' || sh.type === 'third_person' || sh.move === 'lead') continue;
+    const L = sh.t1 - sh.t0; if (L <= (sh.type === 'address' ? Math.max(7, pace.max * 1.35) : pace.max * 1.35)) continue;   // interviews hold 4-7 s
+    const c = s3dCutAt((sh.t0 + sh.t1) / 2, sh.t0 + pace.min * .7, sh.t1 - pace.min * .7, L / 3) ?? (sh.t0 + sh.t1) / 2;
+    const main = (sh.subs.find(x => x.c) || {}).c, acting = main && (main.layers.some(l => !l.biz && l.t0 < sh.t1 && l.t1 > c - .3) || main.moves.some(m => m.t0 < sh.t1 && m.t0 + m.T > c));
+    const partner = main && !acting ? s3dPartner(Wd, main, c, sh.t1) : null;
+    let nx;
+    if (sh.type === 'address') { const ins = s3dInsertOf(Wd, sh.text, c); nx = ins && !acting ? { ...sh, type: 'insert', subs: [{ c: ins }], move: 'push' } : { ...sh, side: -sh.side, ang: (sh.ang || 0) + 28 * -sh.side, move: 'drift', _alt: true }; }
+    else if (partner) nx = { ...sh, subs: [{ c: partner }], type: 'close', move: 'push', react: main, explicitSubj: true };
+    else nx = { ...sh, type: { wide: 'medium', full: 'close', medium: 'close', close: 'medium', over_shoulder: 'close', insert: 'medium' }[sh.type] || 'medium', move: sh.type === 'close' ? 'drift' : 'push', side: -sh.side };
+    nx.t0 = c - .04; nx.t1 = sh.t1; nx.split = true; sh.t1 = nx.t0; out.splice(i + 1, 0, nx); if (sh.t1 - sh.t0 > pace.min * 1.4) i--;   // (both halves are checked again: long takes split more than once)
+  }
+  // slow-motion / freeze windows end on a cut (world time jumps back to real time there)
+  (Wd.warps || []).forEach(w => { if (w.b <= base || w.b >= base + dur) return; const i = out.findIndex(sh => sh.t0 < w.b - .4 && sh.t1 > w.b + .4); if (i < 0) return; const sh = out[i]; const nx = { ...sh, t0: w.b, type: sh.type === 'close' ? 'medium' : 'close', move: 'push', side: -sh.side }; sh.t1 = w.b; out.splice(i + 1, 0, nx); });
+  out.forEach((sh, k) => s3dShotExtras(Wd, s, sh, k, out));
   return out;
+}
+// per-shot direction that changes the world: address looks + talk, reaction looks, background crossers, snap points, warps, letterbox, 180° line
+function s3dShotExtras(Wd, s, sh, k, out) {
+  const main = (sh.subs.find(x => x.c) || {}).c, L = sh.t1 - sh.t0;
+  if (sh.slowmo && !Wd.loopP) Wd.warps.push({ a: sh.t0, b: sh.t1, k: clamp(typeof sh.slowmo === 'number' ? sh.slowmo : .35, .1, .9) });
+  if (sh.letterbox === true) Wd.boxes.push({ a: sh.t0, b: sh.t1 });
+  const fi = Wd.flyins.find(t => t >= sh.t0 - .05 && t < sh.t1 - .3); if (fi != null && !sh.author) { sh.move = 'flyin'; sh.fly0 = fi; } else if (fi != null && sh.move !== 'static') { sh.move = 'flyin'; sh.fly0 = fi; }
+  if (sh.move === 'flyin' && sh.fly0 == null) sh.fly0 = sh.t0;
+  // punch-in on the stressed word of a punchy line
+  if ((sh.type === 'close' || sh.type === 'medium' || sh.type === 'address') && sh.move !== 'snap' && sh.move !== 'static' && !Wd.loopP && /[!?]\s*$/.test(sh.text || '') && L > 1.1) sh.snapAt = s3dStress(sh.t0, sh.t1);
+  // reaction cutaway: the listener looks at the speaker and nods
+  if (sh.react && main && main.kind === 'person') { main.looks.push({ t0: sh.t0 - .25, t1: sh.t1 + .2, tg: { c: sh.react, p: [0, 0] } }); if (!main.layers.some(l => !l.biz && l.t0 < sh.t1 && l.t1 > sh.t0)) main.layers.push({ t0: sh.t0 + .15, t1: Math.min(sh.t1, sh.t0 + 1.2), kind: 'nod', pri: -1, biz: true }); }
+  // 180° line: shots of a pair (or of one of them, with the other as partner) keep the camera on one side
+  if (main && main.kind === 'person' && sh.type !== 'wide' && sh.type !== 'iso' && sh.type !== 'top_down' && sh.type !== 'third_person' && sh.type !== 'address' && sh.move !== 'lead') {
+    const persons = sh.subs.filter(x => x.c && x.c.kind === 'person').map(x => x.c);
+    const other = persons[1] || (sh.type === 'close' || sh.type === 'medium' || sh.type === 'over_shoulder' ? s3dPartner(Wd, main, sh.t0, sh.t1) : null);
+    if (other && !other.extra) {
+      const [A, B] = [main, other].sort((a, b) => (a.name < b.name ? -1 : 1)), key = A.name + '|' + B.name;
+      Wd.lines = Wd.lines || {}; if (Wd.lines[key] == null) Wd.lines[key] = sh.side;
+      sh.line = { A, B, s: Wd.lines[key] };
+    }
+  }
+  // group photo: unscripted shots during the photo frame the rows from the front
+  const ph_ = (Wd.photos || []).find(p => p.a < sh.t1 - .2 && p.b > sh.t0 + .2);
+  if (ph_ && (!sh.author || sh.subs.some(x => x.place && /plaza|room/.test(x.place.kind || '')))) { sh.subs = ph_.mem.slice(0, 12).map(c => ({ c })); sh.type = 'full'; sh.photoAz = ph_.f; sh.line = null; if (sh.move === 'snap' || sh.move === 'whip') sh.move = 'push'; }
+  // the to-camera address: eyes in the lens, lips on the narration, people crossing behind
+  if (sh.type === 'address' && main && main.kind === 'person') {
+    // long takes: a point-at-the-lens beat on the stressed word keeps the performance moving
+    if (L > 3.5 && !main.layers.some(l => !l.biz && l.kind !== 'talk' && l.t0 < sh.t1 && l.t1 > sh.t0)) { const w = s3dStress(sh.t0 + L * .3, sh.t1 - .6); if (w != null) { const q = s3PosAt(main, w); main.layers.push({ t0: w - .1, t1: w + 1.1, kind: 'point', tg: { camera: true, p: [q.x + Math.sin(q.yaw) * 4, q.z + Math.cos(q.yaw) * 4], y: main.rig.height * .9 } }); } }
+    if (!main.looks.some(l => l.t0 < sh.t1 && l.t1 > sh.t0 && !l.camera)) main.looks.push({ t0: sh.t0 - .1, t1: sh.t1 + .1, camera: true });
+    if (sh.talk !== false && !main.layers.some(l => l.kind === 'talk' && l.t0 < sh.t1 && l.t1 > sh.t0) && s3Words().some(w => w.s >= sh.t0 && w.s < sh.t1)) main.layers.push({ t0: sh.t0 + .05, t1: sh.t1 - .05, kind: 'talk', addr: true });
+    if (sh.crossers !== false && sh.crossers !== 0 && !sh._alt) s3dCrossers(Wd, sh, main, k + s.i * 7, typeof sh.crossers === 'number' ? sh.crossers : 2);
+  } else if (sh.crossers && main) s3dCrossers(Wd, sh, main, k + s.i * 7, typeof sh.crossers === 'number' ? sh.crossers : 2);
+}
+// background walkers that cross behind the subject during a shot (off-frame at both ends; gone outside their walk)
+function s3dCrossers(Wd, sh, c, k, n) {
+  const q = s3PosAt(c, sh.t0 + .2), f = [Math.sin(q.yaw), Math.cos(q.yaw)], r = [Math.cos(q.yaw), -Math.sin(q.yaw)], L = sh.t1 - sh.t0;
+  const rr = rng(s3hash('cross' + k + c.name + Wd.seed));
+  const inside = (x, z) => { if (Wd.room) { const w = Wd.room.w / 2 - .6, d = Wd.room.d / 2 - .6; if (Math.abs(x) > w || Math.abs(z) > d) return false; } return !Wd.solids.some(b => x > b.min.x - .4 && x < b.max.x + .4 && z > b.min.z - .4 && z < b.max.z + .4); };
+  for (let j = 0; j < Math.min(3, n); j++) {
+    let made = false;
+    for (const depth of [2.6 + j * 1.3, 2.0 + j * 1.0, 3.6 + j * 1.2]) {
+      const cx = q.x - f[0] * depth, cz = q.z - f[1] * depth, dir = (j + k) % 2 ? 1 : -1, v = 1.15 + rr() * .3;
+      const tc = sh.t0 + L * (.35 + .3 * j) + (rr() - .5) * .3, half = Math.max(3.2, Math.min(7, v * L * .9));
+      let a = [cx - r[0] * dir * half, cz - r[1] * dir * half], b = [cx + r[0] * dir * half, cz + r[1] * dir * half];
+      // shorten until both ends and the middle are walkable (rooms clamp to their walls)
+      let ok = false; for (let sh2 = 1; sh2 >= .45; sh2 -= .15) { const a2 = [cx + (a[0] - cx) * sh2, cz + (a[1] - cz) * sh2], b2 = [cx + (b[0] - cx) * sh2, cz + (b[1] - cz) * sh2]; if ([a2, b2, [cx, cz], [(a2[0] + cx) / 2, (a2[1] + cz) / 2], [(b2[0] + cx) / 2, (b2[1] + cz) / 2]].every(p => inside(p[0], p[1]))) { a = a2; b = b2; ok = true; break; } }
+      if (!ok) continue;
+      const ts = tc - Math.hypot(cx - a[0], cz - a[1]) / v;
+      const x = s3AddChar(Wd, { name: `cross${k}_${j}`, look_seed: `c${Wd.seed}-${k}-${j}`, kind: 'person', hat: rr() < .2 ? 'cap' : null, accessory: rr() < .3 ? ['glasses'] : [] }, true, 100 + k * 3 + j);
+      x.crosser = true; x.x0 = a[0]; x.z0 = a[1]; x.yaw0 = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      if (Wd.rule && Wd.rule.carry) x.props.push({ t: -1e9, slot: S3_TWO_HANDED.has(Wd.rule.carry) ? 'both' : 'R', item: Wd.rule.carry });
+      else { const it = ['phone', 'cup', 'briefcase', null, null][Math.floor(rr() * 5)]; if (it) x.props.push({ t: -1e9, slot: 'R', item: it }); }
+      x.post.push({ t: -1e9, kind: 'gone', d: 0 }, { t: ts, kind: 'stand', d: 0 });
+      const end = s3Move(Wd, x, { speed: v / 1.25 }, ts, 'walk', { p: b });
+      x.post.push({ t: end + .05, kind: 'gone', d: 0 });
+      if (Wd.rule && Wd.rule.gait) x.gait = Wd.rule.gait;
+      made = true; break;
+    }
+    if (!made) continue;
+  }
 }
 function s3SubjOf(Wd, x, t) {
   const k = s3n(x);
@@ -4716,13 +7338,14 @@ function s3SmPos(c, t) {
   let x = 0, z = 0, y = 0; for (let k = -3; k <= 3; k++) { const q = s3PosAt(c, clamp(t + k * .2, lo, hi)); x += q.x; z += q.z; y += q.y; } return { x: x / 7, z: z / 7, y: y / 7 };
 }
 function s3CamPose(Wd, sh, t, aspect) {
-  const T3 = Wd.T3, P_ = S3_SHOT[sh.type] || S3_SHOT.medium;
+  let squeeze = null; const T3 = Wd.T3, P_ = S3_SHOT[sh.type] || S3_SHOT.medium;
+  const tw = Wd.warp ? Wd.warp(t) : t;   // subjects live on world time (slow motion / freeze), the lens on real time
   const dur = Math.max(.5, sh.t1 - sh.t0), p = clamp((t - sh.t0) / dur), e = lerp(p, E.inOutSine(p), .55);
   let fh = P_.fh, fov = sh.fov || P_.fov, el = P_.el, az = 0;
   const pts = [];
-  let tgt = new T3.Vector3(), anchorYaw = null, hmax = 1.8;
+  let tgt = new T3.Vector3(), anchorYaw = null;
   sh.subs.forEach(sb => {
-    if (sb.c) { const q = s3SmPos(sb.c, t), h = sb.c.rig.height, gy = Wd.groundY(q.x, q.z); pts.push({ x: q.x, z: q.z, y: gy + q.y, h, c: sb.c }); hmax = Math.max(hmax * 0, h); }
+    if (sb.c) { const q = s3SmPos(sb.c, tw), h = sb.c.rig.height, gy = Wd.groundY(q.x, q.z); pts.push({ x: q.x, z: q.z, y: gy + q.y, h, c: sb.c }); }
     else if (sb.place) pts.push({ x: sb.place.p[0], z: sb.place.p[1], y: sb.place.y || 0, h: 1.8, place: sb.place });
     else if (sb.pt) pts.push({ x: sb.pt[0], z: sb.pt[1], y: 0, h: 1.2 });
   });
@@ -4735,56 +7358,105 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (sh.type === 'iso' && Wd.room) { const pw = Wd.room.w * Math.cos(.62) + Wd.room.d * Math.sin(.62); fh = Math.max(Math.max(Wd.room.w, Wd.room.d) * 1.05, pw * 1.12 / aspect); }
   // groups: the frame must hold everyone across its (narrow, in vertical) width
   if (pts.length > 1) fh = Math.max(fh, (2 * spread + 1.3) / aspect * 1.05, sh.type === 'close' ? 1.6 : 0);
-  // vertical frames are narrow: chunky characters need a minimum frame WIDTH, not just height
+  // narrow frames: chunky characters need a minimum frame WIDTH, not just height (address shots also leave room for the off-centre framing)
   if (P_.mw && aspect < 1) fh = Math.max(fh, P_.mw * (persons.length ? clamp(hh / 1.87, .6, 1.3) : 1) / aspect);
+  if (Wd.inset && persons.length === 1 && !/^(wide|aftermath|iso|top_down|third_person)$/.test(sh.type) && sh.photoAz == null) fh *= .8;
   fh = fh / (sh.zoom || 1) * (sh._wideK || 1);   // _wideK: composition re-solve (wider)
   // people: eyes sit ~38% from the top of the frame (above the caption band); wide: look a little high so the ground does not fill the frame
   let ty = hh * P_.ty;
   if (persons.length && P_.mw && aspect < 1) ty = Math.min(hh * .9 - .12 * fh, hh * P_.ty + (fh - P_.fh) * .25);
   if (P_.up && aspect < 1) ty += P_.up * fh;
+  if (persons.length && P_.mw && aspect >= 1 && sh.type !== 'aftermath') ty = Math.max(hh * P_.ty, hh * .9 - .16 * fh);
   if (sh.type === 'iso' && Wd.room && !sh.explicitSubj) { cx = 0; cz = 0; cy = aspect < 1 ? .9 : 0; }
   tgt.set(cx, cy + (sh.type === 'iso' ? .6 : sh.type === 'insert' ? .9 : ty), cz);
   // facing used for the azimuth: the main person's yaw at the start of the shot (stable through the shot)
   const main = persons[0] ? persons[0].c : null;
-  if (main) { const q0 = s3PosAt(main, sh.t0 + .3), qm = s3PosAt(main, (sh.t0 + sh.t1) / 2); anchorYaw = q0.yaw; if (qm.mv > .2 || q0.mv > .2) { const q1 = s3PosAt(main, Math.max(sh.t0, sh.t1 - .3)); const dx = q1.x - q0.x, dz = q1.z - q0.z; if (Math.hypot(dx, dz) > .5) anchorYaw = Math.atan2(dx, dz) + sh.side * 12 * D2R; } if (persons.length > 1) { const o = persons[1]; anchorYaw = Math.atan2(o.x - persons[0].x, o.z - persons[0].z) + Math.PI / 2 * (sh.side > 0 ? 1 : -1); let fx = 0, fz = 0; persons.forEach(pp => { const y = s3PosAt(pp.c, sh.t0 + .3).yaw; fx += Math.sin(y); fz += Math.cos(y); }); if (Math.hypot(fx, fz) > .3 && fx * Math.sin(anchorYaw) + fz * Math.cos(anchorYaw) < 0) anchorYaw += Math.PI; } }
+  if (main) { const q0 = s3PosAt(main, sh.t0 + .3), qm = s3PosAt(main, (sh.t0 + sh.t1) / 2); anchorYaw = q0.yaw; if (qm.mv > .2 || q0.mv > .2) { const q1 = s3PosAt(main, Math.max(sh.t0, sh.t1 - .3)); const dx = q1.x - q0.x, dz = q1.z - q0.z; if (Math.hypot(dx, dz) > .5) anchorYaw = Math.atan2(dx, dz) + sh.side * 12 * D2R; } if (persons.length > 1) { const pa = s3SmPos(persons[0].c, sh.t0 + .3), pb = s3SmPos(persons[1].c, sh.t0 + .3); anchorYaw = Math.atan2(pb.x - pa.x, pb.z - pa.z) + Math.PI / 2 * (sh.side > 0 ? 1 : -1);   // (frozen at the shot start: a pair walking past each other must not flip the lens)
+    let fx = 0, fz = 0; persons.forEach(pp => { const y = s3PosAt(pp.c, sh.t0 + .3).yaw; fx += Math.sin(y); fz += Math.cos(y); }); if (Math.hypot(fx, fz) > .3 && fx * Math.sin(anchorYaw) + fz * Math.cos(anchorYaw) < 0) anchorYaw += Math.PI; } }
   const pl = pts.find(q => q.place);
-  if (sh.ang != null && main) az = anchorYaw + sh.ang * D2R * (sh.ang === 0 || sh.ang === 180 ? 1 : 1);
+  let lineAz = null;
+  if (sh.line && main) {   // 180° rule: the lens stays on one side of the A→B line for every shot of this pair
+    const qa = s3SmPos(sh.line.A, sh.t0 + .3), qb = s3SmPos(sh.line.B, sh.t0 + .3), dAB = Math.atan2(qb.x - qa.x, qb.z - qa.z), s_ = sh.line.s;
+    if (persons.length > 1) lineAz = dAB + s_ * Math.PI / 2;
+    else lineAz = main === sh.line.A ? dAB + s_ * 55 * D2R : dAB + Math.PI - s_ * 55 * D2R;
+  }
+  if (sh.photoAz != null) az = sh.photoAz;
+  else if (sh.ang != null && main) az = anchorYaw + sh.ang * D2R;
+  else if (lineAz != null) az = lineAz;
   else if (pl && (!main || sh.type === 'wide')) az = (pl.place.view ?? 0) + sh.side * 18 * D2R;
+  else if (main && sh.type === 'address') az = anchorYaw + sh.side * 12 * D2R;
   else if (main) az = anchorYaw + sh.side * (persons.length > 1 ? 18 : 32) * D2R;
   else az = (Wd.homeYaw || 0) + sh.side * .4;
-  if (sh.type === 'tracking' && main) { const q = s3PosAt(main, t); if (q.mv > .2) az = lerpA(az, q.yaw + sh.side * 62 * D2R, .8); }
+  if (sh.type === 'tracking' && main) { const q = s3PosAt(main, tw); if (q.mv > .2) az = lerpA(az, q.yaw + sh.side * 62 * D2R, .8); }
+  // walk-and-talk: the lens backs up in front of the walker; third person: the lens rides behind
+  const heading = () => { const a = s3SmPos(main, tw - .4), b = s3SmPos(main, tw + .4); return Math.hypot(b.x - a.x, b.z - a.z) > .15 ? Math.atan2(b.x - a.x, b.z - a.z) : s3PosAt(main, tw).yaw; };
+  if (main && sh.move === 'lead') az = heading() + sh.side * 10 * D2R;
+  if (main && sh.type === 'third_person') { const hd = heading(); az = hd + Math.PI + sh.side * 6 * D2R; tgt.x += Math.sin(hd) * 1.4; tgt.z += Math.cos(hd) * 1.4; tgt.y = cy + hh * .85; }
   if (sh.type === 'iso') az = (Wd.room ? .62 : az);
   az += sh._azOff || 0; el += sh._elAdd || 0;
-  if (sh.low) el = 2; if (sh.high) el += 22; if (sh.height != null && Number.isFinite(+sh.height)) el = +sh.height;
-  // camera move over the shot
-  const mv = sh.move;
-  let dk = 1;
-  if (mv === 'glide' || mv === 'follow' || mv === 'pan') az += sh.side * (-8 + 16 * e) * D2R;
-  else if (mv === 'push') dk = lerp(1.13, .9, e);
-  else if (mv === 'pull') dk = lerp(.9, 1.15, e);
-  else if (mv === 'orbit') { if (Wd.loopP) az += 9 * D2R * Math.sin(TAU * t / Wd.loopP); else az += sh.side * (-14 + 28 * e) * D2R; }
-  else if (mv === 'drone') { el += 10; az += sh.side * (-10 + 20 * e) * D2R; dk = lerp(1.08, .96, e); }
-  else if (mv === 'rise') el += lerp(-5, 8, e);
+  if (sh.type === 'aftermath' && Wd.room && !Wd.room.dio) el = Math.max(el, 36);   // indoors: look down over the desks onto the mess
+  if (sh.low) el = 1; if (sh.high) el += 22; if (sh.height != null && Number.isFinite(+sh.height)) el = +sh.height;
+  // camera move over the shot (eased, smooth; nothing jitters against the low-res look)
+  const mv = sh.move, ph = (s3hash(sh.t0.toFixed(2) + sh.type) % 628) / 100;
+  let dk = 1, truck = 0, craneY = 0;
+  if (mv === 'glide' || mv === 'pan') az += sh.side * (-12 + 24 * e) * D2R;
+  else if (mv === 'follow') { az += sh.side * (-7 + 14 * e) * D2R; dk = lerp(1.05, .95, e); }
+  else if (mv === 'push') dk = lerp(1.2, .86, e);
+  else if (mv === 'pull') dk = lerp(.86, 1.2, e);
+  else if (mv === 'orbit') { if (Wd.loopP) { const u = TAU * t / Wd.loopP; az += (18 * Math.sin(u) + 6 * Math.sin(2 * u + 1)) * D2R; el += 3 * Math.sin(2 * u + 2); dk = 1 + .06 * Math.sin(3 * u); } else az += sh.side * (-20 + 40 * e) * D2R; }
+  else if (mv === 'drone') { el += 10; az += sh.side * (-14 + 28 * e) * D2R; dk = lerp(1.12, .94, e); }
+  else if (mv === 'rise') { el += lerp(-5, 10, e); dk = lerp(1.04, .97, e); }
+  else if (mv === 'crane') { el += lerp(-6, 12, e); craneY = lerp(-.22, .28, e) * fh; dk = lerp(1.06, .96, e); }
+  else if (mv === 'drift') { truck = sh.side * lerp(-.16, .16, e) * fh * Math.max(.6, aspect); dk = lerp(1.06, .97, e); }
+  else if (mv === 'lead') dk = lerp(1.05, .95, e);
+  else if (mv === 'follow3p') dk = 1 + .03 * Math.sin(TAU * t / 5 + ph);
   else if (mv === 'static') az += 1.2 * Math.sin(TAU * t / 7) * D2R;
-  else if (mv === 'snap') { const k = E.outExpo(clamp((t - sh.t0) / .2)); dk = lerp(1.55, 1, k) * lerp(1, .95, e); }
+  else if (mv === 'snap') { const k = E.outExpo(clamp((t - sh.t0) / .2)); dk = lerp(1.55, 1, k) * lerp(1, .85, e); az += sh.side * 4 * e * D2R; }
+  else if (mv === 'whip') { const k = E.outCubic(clamp((t - sh.t0) / .3)); az += sh.side * 38 * D2R * (1 - k); dk = lerp(1.02, .92, e); }
+  else if (mv === 'flyin') { const k = E.inOutCubic(clamp((t - (sh.fly0 ?? sh.t0)) / 1.5)); el += lerp(42, 0, k); dk *= lerp(3.4, 1, k); az += sh.side * lerp(75, 0, k) * D2R; }
+  else if (mv === 'handheld') dk = lerp(1.03, .98, e);
+  // a slow float under every non-static move (loops: periods divide the loop)
+  if (mv !== 'static') { const P1 = Wd.per(6.1), P2 = Wd.per(4.7); az += 2.0 * D2R * Math.sin(TAU * t / P1 + ph); el += 1.0 * Math.sin(TAU * t / P2 + ph * 2); }
+  // punch-in on the stressed word
+  if (sh.snapAt != null && t >= sh.snapAt) dk *= lerp(1, .8, E.outExpo(clamp((t - sh.snapAt) / .16)));
   const dist = (fh / 2) / Math.tan(fov * D2R / 2) * dk;
   const ce = Math.cos(el * D2R);
   const pos = new T3.Vector3(tgt.x + Math.sin(az) * ce * dist, tgt.y + Math.sin(el * D2R) * dist, tgt.z + Math.cos(az) * ce * dist);
-  if (mv === 'handheld') { const n = (a, b) => Math.sin(TAU * t * a + b) * .6 + Math.sin(TAU * t * a * 2.3 + b * 2) * .4; pos.x += .05 * n(.31, 1); pos.y += .04 * n(.27, 2); tgt.x += .03 * n(.23, 3); tgt.y += .03 * n(.37, 4); }
+  const rx = Math.cos(az), rz = -Math.sin(az);   // the lens's right, on the ground
+  // address: the subject sits off-centre (left by default, right on the alternate angle) — a sideways truck of lens and aim
+  if (sh.type === 'address' && P_.off) { const o = P_.off * fh * aspect * (sh.side < 0 && sh._alt ? -1 : 1); pos.x += rx * o; pos.z += rz * o; tgt.x += rx * o; tgt.z += rz * o; }
+  if (truck) { pos.x += rx * truck; pos.z += rz * truck; tgt.x += rx * truck * .4; tgt.z += rz * truck * .4; }
+  if (craneY) { pos.y += craneY; tgt.y += craneY * .35; }
+  if (mv === 'handheld') { const n = (a, b) => Math.sin(TAU * t * a + b) * .6 + Math.sin(TAU * t * a * 2.3 + b * 2) * .4, A = .045 * Math.max(.6, fh / 2); pos.x += A * n(.31, 1); pos.y += A * .8 * n(.27, 2); tgt.x += A * .6 * n(.23, 3); tgt.y += A * .6 * n(.37, 4); }
+  // impacts (slams, falls, mic drops) shake the lens briefly when they are in the shot
+  for (const s_ of (Wd.shakes || [])) { const u = tw - s_.t; if (u < 0 || u > .6) continue; if (s_.c && !sh.subs.some(x => x.c === s_.c) && sh.type !== 'wide') continue; const a = s_.amp * .06 * Math.max(.6, fh / 2) * Math.exp(-6 * u); pos.y += a * Math.sin(TAU * 11 * u); pos.x += a * .7 * Math.sin(TAU * 13 * u + 1); }
   if (sh.type === 'over_shoulder' && persons.length) {
-    const A = persons[0], Bp = persons[1] || (sh.lookAt ? (() => { const tg2 = s3Target(Wd, sh.lookAt, A.c, t); return tg2 ? { x: tg2.p[0], z: tg2.p[1], y: 0, h: 1.8 } : null; })() : null);
-    const fy = Bp ? Math.atan2(Bp.x - A.x, Bp.z - A.z) : s3PosAt(A.c, t).yaw, rgt = [Math.cos(fy), -Math.sin(fy)];
-    pos.set(A.x - Math.sin(fy) * 1.6 + rgt[0] * .78 * sh.side * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * 1.6 + rgt[1] * .78 * sh.side * -1);
+    const A = persons[0], Bp = persons[1] || (sh.lookAt ? (() => { const tg2 = s3Target(Wd, sh.lookAt, A.c, tw); return tg2 ? { x: tg2.p[0], z: tg2.p[1], y: 0, h: 1.8 } : null; })() : null);
+    const fy = Bp ? Math.atan2(Bp.x - A.x, Bp.z - A.z) : s3PosAt(A.c, tw).yaw, rgt = [Math.cos(fy), -Math.sin(fy)];
+    const sd = sh.line ? -(sh.line.s) * (A.c === sh.line.A ? 1 : -1) : sh.side;
+    const drift = mv === 'static' ? 0 : lerp(-.12, .12, e);
+    pos.set(A.x - Math.sin(fy) * (1.6 + drift) + rgt[0] * .78 * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * (1.6 + drift) + rgt[1] * .78 * sd * -1);
     tgt.set(Bp ? Bp.x : A.x + Math.sin(fy) * 3, (Bp ? Bp.y + Bp.h * .82 : A.h * .8), Bp ? Bp.z : A.z + Math.cos(fy) * 3);
   }
-  return { pos, tgt, fov, fh };
+  // closed interiors: the lens stays inside the walls (pull in along the view line, widen the lens to keep the framing)
+  if (Wd.room && !Wd.room.dio && sh.type !== 'iso' && sh.type !== 'top_down') {
+    const hw = Wd.room.w / 2 - .3, hd = Wd.room.d / 2 - .3, dx = pos.x - tgt.x, dz = pos.z - tgt.z; let k = 1;
+    if (Math.abs(pos.x) > hw && Math.abs(dx) > 1e-6) k = Math.min(k, ((dx > 0 ? hw : -hw) - tgt.x) / dx);
+    if (Math.abs(pos.z) > hd && Math.abs(dz) > 1e-6) k = Math.min(k, ((dz > 0 ? hd : -hd) - tgt.z) / dz);
+    k = clamp(k, .25, 1); squeeze = k;
+    if (k < 1) { pos.set(tgt.x + dx * k, tgt.y + (pos.y - tgt.y) * k, tgt.z + dz * k); fov = Math.min(84, 2 * Math.atan(Math.tan(fov * D2R / 2) / k) / D2R); }
+    pos.y = Math.min(pos.y, (Wd.room.h || 3.2) - .25);
+  }
+  return { pos, tgt, fov, fh, squeeze };
 }
+// a solid whose footprint holds the aim point below its top (a room slab, a ceiling, a floor block) is not a wall to dodge
+function s3dEncl(b, p) { return p && p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && p.y < b.max.y; }   // (also a ceiling slab overhead)
 function s3Collide(Wd, pos, tgt) {
   // never inside a building: slide the camera toward the subject until it is outside every box (+margin)
   for (let it = 0; it < 4; it++) {
     let hit = false;
     for (const b of Wd.solids) {
-      const m = .35;
+      const m = .35; if (s3dEncl(b, tgt)) continue;
       if (pos.x > b.min.x - m && pos.x < b.max.x + m && pos.y > b.min.y - m && pos.y < b.max.y + m && pos.z > b.min.z - m && pos.z < b.max.z + m) {
         if (pos.y > b.max.y - 1 && pos.y < b.max.y + m + 1.5) { pos.y = b.max.y + m + .05; hit = true; continue; }
         // otherwise leave it: the building is an occluder and is hidden while the lens is inside it (sliding in made giant close-ups)
@@ -4811,11 +7483,14 @@ function s3SfxEvents() {
     if (Wd.set.weather === 'rain' || Wd.set.weather === 'snow') push(A, Wd.set.weather === 'rain' ? 'rain' : 'wind', .3, 'weather', { dur: +(B - A).toFixed(3) });
     // the passing car
     (Wd.vehicles || []).forEach(v => { for (let k = Math.floor((A - OFFSET) / v.P) - 1; ; k++) { const t = (.5 - v.ph + k) * v.P - .45; if (t > B) break; if (inChain(t)) push(t, 'whoosh', .3, 'vehicle', { dur: 1.6 }); } });
+    (Wd.vfx || []).forEach(x => { if (!inChain(x.a)) return; if (x.kind === 'freeze' && !(Wd.vfx || []).some(y => y.kind === 'flash' && y.a === x.a)) push(x.a, 'record_scratch', .6, 'freeze'); if (x.kind === 'flash') push(x.a, 'camera_shutter', .6, 'flash'); });
+    (Wd.warps || []).forEach(w => { if (w.k > 0 && inChain(w.a)) push(w.a, 'whoosh', .3, 'slowmo', { dur: 1.2 }); });
     Wd.chars.forEach(c => {
       if (c.extra) return;
       const isSubj = t => { const sh = shotAt(t); return !!(sh && sh.subs.some(x => x.c === c)); };
       c.moves.forEach(m => {
         if (m.tp) return;
+        if (m.gait === 'drive') { if (inChain(m.t0)) push(m.t0, 'car_pass', .4, 'vehicle', { who: c.name, dur: +Math.min(3, m.T).toFixed(2) }); return; }
         if (m.fly || c.kind === 'bird') { if (inChain(m.t0)) push(m.t0, 'swish_small', .35, 'bird', { who: c.name }); if (inChain(m.t0 + m.T)) push(m.t0 + m.T - .05, 'land', .25, 'bird', { who: c.name }); return; }
         if (c.kind !== 'person') return;
         // footsteps exactly where the gait plants a foot (phase crossings), only while the character is on screen as a subject
@@ -4830,7 +7505,12 @@ function s3SfxEvents() {
         if (pl && inChain(m.t0 + m.T)) push(m.t0 + m.T + .1, 'thud', .22, 'door', { place: pl.name });
       });
       c.post.forEach(p => { if ((p.kind === 'fall' || p.kind === 'fallback') && inChain(p.t + p.d * .8)) push(p.t + p.d * .8, 'thud', .7, 'impact', { who: c.name }); });
-      c.layers.forEach(l => { if (l.kind === 'jump' && inChain(l.t0)) push(l.t0, 'jump', .45, 'impact', { who: c.name }); });
+      c.layers.forEach(l => { if (l.kind === 'jump' && inChain(l.t0)) push(l.t0, 'jump', .45, 'impact', { who: c.name });
+        if (l.biz || !inChain(l.t0)) return;
+        const fx = { slam: ['thud', .75, .42], mic_drop: ['thud', .55, .78], high_five: ['slap', .5, .42], throw_money: ['tada', .35, .1], spray: ['whoosh', .35, 0], selfie: ['camera_shutter', .35, 1.2], alarm: ['buzzer_wrong', .35, 0], flex: ['boing', .25, .3], count_money: ['counter_tick', .3, .2] }[l.kind];
+        const dd = +(l.t1 - l.t0).toFixed(2);   // every verb is an action event {t, kind:'action', do, dur}; known impacts carry their sound name
+        if (fx) push(l.t0 + fx[2], fx[0], fx[1], 'action', { who: c.name, what: l.kind, do: l.kind, dur: dd }); else if (l.kind !== 'talk') push(l.t0, l.kind, .3, 'action', { who: c.name, do: l.kind, dur: dd }); });
+      c.pops.forEach(p => { if (inChain(p.t)) push(p.t, 'pop', .45, 'spawn', { who: c.name }); });
       c.props.forEach(p => { if (p.item === null && p.slot === 'R' && p.t > A && inChain(p.t)) push(p.t + .25, 'thud', .3, 'impact', { who: c.name, what: 'drop' }); });
     });
   });
@@ -4843,7 +7523,7 @@ function s3Comp(Wd, sh, tt, aspect, tcam) {
   tcam.fov = cp.fov; tcam.aspect = aspect; tcam.near = .1; tcam.far = 400; tcam.position.copy(cp.pos); tcam.up.set(0, 1, 0); tcam.lookAt(cp.tgt); tcam.updateProjectionMatrix(); tcam.updateMatrixWorld();
   const xr = aspect < 1 ? .7 : .85, right = new V().setFromMatrixColumn(tcam.matrixWorld, 0);
   const persons = sh.subs.filter(x => x.c).map(x => x.c);
-  const noFace = sh.type === 'over_shoulder' || sh.type === 'top_down' || sh.type === 'wide' || sh.type === 'iso' || sh.type === 'insert' || (sh.ang != null && Math.abs(sh.ang) > 100);
+  const noFace = sh.type === 'over_shoulder' || sh.type === 'third_person' || sh.type === 'aftermath' || sh.type === 'top_down' || sh.type === 'wide' || sh.type === 'iso' || sh.type === 'insert' || (sh.ang != null && Math.abs(sh.ang) > 100);
   let frame = 0, face = 0, occ = 0;
   // over-the-shoulder: the near shoulder is meant to be cut; only the far subject must sit in the safe area
   for (const c of (sh.type === 'over_shoulder' ? persons.slice(1) : persons)) {
@@ -4894,7 +7574,11 @@ S.scene3d = (root, v, sc, ctx) => {
     const el = x.style === 'card' ? h('div', 's3-card', ov, `<span>${esc(x.text)}</span>`) : x.style === 'bubble' ? h('div', 's3-bub', ov, esc(x.text)) : h('div', 's3-stk' + (x.color === 'yellow' || /\?|!/.test(x.text) ? ' y' : ''), ov, esc(x.text));
     return { x, el, rot: ((s3hash(x.text + x.t0) % 13) - 6) };
   });
-  const aspect = W / H, vtmp = new T3.Vector3();
+  // composition aspect: the visible picture (a 4:3 inset when S-LOOK's "frame" is set), not the page
+  const fr = s.__frame || (() => { try { return typeof s3FrameRect === 'function' ? s3FrameRect(v, W, H) : typeof s3LookFrameOf === 'function' ? s3LookFrameOf(v) : null; } catch (e) { return null; } })();
+  const aspect = fr && fr.w > 0 && fr.h > 0 ? fr.w / fr.h : (s3dAspect(v.frame ?? SPEC.frame) || W / H), vtmp = new T3.Vector3();
+  if (Math.abs(aspect - W / H) > .05) Wd.inset = true;   // a small inset picture: people are framed tighter
+  const rAspect = typeof S3.renderAspect === 'function' ? (S3.renderAspect(v, W, H) || aspect) : aspect;
   // per shot (once, so the camera never jumps mid-shot): swing the azimuth until the lens is outside buildings with a clear view
   // per shot (once, so the camera never jumps mid-shot): solve azimuth / height / width so the lens is outside buildings with
   // a clear view AND the composition passes (subject in the safe area, facing the lens, face uncovered). Deterministic search order.
@@ -4902,25 +7586,29 @@ S.scene3d = (root, v, sc, ctx) => {
   function pickAz(sh, k) {
     if (sh._azOff != null) return;
     const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
-    const cands = (person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
+    const tight = sh.line || sh.type === 'address' || sh.type === 'third_person' || sh.move === 'lead' || sh.photoAz != null;
+    const cands = (tight ? [0, 15, -15, 30, -30] : person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
     const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35]];
     let best = null, bs = 1e9;
     search: for (let vi = 0; vi < vars.length; vi++) for (const off of cands) {
       sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
-      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0;
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0;
       for (const u of [.04, .5, .96]) {
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
+        if (cp.squeeze != null && cp.squeeze < .6) { sc += (.6 - cp.squeeze) * 12; Sq++; }   // an interior wall right behind the lens: turn instead
         for (const b of Wd.solids) {
-          const m = .3;
-          if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m) sc += 6;
+          const m = .3; if (s3dEncl(b, cp.tgt)) continue;
+          if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m && cp.pos.y > b.min.y - m) sc += 6;
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
         const cm = s3Comp(Wd, sh, tt, aspect, tcam); F += cm.frame; Fa += cm.face; O += cm.occ;
       }
       sc += F * 1.2 + Fa * 3 + O * 2;
-      if (sc < bs - 1e-9) { bs = sc; best = { off, vi, F, Fa, O, sc }; }
+      if (sc < bs - 1e-9) { bs = sc; best = { off, vi, F, Fa, O, Sq, sc }; }
       if (sc < .7 + vi * .35) break search;
     }
+    // the 180° line (or a tight move) must not cost a face: fall back to the free search
+    if (tight && sh.line && sh.photoAz == null && (best.Fa > 0 || best.F > 2 || best.Sq > 1)) { sh.line = null; sh._azOff = null; return pickAz(sh, k); }
     sh._azOff = best.off; sh._elAdd = vars[best.vi][0]; sh._wideK = vars[best.vi][1];
     const rep = { scene: s.i, shot: k, type: sh.type, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'), t0: +sh.t0.toFixed(2),
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
@@ -4931,7 +7619,7 @@ S.scene3d = (root, v, sc, ctx) => {
   function camAt(t) {
     let k = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].t0 - 1e-6) k = i;
     const sh = shots[k]; if (!sh) return { pos: new T3.Vector3(0, 6, 12), tgt: new T3.Vector3(0, 1, 0), fov: 45 };
-    pickAz(sh, k); if (k > 0) pickAz(shots[k - 1], k - 1);
+    pickAz(sh, k); if (k > 0) pickAz(shots[k - 1], k - 1);   // (the previous shot's pose is needed for glides)
     let cp = s3CamPose(Wd, sh, t, aspect);
     const prev = k > 0 ? shots[k - 1] : null;
     if (sh.glide && prev) { const g = Math.min(1.1, (sh.t1 - sh.t0) * .6), u = (t - sh.t0) / g; if (u < 1) { const pp = s3CamPose(Wd, prev, sh.t0, aspect), w = E.inOutCubic(clamp(u)); cp = { pos: pp.pos.lerp(cp.pos, w), tgt: pp.tgt.lerp(cp.tgt, w), fov: lerp(pp.fov, cp.fov, w), fh: lerp(pp.fh, cp.fh, w) }; } }
@@ -4939,14 +7627,19 @@ S.scene3d = (root, v, sc, ctx) => {
     cp.sh = sh;
     return cp;
   }
+  S3.camAtScene = S3.camAtScene || {}; S3.camAtScene[s.i] = camAt;
+  S3.camAt = S3.camAt || new Map(); if (!S3.camAt.has(chain)) S3.camAt.set(chain, t => { const sc = chain.scenes.find(x => t >= x.a - 1e-6 && t < x.b) || chain.scenes[chain.scenes.length - 1], f = S3.camAtScene[sc.i]; return f ? f(t) : null; });
+  const lbT = h('div', 's3-lb', ov), lbB = h('div', 's3-lb s3-lb-b', ov), flash = h('div', 's3-flash', ov);
+  [lbT, lbB].forEach((el, i) => { el.style.cssText = `position:absolute;left:0;width:100%;height:0;background:#000;opacity:0;${i ? 'bottom:0' : 'top:0'}`; });
+  flash.style.cssText = 'position:absolute;inset:0;background:#fff;opacity:0';
   function render(t) {
-    const cp = camAt(t);
-    cam.fov = cp.fov; cam.aspect = aspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.near = .1; cam.far = 400; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
-    Wd.chars.forEach(c => { if (c.kind === 'person') s3ApplyPerson(Wd, c, t, cam); else s3ApplyCreature(Wd, c, t); });
-    Wd.anims.forEach(f => f(t));
+    const cp = camAt(t), tw = Wd.warp ? Wd.warp(t) : t;
+    cam.fov = cp.fov; cam.aspect = rAspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.near = .1; cam.far = 400; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    Wd.chars.forEach(c => { if (c.kind === 'person') s3ApplyPerson(Wd, c, tw, cam); else s3ApplyCreature(Wd, c, tw); });
+    Wd.anims.forEach(f => f(tw));
     // moving vehicles never pass right in front of the lens or between it and the subject
     (Wd.movers || []).forEach(m => { const ab = cp.tgt.clone().sub(cam.position), L = ab.length() || 1, u = clamp(vtmp.copy(m.position).sub(cam.position).dot(ab) / (L * L)), px = cam.position.x + ab.x * u - m.position.x, pz = cam.position.z + ab.z * u - m.position.z; m.visible = cam.position.distanceTo(m.position) > 5 && !(u > 0 && u < .97 && Math.hypot(px, pz) < 2.2); });
-    if (Wd.weather) Wd.weather(t, cp.tgt);
+    if (Wd.weather) Wd.weather(tw, cp.tgt);
     // hide buildings/trees between the camera and its subjects; extras right on top of the lens
     const segs = [cp.tgt.clone()];
     (cp.sh ? cp.sh.subs : []).forEach(sb => { if (sb.c) { const r = sb.c.rig.root.position; segs.push(new T3.Vector3(r.x, r.y + sb.c.rig.height * .85, r.z), new T3.Vector3(r.x, r.y + .4, r.z)); } });
@@ -4973,6 +7666,12 @@ S.scene3d = (root, v, sc, ctx) => {
   }
   function overlays(t, lt) {
     if (top) { const p = E.outCubic(P(lt, .15, .45)); setOp(top, p); }
+    // cutscene letterbox (bars slide in/out), camera flash, freeze-frame grade
+    let lb = 0; for (const w of Wd.boxes) lb = Math.max(lb, Math.min(E.outCubic(clamp((t - w.a) / .35)), 1 - Math.pow(clamp((t - w.b + .35) / .35), 3)));
+    const bh = (fr ? fr.h : H) * .11 * lb; lbT.style.height = bh.toFixed(1) + 'px'; lbB.style.height = bh.toFixed(1) + 'px'; setOp(lbT, lb > 0 ? 1 : 0); setOp(lbB, lb > 0 ? 1 : 0);
+    if (fr) { lbT.style.top = fr.y + 'px'; lbB.style.top = (fr.y + fr.h - bh).toFixed(1) + 'px'; lbT.style.left = lbB.style.left = fr.x + 'px'; lbT.style.width = lbB.style.width = fr.w + 'px'; }
+    let fl = 0, frz = 0; for (const x of Wd.vfx) { if (x.kind === 'flash') fl = Math.max(fl, t >= x.a ? Math.max(0, 1 - (t - x.a) / .35) : 0); if (x.kind === 'freeze' && t >= x.a && t < x.b) frz = 1; }
+    setOp(flash, fl * .9); cv.style.filter = frz ? 'saturate(.45) contrast(1.12) brightness(1.04)' : '';
     stk.forEach(({ x, el, rot }) => {
       const a = x.t0, b = x.t0 + x.dur;
       const pin = P(t - s.a, a - s.a, .22), pout = P(t - s.a, b - s.a, .2);
@@ -4995,6 +7694,604 @@ S.scene3d = (root, v, sc, ctx) => {
   };
 };
 window.__s3 = S3;
+
+// ---------- scene3d looks (toon | ps2 | ps2-cutscene | ps1 | toy), inset frames and the game-UI HUD ----------
+// "look": "ps2" | "ps1" | "toy" | "toon" (default) | "ps2-cutscene" | {"base": "ps2", "pixel": 3, ...}  — video level or on a
+// scene3d visual. The look of a world (its materials: retro vertex-lit, plastic, toon) is fixed by the scene that starts it;
+// later scenes in the same world may change only the picture fields (pixel, dither, grade, scanlines, ...).
+// Retro looks render at a low internal resolution (no AA) and are upscaled with hard pixels; lighting is per vertex;
+// colour is quantised with a 4x4 ordered (Bayer) dither in internal pixels; textures are tiny procedural greyscale tiles.
+// Everything is a pure function of the frame: no Math.random, no clock, the grain is hashed from the frame number.
+// Spec strings only ever reach the page through textContent; every number is clamped.
+const S3_LOOK_PRESETS = {
+  toon: { family: 'toon', pixel: 1 },
+  // PS2-era: ~360x640, sharp pixels + slight softening, no wobble, perspective-correct bilinear textures, 64 levels with
+  // light dither, per-vertex light, blob shadows, heavy fog, a colour grade with a small black lift, faint grain
+  ps2: { family: 'retro', pixel: 3, jitter: 0, affine: 0, levels: 64, dither: .35, sat: .96, gamma: .97, lift: .03, grade: [1.03, 1, .95], tex: .5, texFilter: 'linear', fog: .62, shadow: 0, blob: .42, soft: .5, smooth: false, grain: .018, scanlines: false, scanAlpha: .15 },
+  // the console-cutscene variant: higher internal res, bilinear upscale, muted colours, soft ambient, very subtle dither
+  ps2cutscene: { family: 'retro', pixel: 2, jitter: 0, affine: 0, levels: 96, dither: .15, sat: .8, gamma: .95, lift: .04, grade: [1.02, 1, .97], tex: .42, texFilter: 'linear', fog: .7, shadow: 0, blob: .36, soft: .35, smooth: true, grain: .012, ambient: 1.25, scanlines: false, scanAlpha: .1 },
+  // PS1-era: ~270x480, strong vertex wobble, affine texture swim, 5-bit colour with full dither, nearest textures
+  ps1: { family: 'retro', pixel: 4, jitter: 1.25, affine: .7, levels: 32, dither: 1, sat: 1.04, gamma: 1.05, lift: 0, grade: [1, 1, 1], tex: .7, texFilter: 'nearest', fog: .42, shadow: 0, blob: .5, soft: 0, smooth: false, grain: 0, scanlines: false, scanAlpha: .09 },
+  // glossy plastic toy: full res + AA, bright saturated flats, sheen, soft shadows + contact blobs, no outlines
+  toy: { family: 'toy', pixel: 1, gloss: .8, sat: 1.4, shadow: 2048, blob: .3, ambient: 1.12 },
+};
+const S3_LOOK_ALIAS = { retro: 'ps2', ps2: 'ps2', playstation2: 'ps2', sixthgen: 'ps2', cutscene: 'ps2cutscene', ps2cutscene: 'ps2cutscene', ps2cinematic: 'ps2cutscene', ps2soft: 'ps2cutscene',
+  ps1: 'ps1', psx: 'ps1', psone: 'ps1', playstation: 'ps1', playstation1: 'ps1', fifthgen: 'ps1', toy: 'toy', toys: 'toy', plastic: 'toy', blocky: 'toy', toon: 'toon', default: 'toon', cartoon: 'toon', cel: 'toon' };
+const S3_LOOK_NUM = { pixel: [1, 8], jitter: [0, 3], affine: [0, 1], levels: [4, 256], dither: [0, 1.5], sat: [0, 2], gamma: [.5, 2], lift: [0, .15], tex: [0, 1], fog: [.2, 3],
+  shadow: [0, 2048], blob: [0, 1], gloss: [0, 1], soft: [0, 2], grain: [0, .1], scanAlpha: [0, .5], ambient: [.5, 2] };
+const S3_LOOK_POST = ['pixel', 'jitter', 'affine', 'levels', 'dither', 'sat', 'gamma', 'lift', 'grade', 'tex', 'soft', 'smooth', 'grain', 'scanlines', 'scanAlpha'];
+const S3_LOOK_GRADES = { neutral: [1, 1, 1], warm: [1.06, 1, .9], cool: [.92, .99, 1.08], green: [.95, 1.05, .92], sunset: [1.1, .97, .86], night: [.88, .95, 1.1], sepia: [1.08, 1, .84] };
+function s3LookResolve(x, base0) {
+  let base = base0 || S3_LOOK_PRESETS.toon, o = {};
+  if (typeof x === 'string') base = S3_LOOK_PRESETS[S3_LOOK_ALIAS[s3n(x)]] || base;
+  else if (x && typeof x === 'object' && !Array.isArray(x)) { const k = S3_LOOK_ALIAS[s3n(x.base || x.preset || x.name || '')]; if (k) base = S3_LOOK_PRESETS[k]; o = x; }
+  const L = { ...base };
+  for (const k in S3_LOOK_NUM) if (o[k] != null && o[k] !== '') { const v = +o[k]; if (Number.isFinite(v)) L[k] = clamp(v, S3_LOOK_NUM[k][0], S3_LOOK_NUM[k][1]); }
+  if (typeof o.shadow === 'boolean') L.shadow = o.shadow ? 1024 : 0;
+  ['scanlines', 'smooth'].forEach(k => { if (o[k] != null) L[k] = !!o[k]; });
+  if (o.texFilter != null) L.texFilter = s3n(o.texFilter) === 'nearest' ? 'nearest' : 'linear';
+  if (o.grade != null) { const g = Array.isArray(o.grade) ? o.grade.slice(0, 3).map(v => clamp(s3num(v, 1), .7, 1.3)) : S3_LOOK_GRADES[s3n(o.grade)]; if (g && g.length === 3) L.grade = g; }
+  return L;
+}
+// a world's look: the first "look" among its scenes, else the video's, else toon. Tunes lights/fog/outline before building.
+function s3LookWorld(Wd) {
+  const own = Wd.chain ? Wd.chain.scenes.map(s => s.spec.visual && s.spec.visual.look).find(x => x != null) : null;
+  const L = s3LookResolve(own ?? SPEC.look);
+  Wd.look = L; Wd.scene.userData.s3W = Wd;
+  if (L.family === 'toon') return;
+  Wd.outline = false;
+  const key = Wd.key;
+  if (key) { if (L.shadow > 0) { const n = 1 << Math.round(Math.log2(Math.max(256, L.shadow))); key.shadow.mapSize.set(n, n); if (L.family === 'toy') key.shadow.radius = 5; } else key.castShadow = false; }
+  const f = Wd.scene.fog; if (f && L.fog) { f.near *= L.fog; f.far *= Math.max(.5, L.fog * 1.1); }
+  if (L.ambient && Wd.hemi) Wd.hemi.intensity *= L.ambient;
+}
+function s3LookScene(s, Wd) {
+  if (s.__look && s.__look.W === Wd) return s.__look.L;
+  let L = Wd.look || S3_LOOK_PRESETS.toon;
+  const ov = s.spec.visual && s.spec.visual.look;
+  if (ov != null) { const L2 = s3LookResolve(ov, L), out = { ...L }; S3_LOOK_POST.forEach(k => { out[k] = L2[k]; }); L = out; }
+  s.__look = { W: Wd, L }; return L;
+}
+// inset frame ("frame": "4:3" | "1:1" | "16:9" | {"aspect":"4:3","title":…,"sub":…}): the 3D sits centred, black bars around
+function s3LookFrameOf(v) {
+  let f = v && v.frame != null ? v.frame : SPEC.frame; if (f == null || f === false) return null;
+  const o = typeof f === 'object' && !Array.isArray(f) ? f : { aspect: f };
+  const m = String(o.aspect ?? '').match(/^\s*(\d{1,2}(?:\.\d+)?)\s*[:x/]\s*(\d{1,2}(?:\.\d+)?)\s*$/);
+  const a = m ? clamp(+m[1] / Math.max(.01, +m[2]), .4, 2.5) : clamp(s3num(o.aspect, 0), 0, 2.5);
+  if (!a || Math.abs(a - W / H) < .02) return null;
+  let w = W, hh = Math.round(W / a); if (hh > H) { hh = H; w = Math.round(H * a); }
+  return { a, x: Math.round((W - w) / 2), y: Math.round((H - hh) / 2), w, h: hh, title: o.title, sub: o.sub, color: o.color };
+}
+
+// ---------- renderer facade: picks the context and internal size per world/scene ----------
+function s3LookRenderer(T3) {
+  const F = { gl: { aa: s3LookGL(T3, true) }, domElement: null, render(scene, cam) { s3LookRender(T3, F, scene, cam); } };
+  F.domElement = F.gl.aa.domElement;
+  return F;
+}
+function s3LookRender(T3, F, scene, cam) {
+  const Wd = scene.userData.s3W, sNow = S3.lookScene;
+  const L = Wd ? (sNow && sNow.s3chain && sNow.s3chain.W === Wd ? s3LookScene(sNow, Wd) : Wd.look) : S3_LOOK_PRESETS.toon;
+  const fr = sNow && sNow.__frame || null;
+  const pix = Math.max(1, (L.pixel || 1) * Math.min(W, H) / 1080);
+  const r = pix > 1.01 ? (F.gl.px || (F.gl.px = s3LookGL(T3, false))) : F.gl.aa;
+  const fw = fr ? fr.w : W, fh = fr ? fr.h : H;
+  const w = Math.max(16, Math.round(fw / pix)), h = Math.max(16, Math.round(fh / pix));
+  if (r.__w !== w || r.__h !== h) { r.setSize(w, h, false); r.__w = w; r.__h = h; }
+  if (Wd && Wd.look.family !== 'toon') s3LookApply(T3, Wd, scene);
+  if (Wd && Wd.look.family === 'retro') {
+    const U = s3LookU(T3), sp = L.jitter || 0;
+    U.uRxSnap.value.set(sp ? w / 2 / sp : 0, sp ? h / 2 / sp : 0);
+    U.uRxLevels.value = L.levels || 256; U.uRxDither.value = L.dither || 0; U.uRxSat.value = L.sat ?? 1; U.uRxGamma.value = L.gamma || 1;
+    U.uRxAff.value = L.affine || 0; U.uRxTexAmt.value = L.tex || 0; U.uRxLift.value = L.lift || 0; U.uRxGrain.value = L.grain || 0;
+    const g = L.grade || [1, 1, 1]; U.uRxGrade.value.set(g[0], g[1], g[2]);
+    U.uRxFrame.value = Math.round((S3.lookT || 0) * FPS) % 4096;
+  }
+  if (Wd && Wd.look.blob) s3LookBlobs(T3, Wd);
+  let asp = 0; if (fr) { asp = cam.aspect; cam.aspect = fr.a; cam.updateProjectionMatrix(); }
+  r.render(scene, cam);
+  if (fr) { cam.aspect = asp; cam.updateProjectionMatrix(); }
+  F.domElement = r.domElement; F.last = { w, h, L, fr };
+}
+
+// ---------- shared uniforms + shader injection (onBeforeCompile on three's own Lambert/Basic/Standard programs) ----------
+function s3LookU(T3) {
+  if (!S3.rxU) S3.rxU = { uRxSnap: { value: new T3.Vector2() }, uRxLevels: { value: 64 }, uRxDither: { value: .5 }, uRxSat: { value: 1 }, uRxGamma: { value: 1 }, uRxAff: { value: 0 },
+    uRxTexAmt: { value: .5 }, uRxLift: { value: 0 }, uRxGrade: { value: new T3.Vector3(1, 1, 1) }, uRxGrain: { value: 0 }, uRxFrame: { value: 0 }, uToyGloss: { value: .7 } };
+  return S3.rxU;
+}
+const S3_LOOK_RX_VDECL = `
+uniform vec2 uRxSnap;
+#ifdef RX_LIT
+varying vec3 vRxInd; varying vec3 vRxDir;
+uniform vec3 ambientLightColor;
+#if NUM_DIR_LIGHTS > 0
+struct DirectionalLight { vec3 direction; vec3 color; };
+uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];
+#endif
+#if NUM_POINT_LIGHTS > 0
+struct PointLight { vec3 position; vec3 color; float distance; float decay; };
+uniform PointLight pointLights[ NUM_POINT_LIGHTS ];
+#endif
+#if NUM_HEMI_LIGHTS > 0
+struct HemisphereLight { vec3 direction; vec3 skyColor; vec3 groundColor; };
+uniform HemisphereLight hemisphereLights[ NUM_HEMI_LIGHTS ];
+#endif
+#endif
+#ifdef RX_TEX
+uniform float uRxTexScale; varying vec2 vRxUv; varying vec3 vRxUvA;
+#endif
+void main() {`;
+const S3_LOOK_RX_VEND = `#include <fog_vertex>
+#ifdef RX_LIT
+{
+	vec3 rn = normalize( transformedNormal );
+	vec3 ind = ambientLightColor, dir = vec3( 0.0 );
+	#if NUM_HEMI_LIGHTS > 0
+	for ( int i = 0; i < NUM_HEMI_LIGHTS; i ++ ) { float hw = 0.5 * dot( rn, hemisphereLights[ i ].direction ) + 0.5; ind += mix( hemisphereLights[ i ].groundColor, hemisphereLights[ i ].skyColor, hw ); }
+	#endif
+	#if NUM_DIR_LIGHTS > 0
+	for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) dir += max( dot( rn, directionalLights[ i ].direction ), 0.0 ) * directionalLights[ i ].color;
+	#endif
+	#if NUM_POINT_LIGHTS > 0
+	for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) { vec3 lv = pointLights[ i ].position - mvPosition.xyz; float d = max( length( lv ), 1e-3 ); float at = 1.0 / max( pow( d, pointLights[ i ].decay ), 0.01 );
+		if ( pointLights[ i ].distance > 0.0 ) at *= pow2( saturate( 1.0 - pow4( d / pointLights[ i ].distance ) ) ); ind += max( dot( rn, lv / d ), 0.0 ) * pointLights[ i ].color * at; }
+	#endif
+	vRxInd = ind * RECIPROCAL_PI; vRxDir = dir * RECIPROCAL_PI;
+}
+#endif
+#ifdef RX_TEX
+{
+	vec3 lp = position, ln = objectNormal;
+	#ifdef USE_INSTANCING
+	lp = ( instanceMatrix * vec4( lp, 1.0 ) ).xyz; ln = mat3( instanceMatrix ) * ln;
+	#endif
+	vec3 sc = vec3( length( modelMatrix[ 0 ].xyz ), length( modelMatrix[ 1 ].xyz ), length( modelMatrix[ 2 ].xyz ) );
+	lp *= sc; ln = ln / max( sc, vec3( 1e-4 ) );
+	vec3 an = abs( ln );
+	vec2 tuv = ( an.y >= max( an.x, an.z ) ? lp.xz : ( an.x >= an.z ? lp.zy : lp.xy ) ) * uRxTexScale;
+	vRxUv = tuv; vRxUvA = vec3( tuv * gl_Position.w, gl_Position.w );
+}
+#endif
+if ( uRxSnap.x > 0.0 && gl_Position.w > 0.0 ) gl_Position.xy = floor( gl_Position.xy / gl_Position.w * uRxSnap + 0.5 ) / uRxSnap * gl_Position.w;`;
+const S3_LOOK_RX_FDECL = `
+uniform float uRxLevels; uniform float uRxDither; uniform float uRxSat; uniform float uRxGamma; uniform float uRxLift; uniform vec3 uRxGrade; uniform float uRxGrain; uniform float uRxFrame;
+#ifdef RX_LIT
+varying vec3 vRxInd; varying vec3 vRxDir;
+#include <shadowmask_pars_fragment>
+#endif
+#ifdef RX_TEX
+uniform sampler2D uRxTex; uniform float uRxTexAmt; uniform float uRxAff; varying vec2 vRxUv; varying vec3 vRxUvA;
+#endif
+const float RX_BAYER[ 16 ] = float[ 16 ]( 0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0 );
+void main() {`;
+const S3_LOOK_RX_LIGHT = `
+#ifdef RX_TEX
+	vec2 ruv = mix( vRxUv, vRxUvA.xy / vRxUvA.z, uRxAff );
+	diffuseColor.rgb *= mix( 1.0, 0.55 + 0.9 * texture2D( uRxTex, ruv ).r, uRxTexAmt );
+#endif
+	float rsh = 1.0;
+#ifdef USE_SHADOWMAP
+	rsh = getShadowMask();
+#endif
+	vec3 outgoingLight = diffuseColor.rgb * ( vRxInd + vRxDir * rsh ) + totalEmissiveRadiance;`;
+const S3_LOOK_RX_POST = `#include <dithering_fragment>
+{
+	vec3 rc = max( gl_FragColor.rgb, 0.0 );
+	float rl = dot( rc, vec3( 0.299, 0.587, 0.114 ) );
+	rc = max( mix( vec3( rl ), rc, uRxSat ), 0.0 ) * uRxGrade;
+	rc = pow( rc, vec3( uRxGamma ) );
+	rc = rc + uRxLift * ( 1.0 - rc );
+	ivec2 bp = ivec2( mod( gl_FragCoord.xy, 4.0 ) );
+	float bd = ( RX_BAYER[ bp.y * 4 + bp.x ] + 0.5 ) / 16.0 - 0.5;
+	if ( uRxGrain > 0.0 ) { vec2 gp = floor( gl_FragCoord.xy ) + vec2( uRxFrame * 17.0, uRxFrame * 29.0 ); rc += ( fract( sin( dot( gp, vec2( 12.9898, 78.233 ) ) ) * 43758.5453 ) - 0.5 ) * uRxGrain; }
+	float rn = uRxLevels - 1.0;
+	rc = floor( rc * rn + 0.5 + bd * uRxDither ) / rn;
+	gl_FragColor.rgb = clamp( rc, 0.0, 1.0 );
+}`;
+function s3LookRxInject(lit) {
+  return function (sh) {
+    const U = S3.rxU; for (const k in U) sh.uniforms[k] = U[k];
+    if (this.userData.rxTexObj) { sh.uniforms.uRxTex = { value: this.userData.rxTexObj }; sh.uniforms.uRxTexScale = { value: this.userData.rxScale || 1 }; }
+    sh.vertexShader = sh.vertexShader.replace('void main() {', S3_LOOK_RX_VDECL).replace('#include <fog_vertex>', S3_LOOK_RX_VEND);
+    let fs = sh.fragmentShader.replace('void main() {', S3_LOOK_RX_FDECL).replace('#include <dithering_fragment>', S3_LOOK_RX_POST);
+    if (lit) fs = fs.replace('#include <lights_fragment_begin>', '').replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '')
+      .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;', S3_LOOK_RX_LIGHT);
+    sh.fragmentShader = fs;
+  };
+}
+// toy: three's Standard (rough plastic) + a soft overhead "softbox" sheen and a fresnel rim, both from the view vector
+const S3_LOOK_TOY_FRAG = `vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;
+	{ vec3 tv = normalize( vViewPosition ); vec3 tr = reflect( -tv, normal );
+	  float sky = smoothstep( 0.35, 0.9, tr.y ) * uToyGloss, fr = pow( 1.0 - saturate( dot( normal, tv ) ), 4.0 ) * uToyGloss;
+	  outgoingLight += ( 0.3 * sky + 0.2 * fr ) * ( 0.55 + 0.45 * diffuseColor.rgb );
+	  #if NUM_DIR_LIGHTS > 0
+	  vec3 th = normalize( directionalLights[ 0 ].direction + tv ); outgoingLight += vec3( 0.55 * pow( max( dot( normal, th ), 0.0 ), 48.0 ) * uToyGloss );
+	  #endif
+	}`;
+function s3LookToyInject(sh) {
+  sh.uniforms.uToyGloss = S3.rxU.uToyGloss;
+  sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float uToyGloss;\nvoid main() {').replace('vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;', S3_LOOK_TOY_FRAG);
+}
+
+// ---------- procedural surface textures (32x32 greyscale, mean ~0.5, generated from integer hashes) ----------
+const s3LookHash = (x, y, s) => { let n = (Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(s | 0, 1442695041)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+const S3_LOOK_TEX = {
+  brick: { scale: 1, f: (x, y) => { const row = y >> 3, off = (row & 1) * 8, bx = (x + off) >> 4; const mortar = (y & 7) === 7 || ((x + off) & 15) === 15; return mortar ? .18 : .5 + (s3LookHash(bx, row, 1) - .5) * .35 + (s3LookHash(x, y, 2) - .5) * .12; } },
+  asphalt: { scale: .5, f: (x, y) => { const n = s3LookHash(x, y, 3); return n > .965 ? .85 : n < .03 ? .22 : .5 + (n - .5) * .16 + (s3LookHash(x >> 2, y >> 2, 4) - .5) * .1; } },
+  grass: { scale: .7, f: (x, y) => .5 + (s3LookHash(x, y >> 1, 5) - .5) * .45 + (s3LookHash(x >> 3, y >> 3, 6) - .5) * .2 },
+  fabric: { scale: 3, f: (x, y) => .5 + (((x + y) & 3) < 2 ? .07 : -.07) + ((x & 1) ? .03 : -.03) + (s3LookHash(x, y, 7) - .5) * .06 },
+  paving: { scale: 1, f: (x, y) => ((x & 15) === 15 || (y & 15) === 15) ? .25 : .5 + (s3LookHash(x >> 4, y >> 4, 8) - .5) * .2 + (s3LookHash(x, y, 9) - .5) * .1 },
+  wood: { scale: 1, f: (x, y) => { const pl = y >> 3; return (y & 7) === 7 ? .2 : .5 + (s3LookHash(pl, 0, 10) - .5) * .25 + Math.sin((x + s3LookHash(pl, 1, 11) * 32) * .6 + pl) * .07; } },
+  plaster: { scale: .5, f: (x, y) => .5 + (s3LookHash(x >> 2, y >> 2, 12) - .5) * .14 + (s3LookHash(x, y, 13) - .5) * .06 },
+  tile: { scale: 2, f: (x, y) => { const row = y >> 3, off = (row & 1) * 4; return (y & 7) >= 6 ? .25 : .5 + ((x + off) & 7) * .025 - .08 + (s3LookHash((x + off) >> 3, row, 14) - .5) * .15; } },
+  leaf: { scale: 1.2, f: (x, y) => .5 + (s3LookHash(x >> 1, y >> 1, 15) - .5) * .55 },
+};
+function s3LookTex(T3, kind, filter) {
+  const key = 'rxtex|' + kind + '|' + filter, c = S3.mats.get(key); if (c) return c;
+  const n = 32, d = new Uint8Array(n * n), f = S3_LOOK_TEX[kind].f;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) d[y * n + x] = Math.round(clamp(f(x, y)) * 255);
+  const t = new T3.DataTexture(d, n, n, T3.RedFormat);
+  t.wrapS = t.wrapT = 1000;   // RepeatWrapping (constant; not re-exported by the vendored build)
+  t.magFilter = filter === 'nearest' ? T3.NearestFilter : T3.LinearFilter;
+  t.minFilter = filter === 'nearest' ? 1004 : 1008;   // NearestMipmapNearest / LinearMipmapLinear
+  t.generateMipmaps = true; t.needsUpdate = true;
+  S3.mats.set(key, t); return t;
+}
+function s3LookTexKind(src, Wd, isChar) {
+  const t = src.userData.rxTex; if (t) return S3_LOOK_TEX[t] ? t : null;
+  if (!Wd.texMap) {
+    const m = new Map(), p = Wd.pal || {}, add = (cols, k) => asArr(cols).forEach((c, i) => { if (typeof c !== 'string') return; const kk = typeof k === 'function' ? k(i) : k; if (!m.has(c.toLowerCase())) m.set(c.toLowerCase(), kk); });
+    add(p.road, 'asphalt'); add(p.grass, 'grass'); add([p.walk, p.curb, p.stone], 'paving'); add(p.walls, i => i % 2 ? 'plaster' : 'brick'); add(p.roofs, 'tile');
+    add([p.wood, p.floor, p.trunk], 'wood'); add(p.leaf, 'leaf'); add(p.wall2, 'plaster');
+    Wd.texMap = m; Wd.clothSet = new Set(asArr(p.cloth).map(c => String(c).toLowerCase()));
+  }
+  const hex = String(src.userData.hex || (src.color ? '#' + src.color.getHexString() : '')).toLowerCase();
+  if (isChar) return Wd.clothSet.has(hex) ? 'fabric' : null;
+  return Wd.texMap.get(hex) || null;
+}
+function s3LookMat(T3, src, Wd, isChar) {
+  const L = Wd.look, ck = L.family + '|' + L.texFilter + '|' + src.uuid + (isChar ? '|c' : '');
+  const cache = S3.lookMats || (S3.lookMats = new Map()); let m = cache.get(ck); if (m) return m;
+  s3LookU(T3);
+  const col = src.color ? src.color.clone() : new T3.Color('#ffffff');
+  if (L.family === 'toy') {
+    if (src.isMeshBasicMaterial) m = src;
+    else {
+      const hsl = {}; col.getHSL(hsl); col.setHSL(hsl.h, clamp(hsl.s * L.sat), clamp(hsl.l * 1.04 + .02));
+      m = new T3.MeshStandardMaterial({ color: col, roughness: lerp(.8, .24, L.gloss), metalness: 0, map: src.map || null, flatShading: !!src.flatShading });
+      m.onBeforeCompile = s3LookToyInject; m.customProgramCacheKey = () => 's3toy';
+    }
+  } else {
+    const lit = !src.isMeshBasicMaterial;
+    m = lit ? new T3.MeshLambertMaterial({ color: col, map: src.map || null }) : new T3.MeshBasicMaterial({ color: col, map: src.map || null });
+    m.defines = lit ? { RX_LIT: '' } : {};
+    const tk = lit && L.tex > 0 ? s3LookTexKind(src, Wd, isChar) : null;
+    if (tk) { m.defines.RX_TEX = ''; m.userData.rxTexObj = s3LookTex(T3, tk, L.texFilter || 'linear'); m.userData.rxScale = S3_LOOK_TEX[tk].scale; }
+    m.onBeforeCompile = s3LookRxInject(lit); m.customProgramCacheKey = () => 's3rx' + (lit ? 'L' : 'B') + (tk ? 'T' : '');
+  }
+  if (m !== src) {
+    ['side', 'transparent', 'opacity', 'depthWrite', 'depthTest', 'alphaTest', 'vertexColors', 'visible', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits'].forEach(k => { if (src[k] !== undefined) m[k] = src[k]; });
+    m.userData.rx = 1; m.userData.src = src;
+  }
+  cache.set(ck, m); return m;
+}
+// convert every mesh of a world to its look (cached per source material); later-built meshes are picked up next frame
+function s3LookApply(T3, Wd, scene) {
+  if (Wd.__charMark !== Wd.chars.length) { Wd.__charMark = Wd.chars.length; Wd.chars.forEach(c => c.rig && c.rig.root && c.rig.root.traverse(o => { o.userData.rxChar = 1; })); }
+  const retro = Wd.look.family === 'retro';
+  scene.traverse(o => {
+    if (!o.isMesh || o.userData.rxSkip) return;
+    const cur = o.material;
+    if (Array.isArray(cur)) { o.material = cur.map(mm => mm.userData.rx ? mm : s3LookMat(T3, mm, Wd, !!o.userData.rxChar)); return; }
+    if (!cur.userData.rx) { if (cur.userData.src !== undefined || !cur.isMaterial) return; o.material = s3LookMat(T3, cur, Wd, !!o.userData.rxChar); return; }
+    const src = cur.userData.src;   // keep later colour/opacity changes made on the source material
+    if (retro && src) { if (src.color && !cur.color.equals(src.color)) cur.color.copy(src.color); if (cur.opacity !== src.opacity) cur.opacity = src.opacity; if (cur.visible !== src.visible) cur.visible = src.visible; }
+  });
+}
+// blob shadows: a dark disc under every character, shrinking and fading while it is in the air
+function s3LookBlobs(T3, Wd) {
+  const L = Wd.look;
+  if (!Wd.blobs) {
+    const n = 32, d = new Uint8Array(n * n * 4), hard = L.family === 'retro' && L.texFilter === 'nearest';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const r = Math.hypot(x + .5 - n / 2, y + .5 - n / 2) / (n / 2); d[(y * n + x) * 4 + 3] = Math.round(255 * (hard ? (r < .8 ? 1 : 0) : clamp(1 - Math.pow(r, 2.2)))); }
+    const tex = new T3.DataTexture(d, n, n); tex.magFilter = hard ? T3.NearestFilter : T3.LinearFilter; tex.minFilter = tex.magFilter; tex.needsUpdate = true;
+    Wd.blobMat = new T3.MeshBasicMaterial({ color: new T3.Color('#000000'), map: tex, transparent: true, depthWrite: false, opacity: L.blob, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    Wd.blobMat.userData.rx = 1; Wd.blobGeo = new T3.PlaneGeometry(1, 1); Wd.blobGeo.rotateX(-Math.PI / 2); Wd.blobs = [];
+  }
+  while (Wd.blobs.length < Wd.chars.length) { const m = new T3.Mesh(Wd.blobGeo, Wd.blobMat); m.userData.rxSkip = 1; m.renderOrder = 1; m.castShadow = m.receiveShadow = false; Wd.scene.add(m); Wd.blobs.push(m); }
+  Wd.chars.forEach((c, i) => {
+    const m = Wd.blobs[i], r = c.rig && c.rig.root; if (!r) { m.visible = false; return; }
+    const p = r.position, gy = Wd.groundY ? s3num(Wd.groundY(p.x, p.z), 0) : 0, up = p.y - gy, k = clamp(1 - up / 1.6);
+    m.visible = r.visible && r.parent === Wd.scene && k > .05;
+    const sz = clamp((c.rig.height || 1.4) * .5, .25, 1.3) * (.55 + .45 * k);
+    m.scale.set(sz, 1, sz); m.position.set(p.x, gy + .03, p.z);
+  });
+}
+
+// ---------- scene wrapper: hard-pixel upscale, scanlines, inset frame, HUD ----------
+{
+  const st = document.createElement('style'); st.textContent = `
+.s3-scan,.s3-bars{position:absolute;inset:0;pointer-events:none}
+.s3-fbar{position:absolute;left:0;right:0;text-align:center;color:#fff;font:900 calc(var(--u)*60)/1.1 'Arial Black','Helvetica Neue',Arial,sans-serif;text-transform:uppercase;letter-spacing:.04em;padding:0 6%}
+.s3-fbar small{display:block;font:700 calc(var(--u)*34)/1.3 'Helvetica Neue',Arial,sans-serif;letter-spacing:.06em;color:#cfcbd8;margin-top:calc(var(--u)*12)}
+.s3h{position:absolute;inset:0;pointer-events:none;overflow:hidden;--hs:calc(var(--u)*4);font-family:'Arial Black','Helvetica Neue',Arial,sans-serif;font-weight:900;color:#fff}
+.s3h .o{text-shadow:var(--hs) 0 0 #111,calc(var(--hs)*-1) 0 0 #111,0 var(--hs) 0 #111,0 calc(var(--hs)*-1) 0 #111,var(--hs) var(--hs) 0 #111,calc(var(--hs)*-1) var(--hs) 0 #111,var(--hs) calc(var(--hs)*-1) 0 #111,calc(var(--hs)*-1) calc(var(--hs)*-1) 0 #111}
+.s3h>div{opacity:0}
+.s3h-mission{position:absolute;left:0;right:0;top:31%;text-align:center}
+.s3h-mband{background:#15131c;border-top:calc(var(--u)*6) solid var(--hc,#ffc83a);border-bottom:calc(var(--u)*6) solid var(--hc,#ffc83a);padding:calc(var(--u)*26) calc(var(--u)*40);transform-origin:50% 50%}
+.s3h-mt{font-size:calc(var(--u)*84);line-height:1;color:var(--hc,#ffc83a);text-transform:uppercase;letter-spacing:.04em;font-style:italic}
+.s3h-ms{font:700 calc(var(--u)*36)/1.25 'Helvetica Neue',Arial,sans-serif;margin-top:calc(var(--u)*14);letter-spacing:.14em;text-transform:uppercase;font-variant:small-caps}
+.s3h-money{position:absolute;right:6%;top:calc(var(--u)*170);font-size:calc(var(--u)*78);line-height:1;color:var(--hc,#6fe36a);letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.s3h-delta{position:absolute;right:6%;top:calc(var(--u)*262);font-size:calc(var(--u)*44);color:var(--hc,#6fe36a)}
+.s3h-bar{position:absolute;right:6%;top:calc(var(--u)*330);text-align:right}
+.s3h-bl{font-size:calc(var(--u)*28);letter-spacing:.1em;text-transform:uppercase;margin-bottom:calc(var(--u)*8)}
+.s3h-bt{display:inline-flex;gap:calc(var(--u)*5);background:#111;padding:calc(var(--u)*6);border:calc(var(--u)*3) solid #fff}
+.s3h-bt i{display:block;width:calc(var(--u)*30);height:calc(var(--u)*24);background:#2b2833}
+.s3h-bt i.on{background:var(--hc,#ff5a4e)}
+.s3h-obj{position:absolute;left:6%;top:calc(var(--u)*175);max-width:58%;background:#15131c;color:#fff;font:800 calc(var(--u)*32)/1.25 'Helvetica Neue',Arial,sans-serif;padding:calc(var(--u)*12) calc(var(--u)*18);border-left:calc(var(--u)*10) solid var(--hc,#ffc83a)}
+.s3h.has-map .s3h-obj{top:calc(var(--u)*480)}
+.s3h-obj b{display:inline-block;width:calc(var(--u)*30);height:calc(var(--u)*30);border:calc(var(--u)*4) solid #fff;margin-right:calc(var(--u)*14);vertical-align:-12%;text-align:center;font:900 calc(var(--u)*24)/calc(var(--u)*24) 'Arial Black',sans-serif;color:var(--hc,#ffc83a)}
+.s3h-obj.done span{text-decoration:line-through;text-decoration-thickness:calc(var(--u)*4);color:#bdb8cc}
+.s3h-dlg{position:absolute;left:7%;right:7%;bottom:calc(var(--u)*560);background:rgba(16,16,24,.82);border:calc(var(--u)*4) solid #e9e6f2;padding:calc(var(--u)*30) calc(var(--u)*34) calc(var(--u)*34)}
+.s3h-who{position:absolute;left:calc(var(--u)*24);top:calc(var(--u)*-36);background:var(--hc,#ffc83a);color:#101018;font-size:calc(var(--u)*32);padding:calc(var(--u)*6) calc(var(--u)*18);text-transform:uppercase;letter-spacing:.06em}
+.s3h-dt{font:700 calc(var(--u)*40)/1.3 Menlo,Monaco,'Courier New',monospace;color:#fff}
+.s3h-dt .r{visibility:hidden}
+.s3h-adv{position:absolute;right:calc(var(--u)*22);bottom:calc(var(--u)*8);font-size:calc(var(--u)*28);color:var(--hc,#ffc83a)}
+.s3h-load{position:absolute;inset:0;background:#0e0d14}
+.s3h-lt{position:absolute;right:7%;bottom:53%;font-size:calc(var(--u)*60);letter-spacing:.08em}
+.s3h-lb{position:absolute;left:7%;right:7%;bottom:49%;height:calc(var(--u)*22);display:flex;gap:calc(var(--u)*6)}
+.s3h-lb i{flex:1;background:#2b2833}.s3h-lb i.on{background:var(--hc,#ffc83a)}
+.s3h-tip{position:absolute;left:9%;right:9%;top:24%;font:700 calc(var(--u)*40)/1.35 'Helvetica Neue',Arial,sans-serif;text-align:center;color:#dedbe9}
+.s3h-tip b{display:block;font:900 calc(var(--u)*30)/1.2 'Arial Black',sans-serif;color:var(--hc,#ffc83a);letter-spacing:.14em;margin-bottom:calc(var(--u)*16)}
+.s3h-spin{position:absolute;left:7%;bottom:53%;width:calc(var(--u)*56);height:calc(var(--u)*56);background:var(--hc,#ffc83a)}
+.s3h-loc{position:absolute;right:6%;top:57%;text-align:right;max-width:88%}
+.s3h-lc{font-size:calc(var(--u)*78);line-height:1.02;font-style:italic;color:var(--hc,#fff);text-transform:uppercase;letter-spacing:.02em}
+.s3h-ls{font:800 calc(var(--u)*34)/1.3 'Helvetica Neue',Arial,sans-serif;margin-top:calc(var(--u)*10);letter-spacing:.12em;text-transform:uppercase;color:#ffe9a8}
+.s3h-map{position:absolute;left:6%;top:calc(var(--u)*170);width:calc(var(--u)*260);height:calc(var(--u)*260);border-radius:50%;overflow:hidden;background:#1b1a22;border:calc(var(--u)*6) solid #101018;box-shadow:0 0 0 calc(var(--u)*4) #f1eef8}
+.s3h-map canvas{position:absolute;left:0;top:0;image-rendering:pixelated;transform-origin:0 0}
+.s3h-me{position:absolute;left:50%;top:50%;width:0;height:0;margin:calc(var(--u)*-16) 0 0 calc(var(--u)*-13);border-left:calc(var(--u)*13) solid transparent;border-right:calc(var(--u)*13) solid transparent;border-bottom:calc(var(--u)*30) solid var(--hc,#ffc83a);transform-origin:50% 55%}
+.s3h-dot{position:absolute;left:0;top:0;width:calc(var(--u)*16);height:calc(var(--u)*16);margin:calc(var(--u)*-8) 0 0 calc(var(--u)*-8);background:#ff5a4e;border:calc(var(--u)*3) solid #101018}
+.s3h-pause{position:absolute;inset:0;background:rgba(8,8,14,.62)}
+.s3h-pp{position:absolute;left:14%;right:14%;top:30%;background:#15131c;border:calc(var(--u)*6) solid #f1eef8;padding:calc(var(--u)*40) calc(var(--u)*30)}
+.s3h-pt{font-size:calc(var(--u)*70);letter-spacing:.1em;text-align:center;margin-bottom:calc(var(--u)*28);color:var(--hc,#ffc83a);text-transform:uppercase}
+.s3h-pi{font-size:calc(var(--u)*42);padding:calc(var(--u)*12) calc(var(--u)*24);letter-spacing:.06em;text-transform:uppercase;color:#cfcbe0}
+.s3h-pi.on{background:#f1eef8;color:#15131c}
+.s3h-pop{position:absolute;left:0;right:0;top:44%;text-align:center;font-size:calc(var(--u)*64);color:var(--hc,#6fe36a);text-transform:uppercase}
+.s3h-box{position:absolute;left:0;right:0;background:#000}
+.s3h.framed .s3h-money{top:calc(var(--u)*30)} .s3h.framed .s3h-delta{top:calc(var(--u)*118)} .s3h.framed .s3h-bar{top:calc(var(--u)*170)}
+.s3h.framed .s3h-map{top:calc(var(--u)*30);width:calc(var(--u)*200);height:calc(var(--u)*200)} .s3h.framed .s3h-obj{top:calc(var(--u)*30)} .s3h.framed.has-map .s3h-obj{top:calc(var(--u)*270)}
+.s3h.framed .s3h-dlg{bottom:calc(var(--u)*30)} .s3h.framed .s3h-mission{top:36%} .s3h.framed .s3h-money{font-size:calc(var(--u)*62)} .s3h.framed .s3h-loc{top:auto;bottom:calc(var(--u)*40)}
+.landscape .s3h-money{top:calc(var(--u)*56)} .landscape .s3h-delta{top:calc(var(--u)*146)} .landscape .s3h-bar{top:calc(var(--u)*200)}
+.landscape .s3h-map{top:calc(var(--u)*56);left:3%;width:calc(var(--u)*220);height:calc(var(--u)*220)} .landscape .s3h-obj{top:calc(var(--u)*60);left:3%;max-width:36%}
+.landscape .s3h.has-map .s3h-obj{top:calc(var(--u)*320)} .landscape .s3h-dlg{left:20%;right:20%;bottom:calc(var(--u)*150)} .landscape .s3h-mission{top:28%}
+.landscape .s3h-loc{top:auto;bottom:calc(var(--u)*170)} .landscape .s3h-pp{left:32%;right:32%;top:22%} .landscape .s3h-tip{left:20%;right:20%}
+`; document.head.appendChild(st);
+}
+if (S.scene3d) {
+  const base = S.scene3d;
+  S.scene3d = (root, v, sc, ctx) => {
+    const s = SCN[ctx.id];
+    s.__frame = s3LookFrameOf(v);
+    const upd = base(root, v, sc, ctx);
+    const Wd = s.s3chain && s.s3chain.W;
+    const cv = root.querySelector('canvas.s3-cv'), g2 = cv && cv.getContext('2d');
+    const L = Wd ? s3LookScene(s, Wd) : null, fr = s.__frame;
+    if (g2) g2.imageSmoothingEnabled = !!(L && L.smooth);
+    if (cv && L && L.soft > 0 && L.pixel > 1) cv.style.filter = `blur(${(L.soft * Math.min(W, H) / 1080).toFixed(2)}px)`;
+    let scan = null;
+    if (cv && L && L.scanlines) {
+      scan = document.createElement('div'); scan.className = 's3-scan'; cv.after(scan);
+      const row = H / Math.max(16, Math.round((fr ? fr.h : H) / Math.max(1, L.pixel * Math.min(W, H) / 1080))), a = clamp(L.scanAlpha ?? .15, 0, .5);
+      scan.style.background = `repeating-linear-gradient(to bottom, transparent 0, transparent ${(row * .62).toFixed(2)}px, rgba(0,0,0,${a}) ${(row * .62).toFixed(2)}px, rgba(0,0,0,${a}) ${row.toFixed(2)}px)`;
+      if (fr) Object.assign(scan.style, { top: fr.y + 'px', height: fr.h + 'px', left: fr.x + 'px', width: fr.w + 'px', bottom: 'auto', right: 'auto' });
+    }
+    if (cv && fr) {   // black bars + optional title/sub in the top bar (captions sit in the bottom bar)
+      const bars = document.createElement('div'); bars.className = 's3-bars'; cv.after(bars);
+      if (fr.y > 0 && (fr.title != null || fr.sub != null)) {
+        const tb = h('div', 's3-fbar', bars); Object.assign(tb.style, { top: '0', height: fr.y + 'px', display: 'flex', flexDirection: 'column', justifyContent: 'center' });
+        if (fr.title != null) { const t1 = h('div', null, tb); t1.textContent = String(fr.title).slice(0, 80); if (s3HudHexOk(fr.color)) t1.style.color = fr.color; }
+        if (fr.sub != null) { const t2 = h('small', null, tb); t2.textContent = String(fr.sub).slice(0, 120); }
+      }
+    }
+    const hud = s3Hud(root, v, sc, s, Wd);
+    return lt => {
+      S3.lookScene = s; S3.lookT = s.a + lt + OFFSET;
+      try { upd(lt); } finally { S3.lookScene = null; }
+      if (fr && g2 && !REC) { const R = S3.renderer; g2.fillStyle = '#000'; g2.fillRect(0, 0, W, H); g2.drawImage(R.domElement, fr.x, fr.y, fr.w, fr.h); }
+      hud(lt);
+    };
+  };
+}
+const s3HudHexOk = c => typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c);
+
+// ---------- game-UI HUD: flat-colour HTML/CSS over the canvas, cued like everything else ----------
+// "hud": [{"kind":"mission","title","sub"}, {"kind":"money","from","to","prefix"}, {"kind":"bar","label","from","to","max"},
+//         {"kind":"dialogue","who","text"}, {"kind":"objective","text","done"}, {"kind":"loading","text","tip","label"},
+//         {"kind":"location","text","sub"}, {"kind":"minimap"}, {"kind":"pause","title","items","select"},
+//         {"kind":"pop","text"}, {"kind":"letterbox"}]  — each with "cue" (spoken word/phrase) or "at" (s), "dur", "color"
+function s3HudCue(s, x) {
+  if (typeof x === 'number' && Number.isFinite(x)) return x;
+  if (typeof x !== 'string' || !x.trim()) return null;
+  if (!isNaN(+x)) return +x;
+  if (s.sc.cues && s.sc.cues[x] != null) return s.sc.cues[x];
+  const want = x.toLowerCase().split(/\s+/).map(s3n).filter(Boolean); if (!want.length) return null;
+  const ws = s3HudWords(s);
+  let best = null, bk = 0;
+  for (let i = 0; i < ws.length; i++) { let k = 0; while (k < want.length && i + k < ws.length && (ws[i + k].k === want[k] || (k === want.length - 1 && ws[i + k].k.startsWith(want[k])))) k++; if (k > bk) { bk = k; best = ws[i]; } }
+  return best && bk >= Math.min(2, want.length) ? best.s : null;
+}
+function s3HudWords(s) {
+  if (!s.__hw) { s.__hw = []; (TL.captions || []).forEach(c => (c.words || []).forEach(w => { if (w.s >= s.a - .01 && w.s < s.b + .01) s.__hw.push({ s: w.s - s.a, e: w.e - s.a, k: s3n(w.w) }); })); s.__hw.sort((a, b) => a.s - b.s); }
+  return s.__hw;
+}
+const S3_HUD_DEF = { mission: [.3, 2.2], money: [.4, 0], bar: [.3, 0], dialogue: [.3, 0], objective: [.3, 0], loading: [0, 2.2], location: [.4, 2.6], minimap: [0, 0], pause: [.3, 2], pop: [.5, 1], letterbox: [0, 0] };
+const S3_HUD_SFX = { mission: ['mission_card', .5], money: ['money_count', .4], location: ['whoosh', .35], dialogue: ['text_blip', .3], objective: ['objective_ding', .4], pause: ['pause_whoosh', .4], pop: ['pop', .35] };
+function s3HudItems(v) {
+  return asArr(v && v.hud).slice(0, 12).map(x => typeof x === 'string' ? { kind: x } : x).filter(x => x && typeof x === 'object' && S3_HUD_DEF[s3n(x.kind || x.type)])
+    .map(x => ({ ...x, kind: s3n(x.kind || x.type) }));
+}
+function s3HudTime(s, it) {
+  const d = S3_HUD_DEF[it.kind], dur = s.sc.dur;
+  const t0 = clamp(s3HudCue(s, it.cue ?? it.at) ?? d[0], 0, Math.max(0, dur + T));
+  const dd = it.dur != null && Number.isFinite(+it.dur) ? clamp(+it.dur, .2, 600) : (d[1] || Math.max(.5, dur + T + 1 - t0));
+  return [t0, dd];
+}
+const s3HudTx = (el, x, n = 140) => { el.textContent = String(x ?? '').slice(0, n); return el; };
+const s3HudStp = (p, n = 5) => p >= 1 ? 1 : p <= 0 ? 0 : Math.floor(p * n) / n;
+const s3HudCl = (x, a, b, d) => { const v = +x; return Number.isFinite(v) ? clamp(v, a, b) : d; };
+function s3Hud(root, v, sc, s, Wd) {
+  const items = s3HudItems(v);
+  if (!items.length) return () => { };
+  const lay = h('div', 's3h', root), fr = s.__frame;
+  if (fr) { lay.classList.add('framed'); Object.assign(lay.style, { left: fr.x + 'px', top: fr.y + 'px', width: fr.w + 'px', height: fr.h + 'px', right: 'auto', bottom: 'auto' }); }
+  if (items.some(x => x.kind === 'minimap') && Wd) lay.classList.add('has-map');
+  const ups = items.map(it => { try { const f = S3_HUD[it.kind]; const [t0, dur] = s3HudTime(s, it); const el = f ? f(lay, it, { s, sc, Wd, t0, dur }) : null; return el; } catch (e) { s3warn('hud ' + it.kind + ': ' + e.message); return null; } }).filter(Boolean);
+  return lt => ups.forEach(f => f(lt));
+}
+// in/out envelope with stepped (frame-chunky) motion
+const s3HudEnv = (lt, t0, dur, a = .2, b = .2) => { const pin = P(lt, t0, a), pout = P(lt, t0 + dur, b); return [pin, pout, pin * (1 - pout)]; };
+const S3_HUD = {
+  mission(lay, it, C) {
+    if (it.title == null && it.text == null && it.sub == null) return null;
+    const el = h('div', 's3h-mission', lay), band = h('div', 's3h-mband', el);
+    if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    if (it.title != null || it.text != null) s3HudTx(h('div', 's3h-mt o', band), it.title ?? it.text, 60);
+    if (it.sub != null) s3HudTx(h('div', 's3h-ms o', band), it.sub, 90);
+    return lt => { const [pin, pout, vis] = s3HudEnv(lt, C.t0, C.dur, .25, .25); setOp(el, vis > 0 ? 1 : 0); setTf(band, `scaleY(${(s3HudStp(pin, 4) * (1 - s3HudStp(pout, 4))).toFixed(3)})`); };
+  },
+  money(lay, it, C) {
+    const from = s3HudCl(it.from, -1e12, 1e12, 0), to = s3HudCl(it.to ?? it.value, -1e12, 1e12, from), pre = String(it.prefix ?? '$').slice(0, 4), cnt = s3HudCl(it.count, .2, 10, 1.2);
+    const el = s3HudTx(h('div', 's3h-money o', lay), pre + fmtNum(from)); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    const dl = to !== from && it.delta !== false ? s3HudTx(h('div', 's3h-delta o', lay), (to > from ? '+' : '-') + pre + fmtNum(Math.abs(to - from))) : null;
+    if (dl && to < from) dl.style.setProperty('--hc', '#ff5a4e');
+    return lt => {
+      const [pin, , vis] = s3HudEnv(lt, C.t0 - .15, C.dur + .15, .15, .2); setOp(el, s3HudStp(vis, 3));
+      const val = Math.round(from + (to - from) * E.outCubic(P(lt, C.t0, cnt)));
+      const txt = pre + fmtNum(val); if (el.textContent !== txt) el.textContent = txt;
+      setTf(el, pin < 1 ? `translateX(${((1 - s3HudStp(pin, 4)) * 40).toFixed(1)}px)` : 'none');
+      if (dl) { const p = P(lt, C.t0, .9); setOp(dl, p > 0 && p < 1 ? 1 - s3HudStp(P(lt, C.t0 + .6, .3), 3) : 0); setTf(dl, `translateY(${(-s3HudStp(p, 6) * 50 * UNIT).toFixed(1)}px)`); }
+    };
+  },
+  bar(lay, it, C) {
+    const mx = s3HudCl(it.max, 1, 1e9, 100), from = s3HudCl(it.from, 0, mx, mx), to = s3HudCl(it.to ?? it.value, 0, mx, from), n = Math.round(s3HudCl(it.segments, 4, 20, 10));
+    const el = h('div', 's3h-bar', lay); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    if (it.label != null) s3HudTx(h('div', 's3h-bl o', el), it.label, 30);
+    const tr = h('div', 's3h-bt', el), segs = Array.from({ length: n }, () => h('i', null, tr));
+    return lt => {
+      const [, , vis] = s3HudEnv(lt, C.t0, C.dur, .15, .2); setOp(el, s3HudStp(vis, 3));
+      const val = from + (to - from) * E.outCubic(P(lt, C.t0 + .35, s3HudCl(it.count, .2, 10, 1))), on = Math.round(val / mx * n);
+      segs.forEach((g, i) => g.classList.toggle('on', i < on));
+    };
+  },
+  dialogue(lay, it, C) {
+    const text = String(it.text ?? it.line ?? '').slice(0, 220); if (!text) return null;
+    const el = h('div', 's3h-dlg', lay); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    if (it.who != null) s3HudTx(h('div', 's3h-who', el), it.who, 24);
+    const tx = h('div', 's3h-dt', el), shown = h('span', null, tx), rest = h('span', 'r', tx), adv = s3HudTx(h('div', 's3h-adv', el), '▼');
+    // reveal: synced to the narration when the line is spoken (word by word), else a 38 chars/s typewriter from the cue
+    const toks = text.split(/(\s+)/), ws = s3HudWords(C.s), hasCue = it.cue != null || it.at != null;
+    const starts = []; let j = 0, hit = 0, pos = 0; const from0 = hasCue ? C.t0 - .3 : -1;
+    toks.forEach(tk => { if (!tk.trim()) { starts.push(null); return; } const k = s3n(tk); let m = null;
+      for (let q = j; q < Math.min(ws.length, j + 5); q++) if (ws[q].s >= from0 && ws[q].k === k && k) { m = ws[q]; j = q + 1; break; }
+      if (m) hit++; starts.push(m ? [m.s, Math.max(m.s + .05, m.e)] : null); });
+    const words = toks.filter(x => x.trim()).length, synced = words > 0 && hit >= Math.ceil(words * .5) && it.sync !== false;
+    const cps = s3HudCl(it.cps, 5, 120, 38), times = []; let tcur = synced ? (starts.find(x => x) || [C.t0])[0] : C.t0;
+    toks.forEach((tk, i) => { const n = tk.length; let a, b; if (synced && starts[i]) { a = starts[i][0]; b = starts[i][1]; } else { a = tcur; b = tcur + n / cps; } a = Math.max(a, tcur); b = Math.max(b, a + .02); times.push([a, b, pos, n]); pos += n; tcur = synced ? a : b; });
+    const tStart = times.length ? Math.min(...times.map(x => x[0])) : C.t0, tEnd = times.length ? times[times.length - 1][1] : C.t0;
+    const t0 = Math.min(C.t0, tStart - .2), dur = it.dur != null ? C.dur : Math.max(1, tEnd - t0 + 1.2);
+    return lt => {
+      const [pin, , vis] = s3HudEnv(lt, t0, dur, .12, .2); setOp(el, vis > 0 ? 1 : 0); setTf(el, `scaleY(${s3HudStp(pin, 3).toFixed(3)})`);
+      let n = 0; times.forEach(([a, b, p0, len]) => { n = Math.max(n, p0 + Math.round(len * P(lt, a, b - a))); });
+      if (shown.__n !== n) { shown.__n = n; shown.textContent = text.slice(0, n); rest.textContent = text.slice(n); }
+      setOp(adv, n >= text.length && Math.floor(lt * 4) % 2 === 0 ? 1 : 0); step(lt, tEnd);
+    };
+  },
+  objective(lay, it, C) {
+    if (it.text == null) return null;
+    const el = h('div', 's3h-obj', lay), box = h('b', null, el); s3HudTx(h('span', null, el), it.text, 90); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    const td = it.done != null ? s3HudCue(C.s, it.done) : null;
+    return lt => {
+      const [pin, , vis] = s3HudEnv(lt, C.t0, C.dur, .15, .2); setOp(el, s3HudStp(vis, 3)); setTf(el, `translateX(${(-(1 - s3HudStp(pin, 4)) * 60).toFixed(1)}px)`);
+      const dn = td != null && step(lt, td); el.classList.toggle('done', dn); box.textContent = dn ? '✓' : '';
+      if (td != null) { const p = P(lt, td, .2); setTf(box, p > 0 && p < 1 ? `scale(${(1 + .4 * Math.sin(p * Math.PI)).toFixed(3)})` : 'none'); }
+    };
+  },
+  loading(lay, it, C) {
+    const el = h('div', 's3h-load', lay); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    s3HudTx(h('div', 's3h-lt o', el), it.text ?? 'LOADING', 24);
+    const sp = h('div', 's3h-spin', el), lb = h('div', 's3h-lb', el), segs = Array.from({ length: 16 }, () => h('i', null, lb));
+    if (it.tip != null) { const tp = h('div', 's3h-tip', el); if (it.label != null) s3HudTx(h('b', null, tp), it.label, 24); s3HudTx(h('span', null, tp), it.tip, 160); }
+    return lt => {
+      const vis = step(lt, C.t0) && !step(lt, C.t0 + C.dur); setOp(el, vis ? 1 : 0);
+      const on = Math.round(16 * s3HudStp(P(lt, C.t0 + .1, Math.max(.2, C.dur - .3)), 8)); segs.forEach((g, i) => g.classList.toggle('on', i < on));
+      setTf(sp, `rotate(${(Math.floor(lt * 8) * 45) % 360}deg)`);
+    };
+  },
+  location(lay, it, C) {
+    if (it.text == null && it.title == null) return null;
+    const el = h('div', 's3h-loc', lay), txt = String(it.text ?? it.title).slice(0, 40); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    const lc = h('div', 's3h-lc o', el), sb = it.sub != null ? s3HudTx(h('div', 's3h-ls o', el), it.sub, 60) : null;
+    return lt => {
+      const [, pout, vis] = s3HudEnv(lt, C.t0, C.dur, .05, .3); setOp(el, vis > 0 ? 1 - s3HudStp(pout, 3) : 0);
+      const n = Math.round(txt.length * P(lt, C.t0, Math.min(.8, txt.length * .05))); if (lc.__n !== n) { lc.__n = n; lc.textContent = txt.slice(0, n); }
+      if (sb) setOp(sb, s3HudStp(P(lt, C.t0 + .5, .3), 3));
+    };
+  },
+  minimap(lay, it, C) {
+    const Wd = C.Wd; if (!Wd) return null;
+    const el = h('div', 's3h-map', lay); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    const box = new Wd.T3.Box3(); Wd.solids.forEach(b => box.union(b)); if (box.isEmpty()) box.set(new Wd.T3.Vector3(-20, 0, -20), new Wd.T3.Vector3(20, 0, 20));
+    const ppm = 2, x0 = Math.max(-80, box.min.x - 12), z0 = Math.max(-80, box.min.z - 12), x1 = Math.min(80, box.max.x + 12), z1 = Math.min(80, box.max.z + 12);
+    const cvm = h('canvas', null, el); cvm.width = Math.round((x1 - x0) * ppm); cvm.height = Math.round((z1 - z0) * ppm);
+    const g = cvm.getContext('2d'), pal = Wd.pal || {}, X = x => (x - x0) * ppm, Z = z => (z - z0) * ppm;
+    g.fillStyle = pal.grass || '#6a8a5a'; g.fillRect(0, 0, cvm.width, cvm.height);
+    if (Wd.kind === 'town') { g.fillStyle = pal.walk || '#cfc6b4'; g.fillRect(0, Z(-5.3), cvm.width, 10.6 * ppm); g.fillStyle = pal.road || '#555'; g.fillRect(0, Z(-3.06), cvm.width, 6.12 * ppm); }
+    else { g.fillStyle = pal.floor || '#b08a66'; g.fillRect(X(box.min.x), Z(box.min.z), (box.max.x - box.min.x) * ppm, (box.max.z - box.min.z) * ppm); }
+    g.fillStyle = '#2a2733'; Wd.solids.forEach(b => { if (b.max.y > .9) g.fillRect(Math.floor(X(b.min.x)), Math.floor(Z(b.min.z)), Math.max(1, Math.round((b.max.x - b.min.x) * ppm)), Math.max(1, Math.round((b.max.z - b.min.z) * ppm))); });
+    const me = h('div', 's3h-me', el), others = Wd.chars.filter(c => !c.extra && c !== Wd.hero).slice(0, 6).map(c => ({ c, d: h('div', 's3h-dot', el) }));
+    const rad = s3HudCl(it.radius, 8, 60, 22); let k = 1;   // css px per map px (from the circle's laid-out size)
+    return lt => {
+      const [, , vis] = s3HudEnv(lt, C.t0, C.dur, .15, .2); setOp(el, s3HudStp(vis, 3));
+      k = (el.clientWidth || 260 * UNIT) / 2 / rad / ppm;
+      const last = S3.last, hero = Wd.hero && Wd.hero.rig.root;
+      const fx = last ? last.tgt[0] - last.pos[0] : 0, fz = last ? last.tgt[2] - last.pos[2] : -1, th = -Math.PI / 2 - Math.atan2(fz, fx);
+      const px = hero ? hero.position.x : (last ? last.tgt[0] : 0), pz = hero ? hero.position.z : (last ? last.tgt[2] : 0), cx = el.clientWidth / 2, cy = el.clientHeight / 2;
+      setTf(cvm, `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px) rotate(${th.toFixed(4)}rad) translate(${(-X(px) * k).toFixed(1)}px,${(-Z(pz) * k).toFixed(1)}px) scale(${k.toFixed(4)})`);
+      const yaw = hero ? hero.rotation.y : 0; setTf(me, `rotate(${(Math.atan2(Math.cos(yaw), Math.sin(yaw)) + th + Math.PI / 2).toFixed(4)}rad)`);
+      const c = Math.cos(th), sn = Math.sin(th);
+      others.forEach(({ c: ch, d }) => { const r = ch.rig.root.position, dx = (r.x - px) * ppm * k, dz = (r.z - pz) * ppm * k, rx = dx * c - dz * sn, rz = dx * sn + dz * c, inR = Math.hypot(rx, rz) < cx - 8;
+        setOp(d, inR && ch.rig.root.visible ? 1 : 0); setTf(d, `translate(${(cx + rx).toFixed(1)}px,${(cy + rz).toFixed(1)}px)`); });
+    };
+  },
+  pause(lay, it, C) {
+    const el = h('div', 's3h-pause', lay), pp = h('div', 's3h-pp', el); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    s3HudTx(h('div', 's3h-pt o', pp), it.title ?? 'PAUSED', 24);
+    const lst = asArr(it.items ?? ['Resume', 'Options', 'Quit']).slice(0, 6).map(x => s3HudTx(h('div', 's3h-pi', pp), x, 28)), sel = Math.round(s3HudCl(it.select, 0, 5, 0));
+    return lt => { const vis = step(lt, C.t0) && !step(lt, C.t0 + C.dur); setOp(el, vis ? 1 : 0); lst.forEach((x, i) => { x.classList.toggle('on', i === sel); setTf(x, i === sel ? `translateX(${(Math.floor(lt * 3) % 2 * 10 * UNIT).toFixed(1)}px)` : 'none'); }); };
+  },
+  pop(lay, it, C) {
+    if (it.text == null) return null;
+    const el = s3HudTx(h('div', 's3h-pop o', lay), it.text, 40); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    return lt => { const p = P(lt, C.t0, C.dur); setOp(el, p > 0 && p < 1 ? 1 - s3HudStp(P(lt, C.t0 + C.dur * .65, C.dur * .35), 3) : 0); setTf(el, `translateY(${(-s3HudStp(p, 8) * 60 * UNIT).toFixed(1)}px)`); };
+  },
+  letterbox(lay, it, C) {
+    const f = s3HudCl(it.size, .04, .25, .12), a = h('div', 's3h-box', lay), b = h('div', 's3h-box', lay);
+    a.style.top = '0'; b.style.bottom = '0'; a.style.height = b.style.height = (f * 100) + '%';
+    return lt => { const [pin, pout] = s3HudEnv(lt, C.t0, C.dur, .27, .27); const k = s3HudStp(pin, 8) * (1 - s3HudStp(pout, 8)); setTf(a, `translateY(${(-(1 - k) * 100).toFixed(1)}%)`); setTf(b, `translateY(${((1 - k) * 100).toFixed(1)}%)`); setOp(a, k > 0 ? 1 : 0); setOp(b, k > 0 ? 1 : 0); };
+  },
+};
+// HUD sound cues for engine/sfx.py (same event shape as the rest of scene3d)
+PRELOAD.push(async () => {
+  if (!(SPEC.scenes || []).some(x => x && x.visual && x.visual.type === 'scene3d' && x.visual.hud)) return;
+  const prev = window.__sfxEvents;
+  window.__sfxEvents = () => {
+    let a = []; try { a = prev ? prev() : []; } catch (e) { }
+    const b = [];
+    try { SCN.forEach(s => { const v = s.spec.visual; if (!v || v.type !== 'scene3d') return; s3HudItems(v).forEach(it => { const fx = S3_HUD_SFX[it.kind]; if (!fx || it.sfx === false) return; const [t0] = s3HudTime(s, it); if (t0 < s.b - s.a) b.push({ t: +(s.a + t0 + OFFSET).toFixed(4), name: fx[0], gain: fx[1], kind: 'hud', scene: s.i }); }); }); } catch (e) { console.error(e); }
+    return a.concat(b).sort((x, y) => x.t - y.t);
+  };
+});
 
 // ---------- rig2d (1/2): 2D character rig — skeleton, IK, poses, cycles, faces, body styles, props ----------
 // Everything here is a pure function of time. Character space: facing right, y up, origin on the ground under the hip,
