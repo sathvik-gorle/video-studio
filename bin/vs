@@ -154,7 +154,7 @@ ALLOW+=("Edit(/$STUDIO_HOME/projects/**)" "Read(/$STUDIO_HOME/**)" "Read(/$PLUGI
 for s in "${ABS[@]+"${ABS[@]}"}"; do
   if [ -f "$s" ]; then ALLOW+=("Read(/$s)"); elif [ -d "$s" ]; then ALLOW+=("Read(/$s/**)"); fi
 done
-DENY=("Edit(/$STUDIO_HOME/projects/**/.claude/**)" "Edit(/$STUDIO_HOME/projects/**/.mcp.json)"
+DENY=("Read(/$STUDIO_HOME/.trust/**)" "Edit(/$STUDIO_HOME/projects/**/.claude/**)" "Edit(/$STUDIO_HOME/projects/**/.mcp.json)"
       "Edit(/$STUDIO_HOME/projects/**/CLAUDE.md)" "Edit(/$STUDIO_HOME/projects/.claude/**)"
       "Edit(/$STUDIO_HOME/projects/.mcp.json)" "Edit(/$STUDIO_HOME/projects/CLAUDE.md)")
 echo "[vs] directing with Claude Code (headless). Project folder: $STUDIO_HOME/projects" >&2
