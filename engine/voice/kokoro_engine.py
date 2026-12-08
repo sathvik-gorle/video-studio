@@ -72,7 +72,7 @@ class KokoroEngine:
         half of the style (dims 0-127, read by the decoder) from blend T and the prosody half (dims 128-255, read by
         the duration/pitch predictor: pitch level, intonation, rhythm) from blend P, e.g. 'am_liam/am_onyx' is
         Liam's voice colour with Onyx's low, flat delivery. Stock voices only; nothing is cloned."""
-        spec = str(spec or "am_michael")
+        spec = str(spec or "am_michael").replace(",", "+")  # "af_heart:75,af_bella:25" = "af_heart:75+af_bella:25"
         if "/" in spec and spec not in self._packs:
             t, p = spec.split("/", 1)
             a, b = self.pack(t), self.pack(p)

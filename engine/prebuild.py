@@ -204,6 +204,11 @@ def prebuild(spec, project_dir, render_dir):
             face_track.face_tracks(scenes, pd, rd, log)
         except Exception as e:
             log(f"  face tracks skipped: {type(e).__name__}: {e}")
+        try:   # ps2real (46j/46k/46l): authored GLB characters, props and surfaces from ~/VideoStudio/assets/ps2
+            import ps2_assets
+            ps2_assets.prepare(spec, [v for _, v in found if v.get("type") == "scene3d"], rd, log)
+        except Exception as e:
+            log(f"  ps2real assets skipped: {type(e).__name__}: {e}")
     if jobs:
         _do_manim(jobs, spec, pd, rd, w, h, fps)
     _do_models(models, pd, rd)

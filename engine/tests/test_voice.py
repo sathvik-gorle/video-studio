@@ -162,6 +162,79 @@ check(not np.any(cr[:100]) and len(np.unique(np.round(cr[200:sr // 4] / (0.5 / 1
       and np.allclose(cr[-sr // 8:], 1e-4 * np.sin(2 * np.pi * 300 * t[:sr // 4])[-sr // 8:], atol=1e-7),
       "crush: zero stays zero, loud parts quantised, quiet tails left clean (no quantisation hiss)")
 
+# ----------------------------------------------------------------------------- voice3: tags, plain/clean presets, Qwen3-TTS wiring
+from voice import qwen_engine
+clean, pauses, emph = normalize.markup("Okay. <short pause> So I sold the car <breath> and, <laugh> honestly? <pause 2> Fine. <long pause>")
+check(clean == "Okay. So I sold the car and, honestly? Fine." and "<" not in clean
+      and pauses == {1: 0.5, 6: 0.3, 7: 0.4, 8: 2.0, 9: 1.2},
+      f"vocal tags never reach captions; with Kokoro they become real silence {pauses}")
+check(normalize.vocal_tags("Wait <sigh> *really* <chuckle> ok") == [(1, "sigh"), (2, "chuckle")]
+      and normalize.markup("a <unknown tag> b")[0] == "a <unknown tag> b", "vocal_tags positions; unknown tags are left alone")
+check(render.pause_table({"sentence": 0.5})["sentence"] == 0.5 and render.pause_table({"sentence": 0.5})["comma"] == 0.16
+      and render.pause_table({"sentence": 0.5}, {"sentence": 0.3})["sentence"] == 0.3, "a voice's own sentence pause (s); spec gaps win")
+check(glue.plan({}, "One. Two.", {"preset": "explainer-plain"}, ["One. Two."])["pauses"]["sentence"] == 0.5
+      and presets.PRESETS["explainer-plain"]["voice"] == "af_heart" and presets.PRESETS["explainer-plain"]["speed"] == 1.0,
+      "explainer-plain: stock af_heart, speed 1.0, 0.5 s between sentences")
+CLEAN = ["cutscene-monologue-clean", "finance-bro-clean", "ps2-intern-clean"]
+check(all(p in presets.PRESETS and not presets.PRESETS[p].get("pitch") and "/" not in presets.PRESETS[p]["voice"]
+          and presets.PRESETS[p]["fx"] == "clean" for p in CLEAN), "clean variants: no pitch shift, no T/P split, only the clean EQ")
+cl = dsp.apply_fx(noise, sr, "clean")
+S0, S1 = np.abs(np.fft.rfft(noise)) ** 2, np.abs(np.fft.rfft(cl)) ** 2
+db = lambda lo, hi: 10 * np.log10(S1[(fq >= lo) & (fq < hi)].sum() / S0[(fq >= lo) & (fq < hi)].sum())
+check(abs(db(500, 2500)) < 0.5 and abs(db(6000, 9000)) < 1.5 and np.abs(dsp.apply_fx(z, sr, "clean")).max() < 1e-9,
+      f"clean fx is gentle: 0.5-2.5 kHz {db(500, 2500):+.2f} dB, 6-9 kHz {db(6000, 9000):+.2f} dB, silence stays silent")
+NAT = [k for k, v in presets.PRESETS.items() if v.get("engine") == "qwen"]
+THEATRE = ("hushed", "dramatic", "whisper", "theatrical", "epic", "intense", "booming", "sinister", "breathless")
+check(set(NAT) >= {"natural-explainer", "natural-host", "natural-guide", "natural-cutscene", "natural-finance-bro",
+                   "natural-intern", "natural-town-narrator", "natural-mockumentary"}
+      and all(presets.PRESETS[k]["persona"] and not any(w in presets.PRESETS[k]["persona"].lower() for w in THEATRE)
+              and presets.PRESETS.get(presets.PRESETS[k]["fallback"], {}).get("engine", "kokoro") == "kokoro" for k in NAT)
+      and all("persona" not in presets.PRESETS[k] for k in presets.PRESETS if k not in NAT),
+      "natural presets: Qwen3-TTS, a cast-like persona without theatrical words, a Kokoro fallback preset")
+d3 = presets.describe()
+check(d3["natural-cutscene"]["engine"] == "qwen" and d3["explainer"]["engine"] == "kokoro" and d3["natural-cutscene"]["grade"] is None,
+      "describe() reports the engine per preset")
+src = (Path(qwen_engine.__file__).read_text() + Path(qwen_engine.__file__).with_name("qwen_worker.py").read_text())
+check(not any(m in src for m in ("urllib", "requests", "socket", "http.client", "snapshot_download", "from_pretrained(\"Qwen/"))
+      and 'HF_HUB_OFFLINE' in src, "Qwen3-TTS engine makes no network calls (offline flags set, local model folders only)")
+# not installed -> Kokoro fallback at plan time, one notice
+os.environ["STUDIO_QWEN_PY"] = str(tmp / "nope" / "python")
+glue.NOTICES.clear()
+fc = glue.line_cfg(glue.over({}, "natural-cutscene"))
+glue.line_cfg(glue.over({}, "natural-intern"))
+check(fc["engine"] == "kokoro" and fc["_preset"] == "cutscene-monologue" and "persona" not in fc
+      and len(glue.NOTICES) == 1 and glue.NOTICES[0].startswith("Qwen3-TTS voice unavailable (not installed"),
+      f"Qwen3-TTS not installed: the preset's Kokoro fallback, one clear notice {glue.NOTICES}")
+check(glue.line_cfg(dict(glue.over({}, "natural-host"), emote="shocked"))["lead"] > 0, "the fallback keeps the line's emote")
+# a fake install (paths only) so plan() keeps the Qwen config; synthesis is mocked below
+fake = tmp / "qwen"
+(fake / "bin").mkdir(parents=True)
+(fake / "bin" / "python").write_text("")
+for dname in ("Qwen3-TTS-12Hz-1.7B-VoiceDesign", "Qwen3-TTS-12Hz-0.6B-Base"):
+    (fake / "models" / dname).mkdir(parents=True)
+    (fake / "models" / dname / "model.safetensors").write_text("")
+os.environ["STUDIO_QWEN_PY"] = str(fake / "bin" / "python")
+os.environ["STUDIO_QWEN_MODELS"] = str(fake / "models")
+qc = glue.line_cfg(glue.over({}, "natural-cutscene"))
+check(qc["engine"] == "qwen" and "speed" not in qc and "pitch" not in qc and qc["persona"] and qc["seed"] == 7,
+      "installed: the Qwen config carries the persona; no speed/pitch (not controls of this engine)")
+T = "You met me at a very strange time in my life."
+kq = lambda c: glue.plan({}, T, {"preset": c} if isinstance(c, str) else c, [T])
+k0 = kq("natural-cutscene")
+kv = [kq(dict(glue.over({}, "natural-cutscene"), **kv))["key"] for kv in
+      ({"persona": "Someone else entirely."}, {"seed": 8}, {"qmode": "design", "style": "a little amused"})]
+kv.append(kq("natural-intern")["key"])
+kv.append(glue.plan({}, T, {"preset": "cutscene-monologue"}, [T])["key"])
+check(len(set(kv + [k0["key"]])) == len(kv) + 1 and k0["fb"]["cfg"]["engine"] == "kokoro" and k0["fb"]["phrases"] != k0["phrases"]
+      and render.raw_key(k0) != render.raw_key(kq(dict(glue.over({}, "natural-cutscene"), persona="x"))),
+      "cache keys include engine, persona, seed, design-mode line style; the Kokoro fallback job is planned alongside")
+check(glue.line_cfg(dict(glue.over({}, "natural-cutscene"), style="a little amused")).get("line_style") is None
+      and glue.line_cfg(dict(glue.over({}, "natural-cutscene"), qmode="design", style="a little amused"))["line_style"] == "a little amused",
+      "per-line momentary style goes to the model only in VoiceDesign mode")
+check(qwen_engine.chunks("One two. " * 50, 30) and all(len(c.split()) <= 30 for c in qwen_engine.chunks("One two three. " * 40, 30)),
+      "long lines are split at sentence ends for the model")
+check(glue.use_v2({"engine": "qwen"}), "a Qwen voice takes the v2 path")
+
 # ----------------------------------------------------------------------------- synthesis (needs the duration model)
 if not kokoro_engine.available():
     print("SKIP synthesis tests: Kokoro duration model not installed (models/kokoro-v1.0.timed.onnx)")
@@ -387,6 +460,76 @@ else:
         except Exception as ex:
             bad.append((s_, repr(ex)))
     check(not bad, f"{len(AWKWARD)} awkward sentences render with one monotonic word time per display word {bad[:3]}")
+    # ------------------------------------------------------------------------- Qwen3-TTS with a mocked worker
+    # The "model" here is Kokoro speaking the requested text, so the alignment can be checked against Kokoro's own
+    # predicted word times for the same audio.
+    import wave as _wave
+    calls = []
+
+    class FakeWorker:
+        fail = None
+
+        def call(self, req, timeout=600):
+            calls.append(req)
+            if self.fail:
+                raise qwen_engine.QwenUnavailable(self.fail)
+            _s, _w = normalize.spoken(req["text"])
+            its = eng.phoneme_words(_s, len([x for x in _s.split() if any(ch.isalnum() for ch in x)]))
+            a_, _, _ = eng.synth(its, "am_michael", 1.0)
+            with _wave.open(req["out"], "wb") as wv:
+                wv.setnchannels(1); wv.setsampwidth(2); wv.setframerate(24000)
+                wv.writeframes((np.clip(a_, -1, 1) * 32767).astype("<i2").tobytes())
+            return {"ok": True, "sr": 24000}
+    fw = FakeWorker()
+    real_worker = qwen_engine.worker
+    qwen_engine.worker = lambda: fw
+    try:
+        mono = "I had just sold my car. You met me at a very strange time in my life."
+        sw = [w_ for w_ in mono.replace(".", "").split()]
+        a_q, sp_q, ph_q = qwen_engine.synth(mono, sw, qwen_engine_cfg := glue.line_cfg(glue.over({}, "natural-cutscene")))
+        its = eng.phoneme_words(mono, len(sw))
+        a_k, sp_k, _ = eng.synth(its, "am_michael", 1.0)
+        err = [abs(a[0] - b[0]) / sr for a, b in zip(sp_q, sp_k)]
+        ops = [c["op"] for c in calls]
+        check(len(sp_q) == len(sw) and all(b[0] >= a[1] - 1 for a, b in zip(sp_q, sp_q[1:])) and ph_q
+              and ops[0] == "design" and ops[1] == "clone" and calls[0]["instruct"] == qwen_engine_cfg["persona"]
+              and calls[1]["text"] == mono and set(calls[1]) == {"op", "text", "ref_wav", "ref_text", "seed", "out"},
+              f"qwen: designed reference once, then the line cloned from it; only text/persona/seed leave the process")
+        try:
+            import mlx_whisper  # noqa
+            check(np.median(err) < 0.08, f"qwen: whisper word starts match the audio (median error {np.median(err) * 1000:.0f} ms)")
+        except ImportError:
+            print("SKIP whisper alignment accuracy (mlx_whisper not installed)")
+        jq = glue.plan({}, "Stop scrolling. You met me at a very strange time.", {"preset": "natural-cutscene"},
+                       ["Stop scrolling.", "You met me at a very strange time."])
+        rq = render.render_line(jq)
+        wq = [w_ for _, _, ws in rq for w_ in ws]
+        check(len(rq) == 2 and [len(ws) for _, _, ws in rq] == [2, 8] and all(m_["phonemes"] for _, m_, _ in rq)
+              and all(p_["v"] in set(render.VISEME.values()) | {"sil"} for _, m_, _ in rq for p_ in m_["phonemes"])
+              and all(b[1] >= a[2] - 1e-6 for a, b in zip(rq[1][2], rq[1][2][1:])),
+              "qwen line -> caption phrases with word times and viseme tracks (captions + lip sync)")
+        # runtime failure: the line is rendered by the Kokoro fallback, flagged; the next run retries Qwen3-TTS
+        cache = tmp / "qcache"; cache.mkdir()
+        fw.fail = "worker timed out"
+        glue.NOTICES.clear()
+        jf_ = glue.plan({}, "Totally normal day at the office.", {"preset": "natural-intern"}, ["Totally normal day at the office."])
+        def studio_write(p_, a_):
+            with _wave.open(str(p_), "wb") as wv:
+                wv.setnchannels(1); wv.setsampwidth(2); wv.setframerate(24000)
+                wv.writeframes((np.clip(a_, -1, 1) * 32767).astype("<i2").tobytes())
+        glue.synth_jobs(cache, [jf_], studio_write)
+        m1 = glue.meta(cache, jf_["phrases"][0])
+        check(m1 and m1.get("fallback") == "kokoro" and glue.NOTICES == ["Qwen3-TTS voice unavailable (worker timed out), using Kokoro"],
+              f"qwen failure mid-run: Kokoro fallback saved under the line's keys, one notice {glue.NOTICES}")
+        fw.fail = None
+        n = glue.synth_jobs(cache, [jf_], studio_write)
+        check(n == 1 and not glue.meta(cache, jf_["phrases"][0]).get("fallback"), "next run re-renders a fallback line with Qwen3-TTS")
+        check(glue.synth_jobs(cache, [jf_], studio_write) == 0, "then it is cached")
+    finally:
+        qwen_engine.worker = real_worker
+    for k_ in ("STUDIO_QWEN_PY", "STUDIO_QWEN_MODELS"):
+        os.environ.pop(k_, None)
+
     ph = render.model_text(*(lambda s_, w_: (s_, [x[0] for x in w_]))(*normalize.spoken("a non-negative, state-of-the-art test.")))
     check(ph.split() == ["a", "non", "negative,", "state", "of", "the", "art", "test."], f"model text splits hyphenated words: {ph!r}")
     check(len(render.fit_items([["ab", ""], ["cdef", "."]], 4)) == 4 and len(render.fit_items([["a", ""], ["b", ""], ["c", "."]], 1)) == 1,

@@ -428,7 +428,7 @@ def r_voices(h, q):
         kv = [{"id": k, "lang": "American English" if k[0] == "a" else "British English", "english": True,
                "featured": True, **v} for k, v in cat.items()]
     return {"kokoro": kv, "presets": core.voice_presets(), "premium": core.premium_voices(),
-            "kokoro_installed": (core.MODELS / "kokoro-v1.0.onnx").exists()}
+            "natural": core.natural_voice_status(), "kokoro_installed": (core.MODELS / "kokoro-v1.0.onnx").exists()}
 
 
 VOICE_RE = re.compile(r"^[a-z]{2}_[a-z]+(\+[a-z]{2}_[a-z]+)?$")
@@ -436,13 +436,20 @@ VOICE_RE = re.compile(r"^[a-z]{2}_[a-z]+(\+[a-z]{2}_[a-z]+)?$")
 
 def r_voice_sample(h, q):
     v = q.get("voice", "")
-    if core.PRESET_NAME_RE.match(v) and not VOICE_RE.match(v):  # a named preset: play its Kokoro voice
+    text = (q.get("text") or "").strip()
+    if len(text) > 400:
+        raise HTTPError(400, "sample text is limited to 400 characters")
+    if core.PRESET_NAME_RE.match(v) and not VOICE_RE.match(v):  # a named preset: rendered as a video would render it
         pr = next((x for x in core.voice_presets() if x["id"] == v), None)
         if not pr:
             raise HTTPError(400, "unknown voice")
-        if not pr.get("sample_voice"):
+        if pr.get("engine") not in ("kokoro", "qwen"):
             raise HTTPError(400, f"the {v} preset uses the {pr.get('engine') or 'other'} engine: no sample here")
-        v = pr["sample_voice"]
+        try:
+            f = h.app.voices.preset_sample(v, text or None)
+        except Exception:
+            raise HTTPError(500, "voice synthesis failed")
+        return h.send_file(f, cache=True)
     if not VOICE_RE.match(v):
         raise HTTPError(400, "bad voice")
     names = {x["id"] for x in h.app.voices.kokoro_voices()}
@@ -452,9 +459,6 @@ def r_voice_sample(h, q):
         speed = float(q.get("speed") or 1.0)
     except ValueError:
         raise HTTPError(400, "bad speed")
-    text = (q.get("text") or "").strip()
-    if len(text) > 400:
-        raise HTTPError(400, "sample text is limited to 400 characters")
     f = h.app.voices.sample(v, speed, text or None)
     h.send_file(f, cache=True)
 

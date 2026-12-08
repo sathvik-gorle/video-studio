@@ -545,6 +545,7 @@ def voice_presets():
             continue
         num = lambda x: x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
         out.append({"id": name, "voice": str(v.get("voice") or "")[:80], "engine": str(v.get("engine") or "kokoro")[:20],
+                    "engine_label": str(v.get("engine_label") or "")[:40], "fallback": str(v.get("fallback") or "")[:48] or None,
                     "speed": num(v.get("speed")), "pitch": num(v.get("pitch")), "about": str(v.get("about") or "")[:200],
                     "grade": str(v.get("grade") or "")[:4] or None,
                     "sample_voice": _sample_voice(v.get("voice")) if str(v.get("engine") or "kokoro") == "kokoro" else None})
@@ -552,6 +553,27 @@ def voice_presets():
     with _cmd_lock:
         _presets_cache.update(key=key, list=out)
     return list(out)
+
+
+_natural_cache = {"t": 0.0, "v": None}
+
+
+def natural_voice_status(max_age=30.0):
+    """`python -m voice.qwen_engine --status` (local Qwen3-TTS installed or not; starts nothing, no network), plus
+    the voice_natural preference. -> {"installed", "reason", "engine", "model", "prefer"}"""
+    now = time.time()
+    if _natural_cache["v"] is None or now - _natural_cache["t"] >= max_age:
+        try:
+            r = subprocess.run([python_exe(), "-m", "voice.qwen_engine", "--status"], cwd=str(ENGINE), capture_output=True,
+                               text=True, timeout=30, env=child_env(), stdin=subprocess.DEVNULL)
+            v = json.loads(r.stdout.strip().splitlines()[-1])
+        except Exception as e:
+            v = {"installed": False, "reason": f"status unavailable ({type(e).__name__})"}
+        v = {"installed": bool(v.get("installed")), "reason": str(v.get("reason") or "")[:160],
+             "engine": "Qwen3-TTS", "model": str(v.get("model") or "")[:80]}
+        _natural_cache.update(t=now, v=v)
+    prefer = bool(((read_json(PREFS, {}) or {}).get("defaults") or {}).get("voice_natural"))
+    return dict(_natural_cache["v"], prefer=prefer)
 
 
 KEY_LIKE_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")

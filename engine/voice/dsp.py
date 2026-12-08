@@ -413,7 +413,14 @@ def dry(x, sr):
     return eq(y, sr, [("hp", 70, 0.707, 0), ("lp", 5200, 0.6, 0), ("peak", 220, 0.9, 1.0)])
 
 
-FX = {"robot": robot, "dry": dry, "radio": radio, "ps2": ps2, "cutscene": cutscene, "npc": npc, "doc": doc, "bro": bro,
+def clean(x, sr):
+    """Gentle polish only (the `*-clean` presets): 70 Hz high-pass, +0.8 dB of body at 180 Hz, -1 dB around 3.2 kHz
+    where Kokoro's male voices get edgy, a soft low-pass at 11 kHz (eq() gains are power, so 0.4 here = +0.8 dB).
+    No band-limit, crush, saturation or room; compression is the mastering's."""
+    return eq(x, sr, [("hp", 70, 0.707, 0), ("peak", 180, 0.9, 0.4), ("peak", 3200, 1.2, -0.5), ("lp", 11000, 0.5, 0)])
+
+
+FX = {"clean": clean, "robot": robot, "dry": dry, "radio": radio, "ps2": ps2, "cutscene": cutscene, "npc": npc, "doc": doc, "bro": bro,
       "room": lambda x, sr: room(x, sr)}
 
 

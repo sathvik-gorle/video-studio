@@ -1,6 +1,6 @@
 # Studio — architecture and ownership contract
 
-Repo root: `/Users/sathvik/Claude Code/vidvoice`. Engine home (data, models, venv): `~/VideoStudio`
+Repo root: this folder. Engine home (data, models, venv): `~/VideoStudio`
 (`STUDIO_HOME`). CLI: `~/VideoStudio/bin/studio` → `engine/studio.py` run by `~/VideoStudio/.venv/bin/python`
 (Python 3.12, managed with `uv pip install --python ~/VideoStudio/.venv/bin/python <pkg>`).
 Machine: Apple M5 Pro, 48 GB RAM, macOS, ffmpeg 9.1, Homebrew, node 26, uv.

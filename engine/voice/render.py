@@ -42,7 +42,10 @@ def pause_table(cfg, override=None):
         if v is not None:
             t[k] = float(v)
     m = float(cfg.get("pause", 1.0))
-    return {k: round(v * m, 4) for k, v in t.items()}
+    out = {k: round(v * m, 4) for k, v in t.items()}
+    if cfg.get("sentence") is not None and not (override or {}).get("sentence"):  # a voice's own sentence pause (s)
+        out["sentence"] = out["question"] = round(float(cfg["sentence"]), 4)
+    return out
 
 
 def _speakable(t):
@@ -102,7 +105,8 @@ def plan_line(text, cfg, lexicon=None, pauses_override=None, model_id=None, phra
         say = re.sub(r"[!?]+", ".", say)
     ipa = {i: w[2] for i, w in enumerate(words) if w[2]}
     used_lex = sorted({k for k in (lexicon or {}) if re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", clean)})
-    keycfg = {k: cfg[k] for k in ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lead", "lang", "flat", "gate_db", "pause_var") if cfg.get(k) is not None}
+    keycfg = {k: cfg[k] for k in ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lead", "lang", "flat",
+                                  "gate_db", "pause_var", "persona", "qmode", "seed", "line_style") if cfg.get(k) is not None}
     job = {"v": VERSION, "model": model_id, "cfg": keycfg, "say": say, "dmap": [w[1] for w in words], "ipa": ipa,
            "forced": {str(k): v for k, v in forced.items()}, "emph": sorted(emph), "counts": counts,
            "pauses": pause_table(cfg, pauses_override), "norm": normalize.VERSION, "master": dsp.MASTER_VERSION,
@@ -170,7 +174,8 @@ def raw_key(job):
     energy, fx, gain and mastering are not in it: changing those re-runs only the DSP on the cached model output."""
     c = job["cfg"]
     return _h({"v": "raw-1", "model": job.get("model"), "say": job["say"], "ipa": job["ipa"], "n": len(job["dmap"]),
-               **{k: c.get(k) for k in ("engine", "voice", "speed", "pitch", "lang")}})
+               **{k: c.get(k) for k in ("engine", "voice", "speed", "pitch", "lang")},
+               **{k: c[k] for k in ("persona", "qmode", "seed", "line_style") if c.get(k) is not None}})
 
 
 def _raw_load(raw_dir, k):
@@ -189,9 +194,20 @@ def _raw_save(raw_dir, k, audio, spans, phones, items):
     (raw_dir / f"{k}.json").write_text(json.dumps({"spans": spans, "phones": phones, "items": items}, separators=(",", ":")))
 
 
+def _model_words(say, n):
+    """The say text's n speakable whitespace tokens (always n: never abort a render over a split mismatch)."""
+    swords = [w for w in say.split() if re.search(r"[^\W_]", w)]
+    if len(swords) != n:  # cannot happen after model_text()
+        import sys
+        print(f"[voice] warning: word split {len(swords)} vs {n}, proportional timing: {say[:60]}", file=sys.stderr)
+        swords = (swords + swords[-1:] * n)[:n] if len(swords) < n else swords[:n - 1] + [" ".join(swords[n - 1:])]
+    return swords
+
+
 def render_line(job, threads=None, engine=None, raw_dir=None):
     from . import kokoro_engine, phonon_engine
     cfg = job["cfg"]
+    qwen = cfg.get("engine") == "qwen"
     phonon = cfg.get("engine") == "phonon"
     lang = cfg.get("lang") or ("en-gb" if str(cfg.get("voice") or "").startswith("b") else "en-us")
     n = len(job["dmap"])
@@ -205,17 +221,19 @@ def render_line(job, threads=None, engine=None, raw_dir=None):
     if hit:
         audio, spans, phones, items = hit
         audio = audio.astype(np.float64)
-    else:  # engine may be a callable so the model loads only on a cache miss
+    elif not qwen:  # engine may be a callable so the model loads only on a cache miss
         eng = engine() if callable(engine) else engine
         eng = eng or (phonon_engine.get(threads) if phonon else kokoro_engine.get(threads))
     if hit:
         pass
+    elif qwen:  # natural local engine in its own venv (voice/qwen_engine.py); no rate/pitch control, whisper timing
+        from . import qwen_engine
+        swords = _model_words(job["say"], n)
+        items = [["", re.sub(r"^.*?([,.;:!?…—]*)$", r"\1", w)] for w in swords]
+        audio, spans, phones = qwen_engine.synth(job["say"], [re.sub(r"[^\w']", "", w) for w in swords], cfg)
+        ratio = 1.0
     elif phonon:  # stock catalog voice; speed only shapes the pause model, pitch shifts also change tempo
-        swords = [w for w in job["say"].split() if re.search(r"[^\W_]", w)]
-        if len(swords) != n:  # cannot happen after model_text(); never abort a render over it
-            import sys
-            print(f"[voice] warning: word split {len(swords)} vs {n}, proportional timing: {job['say'][:60]}", file=sys.stderr)
-            swords = (swords + swords[-1:] * n)[:n] if len(swords) < n else swords[:n - 1] + [" ".join(swords[n - 1:])]
+        swords = _model_words(job["say"], n)
         items = [["", re.sub(r"^.*?([,.;:!?…—]*)$", r"\1", w)] for w in swords]
         audio, spans, phones = phonon_engine.synth(job["say"], [re.sub(r"[^\w']", "", w) for w in swords], cfg.get("voice"), engine=eng)
         ratio = 1.0 if abs(ratio - 1) < 1e-4 else ratio

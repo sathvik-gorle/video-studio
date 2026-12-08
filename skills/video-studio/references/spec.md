@@ -307,7 +307,13 @@ Old names still work: `midnight`, `3b1b`, `math` → slate; `finance` → ledger
 | `bm_george` | British male, documentary | history, science |
 | `bf_emma` | British female, calm | science, study |
 
-The full list is in catalog.json. Blend two voices with `"am_michael+bm_george"`. `speed` 0.95–1.05 suits long lessons; Shorts use 1.08–1.12.
+The full list is in catalog.json. Blend two voices with `"am_michael+bm_george"` (weighted: `"af_heart:75+af_bella:25"`, or `"af_heart:75,af_bella:25"`). `speed` 0.95–1.05 suits long lessons; Shorts use 1.08–1.12.
+
+**Named presets** (`engine/voice/presets.py`, also on the app's Voices page with play buttons): `"voice": "<preset>"`. `explainer-plain` is stock `af_heart` at speed 1.0 with 0.5 s between sentences; `cutscene-monologue-clean`, `finance-bro-clean`, `ps2-intern-clean` are the character voices without pitch shift, prosody split or lo-fi (A/B them against the originals in `samples/voice3/`).
+
+**Natural local voices (optional, free):** `natural-explainer`, `natural-host` + `natural-guide` (dialogue pair), `natural-cutscene`, `natural-finance-bro`, `natural-intern`, `natural-town-narrator`, `natural-mockumentary` run Qwen3-TTS on this Mac (Apache-2.0, own venv, no network). Each is cast in words by its `persona` (a natural person, never theatrical mood words); every line uses the same designed voice. No speed or pitch control — pace comes from the persona and the pause settings. About 6× slower than Kokoro. Not installed or failing → the preset's Kokoro `fallback`, with one notice line. Kokoro stays the shorts-style default unless `prefs.json` `{"defaults": {"voice_natural": true}}` (a toggle on the Voices page) or `STUDIO_VOICE_NATURAL=1`. `"qmode": "design"` on the voice speaks each line with VoiceDesign and lets a line's `"style"` (free text, e.g. `"a little amused"`) direct it; the timbre may drift slightly.
+
+**Vocal tags** (any engine, never in captions): `<short pause>` 0.5 s, `<long pause>` 1.2 s, `<pause 2>` any seconds, `<breath>`, `<sigh>`, `<chuckle>`, `<laugh>` (short silences). Use sparingly. `[beat]` / `[pause 0.4]` still work.
 
 ## scene3d frame report (QA)
 

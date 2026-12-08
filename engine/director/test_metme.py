@@ -386,6 +386,89 @@ class Make(unittest.TestCase):
             self.assertEqual(sfx.map_world({"kind": "action", "name": g, "do": g}), "", g)
         self.assertEqual(sfx.map_world({"kind": "action", "name": "type", "do": "type"}), "typing")   # a gesture with a sound keeps it
 
+    def test_ps2real_spec(self):
+        for k, script in metme.DEMOS.items():
+            spec = metme.make_spec(script, 7, look="ps2real")
+            sc = spec["scenes"]
+            self.assertEqual((sc[0]["visual"]["look"], sc[0]["visual"]["castStyle"]), ("ps2real", "ps2real"), k)
+            self.assertEqual(spec["captionLook"], "cutscene")   # captions, band, sting unchanged
+            self.assertEqual(spec["letterbox"], "4:5")
+            self.assertEqual(spec["music"]["file"], "assets/sting.wav")
+            models = {}
+            for s in sc:
+                for c in s["visual"].get("cast") or []:
+                    self.assertTrue(c.get("model"), (k, c["name"]))
+                    self.assertEqual(models.setdefault(c["name"], c["model"]), c["model"], (k, c["name"]))   # one face per person
+                    kind = s["visual"]["set"]["kind"]
+                    if c.get("at"):
+                        self.assertIn(c["at"], metme._places(kind), (k, kind, c))
+            self.assertEqual(len(set(models.values())), len(models), (k, models))   # nobody shares a model
+            self.assertEqual(json.loads(json.dumps(spec)), metme.make_spec(script, 7, look="ps2real"))
+            self.assertEqual(len(V.secure_spec(json.loads(json.dumps(spec)))["scenes"]), len(sc))
+        # wharton: the lodge home is the trading lodge; desk cutaways are over the shoulder or wide, with a typist; away sets stay
+        spec = metme.make_spec(metme.DEMOS["wharton"], 7, look="ps2real")
+        kinds = [s["visual"]["set"]["kind"] for s in spec["scenes"] if s["visual"].get("set")]
+        self.assertEqual(kinds[0], "ps2_trading_lodge")
+        self.assertIn("ski_slope", kinds)
+        self.assertIn("golf_course", kinds)
+        desk = 0
+        seated = set()
+        for s in spec["scenes"]:
+            acts = s["visual"].get("actions") or []
+            if s["visual"].get("set"):
+                seated = set()
+            seated |= {a["who"] for a in acts if a["do"] == "sit" and a.get("to") == "desks"}
+            cut = s["visual"]["shots"][-1]
+            if cut["subject"] in seated:
+                desk += 1
+                self.assertIn(cut["shot"], ("over_shoulder", "wide"))
+                self.assertTrue(any(a["who"] == cut["subject"] and a["do"] == "type" for a in acts))
+        self.assertGreaterEqual(desk, 1)
+        # a non-finance premise keeps its cutscene home set
+        spec = metme.make_spec(metme.DEMOS["finals"], 7, look="ps2real")
+        self.assertEqual(spec["scenes"][0]["visual"]["set"]["kind"], "coffee_house")
+        # a finance X with a non-lodge home moves to the lodge, places mapped
+        s = json.loads(json.dumps(metme.DEMOS["premed"]))
+        s.update(x="consulting", closer="You met me at a very consulting time in my life.")
+        spec = metme.make_spec(s, 7, look="ps2real")
+        self.assertEqual(spec["scenes"][0]["visual"]["set"]["kind"], "ps2_trading_lodge")
+        self.assertEqual(spec["scenes"][0]["visual"]["cast"][0]["at"], "speaker spot")
+
+    def test_ps2real_models_distinct(self):
+        ppl = [(f"P{i}", {"outfit": o, "sex": "f" if i % 3 == 0 else "m"}) for i, o in enumerate(metme.OUTFITS)]
+        got = metme.ps2_models(ppl, 3)
+        self.assertEqual(len(set(got.values())), len(metme._ps2_avatars()))   # every avatar used before any repeats
+        self.assertEqual(metme.ps2_models([("A", {"outfit": "suit"}), ("B", {"outfit": "suit"})], 1)["A"],
+                         metme.ps2_models([("A", {"outfit": "suit"}), ("B", {"outfit": "suit"})], 1)["A"])
+        self.assertNotEqual(*metme.ps2_models([("A", {"outfit": "suit"}), ("B", {"outfit": "suit"})], 1).values())
+
+    def test_ps2real_fallback(self):
+        # STUDIO_HOME points at an empty temp home here: no packs, so the cutscene look, said once
+        why = metme.ps2_status()
+        self.assertIn("not built", why)
+        spec = metme.make_spec(metme.DEMOS["wharton"], 7)
+        self.assertEqual(spec["scenes"][0]["visual"]["look"], "cinematic")
+        self.assertFalse(any("model" in c for s in spec["scenes"] for c in s["visual"].get("cast") or []))
+        line = metme.look_line(why)
+        self.assertIn("falling back to the cutscene look", line)
+        self.assertNotIn("\n", line)
+        # a script naming the ps2 sets still renders without the packs (their cutscene stand-ins)
+        s = json.loads(json.dumps(metme.DEMOS["wharton"]))
+        s["home"]["set"] = "ps2_trading_lodge"
+        s["lines"][1]["places"] = {"Derek": "desks", "Mara": "desks"}
+        s["lines"][1]["actions"] = [{"who": "Derek", "do": "sit", "to": "desks", "time": 0}, {"who": "Derek", "do": "type", "time": .3}]
+        spec = metme.make_spec(s, 7)
+        v = spec["scenes"][1]["visual"]
+        self.assertEqual(v["set"]["kind"], "mountain_house")
+        self.assertEqual({c["name"]: c.get("at") for c in v["cast"]}["Derek"], "table")
+        self.assertEqual(v["actions"][0]["to"], "table")
+        msgs = []
+
+        class A:
+            premise, topic, prompt, project, dry_run, llm, instructions = "wharton", None, "", str(TMP / "pfb"), True, None, ""
+        metme.cmd_auto(A(), say=msgs.append, fail=lambda m: self.fail(m))
+        self.assertEqual(sum("falling back to the cutscene look" in m for m in msgs), 1)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -117,6 +117,61 @@ PRESETS = {
                            "fx": "npc", "f0": 186, "sex": "f", "accent": "us", "about": "flat female NPC bark"},
     "ps2-elder":          {"voice": "bm_george/am_santa", "speed": 0.88, "pitch": -1.0, "pause": 1.3, "energy": 0.45, "gate_db": -36,
                            "fx": "ps2", "f0": 148, "sex": "m", "accent": "uk", "about": "slow, sing-song British elder"},
+    # ---- voice3: plain / clean variants to A/B against the DSP-heavy presets above (samples/voice3/, measurements in
+    # docs/research/shorts-voices.md). Stock voice or a simple weighted blend, no pitch shift, no T/P split, no lo-fi:
+    # only the gentle "clean" EQ and the usual mastering. "sentence" = seconds of silence after a sentence. No f0/sex
+    # metadata on purpose: they stay out of the automatic cast pools (each sounds like its original's twin).
+    "explainer-plain":    {"voice": "af_heart", "speed": 1.0, "pause": 1.0, "sentence": 0.5, "energy": 0.45,
+                           "about": "plain af_heart at speed 1.0 with 0.5 s between sentences (the reference repo's default)"},
+    "cutscene-monologue-clean": {"voice": "am_michael:0.5+am_fenrir:0.5", "speed": 0.98, "pause": 1.3, "sentence": 0.75,
+                                 "pause_var": 0.5, "energy": 0.45, "fx": "clean",
+                                 "about": "cutscene monologue without the lo-fi: Michael+Fenrir blend, no split or band-limit"},
+    "finance-bro-clean":  {"voice": "am_eric:0.5+am_puck:0.5", "speed": 1.1, "pause": 0.8, "energy": 0.7, "fx": "clean",
+                           "about": "finance bro without saturation or the Eric prosody split; quick and clean"},
+    "ps2-intern-clean":   {"voice": "am_puck:0.6+am_liam:0.4", "speed": 1.08, "pause": 0.85, "energy": 0.6, "fx": "clean",
+                           "about": "young intern without the +2.5 st pitch shift or lo-fi: Puck+Liam blend"},
+    # ---- natural local engine: Qwen3-TTS (voice/qwen_engine.py; Apache-2.0, runs in its own venv on the Apple GPU).
+    # The voice is cast in words ("persona"): a natural person, no theatrical mood words. Each line is spoken with the
+    # same synthetic designed voice. No speed/pitch control: pace comes from the persona. "fallback" = the Kokoro
+    # preset used when Qwen3-TTS is not installed or fails.
+    "natural-explainer":  {"engine": "qwen", "voice": "designed", "fallback": "explainer-plain", "sentence": 0.5,
+                           "persona": "A woman in her early thirties with a warm, clear, mid-pitched American voice, "
+                                      "explaining something to a smart friend across the table. Natural pace and normal "
+                                      "volume, relaxed and genuinely interested.",
+                           "about": "Qwen3-TTS: warm, clear explainer talking to a smart friend"},
+    "natural-host":       {"engine": "qwen", "voice": "designed", "fallback": "duo-host", "pause": 0.9,
+                           "persona": "A woman in her late twenties with a clear, medium-pitched American voice, curious and "
+                                      "quick. She asks the questions a viewer would ask and reacts honestly, casual and "
+                                      "conversational, never squeaky.",
+                           "about": "Qwen3-TTS dialogue host: bright, curious, asks the viewer's questions"},
+    "natural-guide":      {"engine": "qwen", "voice": "designed", "fallback": "explainer-male", "pause": 1.0,
+                           "persona": "A man in his late thirties with a calm, low-medium, clear American voice. He explains "
+                                      "patiently and plainly, friendly, unhurried, like a good teacher off the clock.",
+                           "about": "Qwen3-TTS dialogue guide: calm male explainer (pairs with natural-host)"},
+    "natural-cutscene":   {"engine": "qwen", "voice": "designed", "fallback": "cutscene-monologue", "pause": 1.4,
+                           "sentence": 0.8, "pause_var": 0.5,
+                           "persona": "A young American man in his mid twenties, talking to camera. Low-medium pitch, calm "
+                                      "and dry, slightly bored but confident, understated. Unhurried, plain conversational "
+                                      "delivery at normal volume.",
+                           "about": "Qwen3-TTS: calm, dry, slightly bored confident young man (met-me monologue)"},
+    "natural-finance-bro": {"engine": "qwen", "voice": "designed", "fallback": "finance-bro", "pause": 0.8,
+                            "persona": "An American man in his late twenties who talks fast, with barely a pause between "
+                                       "sentences, and total confidence, like he is recording a podcast about his own "
+                                       "success. Mid-pitched voice, energetic, a bit pleased with himself, casual.",
+                            "about": "Qwen3-TTS: fast, overconfident hustle/finance bro"},
+    "natural-intern":     {"engine": "qwen", "voice": "designed", "fallback": "ps2-intern", "pause": 0.9,
+                           "persona": "A young American man around twenty-one, first week at a new job. Light, slightly high "
+                                      "voice, quick and eager, a little unsure of himself but trying to sound on top of it.",
+                           "about": "Qwen3-TTS: young, quick, slightly nervous intern"},
+    "natural-town-narrator": {"engine": "qwen", "voice": "designed", "fallback": "town-narrator", "pause": 0.85,
+                              "persona": "An American man in his thirties telling a short story about a strange town. "
+                                         "Mid-low voice, calm, even and matter-of-fact. He talks at a brisk, steady pace with "
+                                         "short pauses, plain and unexcited.",
+                              "about": "Qwen3-TTS: calm, matter-of-fact 'In this town...' narrator"},
+    "natural-mockumentary": {"engine": "qwen", "voice": "designed", "fallback": "mockumentary", "pause": 1.2,
+                             "persona": "A British man in his forties narrating a documentary about ordinary people. Level, "
+                                        "dry and unimpressed, clear diction, measured pace, quietly wry.",
+                             "about": "Qwen3-TTS: dry British documentary narrator"},
     # optional second engine (Phonon 31M, Apache-2.0 stock catalog voices; `pip install ptts`). Speed is not a model
     # control there (only the pause model uses it); pitch shifts also change tempo.
     "phonon-narrator":    {"engine": "phonon", "voice": "Miles", "pause": 1.0, "energy": 0.45,
@@ -192,8 +247,16 @@ def apply_emote(cfg, emote=None, style=None):
     return out
 
 
+ENGINE_LABELS = {"kokoro": "Kokoro (local)", "phonon": "Phonon (local)", "qwen": "Qwen3-TTS (local, natural)"}
+
+
 def describe():
-    return {k: dict(v, grade=GRADES.get(v["voice"].split("/")[0].split(":")[0].split("+")[0])) for k, v in PRESETS.items()}
+    out = {}
+    for k, v in PRESETS.items():
+        e = v.get("engine") or "kokoro"
+        g = GRADES.get(v["voice"].split("/")[0].split(":")[0].split("+")[0]) if e == "kokoro" else None
+        out[k] = dict(v, grade=g, engine=e, engine_label=ENGINE_LABELS.get(e, e))
+    return out
 
 
 # Default voices per low-poly / shorts style id (docs/research/lowpoly-presets.json ids). "cast" is in order of
@@ -257,9 +320,48 @@ def cast_for(style, n, used=()):
     return out
 
 
-def for_style(style, n_cast=0):
-    """{"narrator": preset or None, "cast": [n_cast presets]} for a low-poly / shorts style id (None if unknown)."""
+# Kokoro preset -> its Qwen3-TTS counterpart, used by for_style() when natural voices are preferred. Kokoro stays
+# the default (docs/research/shorts-voices.md, "voice3": no measure we have shows a clear naturalness win, and
+# Qwen3-TTS is ~6x slower); STUDIO_VOICE_NATURAL=1 or prefs.json {"defaults": {"voice_natural": true}} opts in.
+NATURAL = {"cutscene-monologue": "natural-cutscene", "cutscene-monologue-clean": "natural-cutscene",
+           "finance-bro": "natural-finance-bro", "finance-bro-clean": "natural-finance-bro",
+           "ps2-intern": "natural-intern", "ps2-intern-clean": "natural-intern", "town-narrator": "natural-town-narrator",
+           "mockumentary": "natural-mockumentary", "explainer": "natural-explainer", "explainer-plain": "natural-explainer",
+           "narrator-warm": "natural-explainer", "duo-host": "natural-host", "duo-male": "natural-guide"}
+
+
+def prefer_natural():
+    """True when natural (Qwen3-TTS) style defaults are asked for and the engine is installed."""
+    import json, os
+    from pathlib import Path
+    v = os.environ.get("STUDIO_VOICE_NATURAL")
+    if v is None:
+        try:
+            home = Path(os.environ.get("STUDIO_HOME", Path.home() / "VideoStudio")).expanduser()
+            v = "1" if json.loads((home / "prefs.json").read_text()).get("defaults", {}).get("voice_natural") else "0"
+        except (OSError, ValueError, AttributeError):
+            v = "0"
+    if v != "1":
+        return False
+    from . import qwen_engine
+    return qwen_engine.available()
+
+
+def for_style(style, n_cast=0, natural=None):
+    """{"narrator": preset or None, "cast": [n_cast presets]} for a low-poly / shorts style id (None if unknown).
+    natural=None follows prefer_natural(); natural voices replace the Kokoro ones that have a counterpart."""
     sv = STYLE_VOICES.get(style)
     if sv is None:
         return None
-    return {"narrator": sv["narrator"], "cast": cast_for(style, n_cast)}
+    out = {"narrator": sv["narrator"], "cast": cast_for(style, n_cast)}
+    if natural if natural is not None else prefer_natural():
+        used = set()
+
+        def nat(p):  # each natural voice once, so two characters never share it
+            q = NATURAL.get(p)
+            if not q or q in used:
+                return p
+            used.add(q)
+            return q
+        out = {"narrator": nat(out["narrator"]), "cast": [nat(c) for c in out["cast"]]}
+    return out

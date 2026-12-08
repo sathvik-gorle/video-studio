@@ -169,7 +169,7 @@ def main():
         check(.25 < sit < 1.1, f"sitter hip height {sit}")
 
         # 5. a whole met-me demo spec renders without page errors (captions in cutscene style, under the band)
-        spec = metme.make_spec(metme.DEMOS["wharton"], 7)
+        spec = metme.make_spec(metme.DEMOS["wharton"], 7, look="cinematic")   # this file tests the cutscene look (ps2real: test_ps2real)
         spec.update({"_w": 540, "_h": 960, "_fps": 30})
         scs, t = [], 0.0
         for s in spec["scenes"]:
@@ -188,7 +188,7 @@ def main():
         for kind, places in metme.SETS.items():
             for place in places:
                 for tm in ("day", "night"):
-                    spec = metme.make_spec(sweep_script(kind, place, tm), 7)
+                    spec = metme.make_spec(sweep_script(kind, place, tm), 7, look="cinematic")
                     spec.update({"_w": 540, "_h": 960, "_fps": 30})
                     scs, t = [], 0.0
                     for s in spec["scenes"]:

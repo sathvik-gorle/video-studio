@@ -373,11 +373,32 @@ RULES = [
 _RX = re.compile("|".join(f"(?P<R_{n}>{p})" for n, p, _ in RULES))
 _FN = {n: f for n, _, f in RULES}
 
-MARK_RX = re.compile(r"\[(?:beat|pause)(?:\s+(?P<sec>\d*\.?\d+)s?)?\]|\*(?P<emph>[^*\s][^*]*?)\*")
+# Inline vocal tags in angle brackets (the convention natural TTS models use): never shown in captions. Engines that
+# cannot voice them (Kokoro, Phonon) turn them into real silence of these lengths; an engine that can voice them
+# gets them back via vocal_tags(). <pause 2> = any number of seconds.
+VOCAL_PAUSE = {"short pause": 0.5, "long pause": 1.2, "breath": 0.3, "sigh": 0.45, "chuckle": 0.3, "laugh": 0.4}
+MARK_RX = re.compile(r"\[(?:beat|pause)(?:\s+(?P<sec>\d*\.?\d+)s?)?\]|\*(?P<emph>[^*\s][^*]*?)\*"
+                     r"|<(?:pause\s+(?P<tsec>\d*\.?\d+)s?|(?P<tag>short pause|long pause|breath|sigh|chuckle|laugh))>")
+
+
+def vocal_tags(text):
+    """[(display_word_index_before_which, tag)] for the angle-bracket vocal tags in `text`."""
+    out, n = [], 0
+    pos = 0
+    for m in MARK_RX.finditer(text):
+        n += len(text[pos:m.start()].split())
+        pos = m.end()
+        if m.group("tag") or m.group("tsec"):
+            out.append((n, m.group("tag") or f"pause {m.group('tsec')}"))
+        elif m.group("emph") is not None:
+            n += len(m.group("emph").split())
+    return out
 
 
 def markup(text):
-    """(clean display text, pauses {display_word_index_before_which: seconds}, emphasis {display_word_index})."""
+    """(clean display text, pauses {display_word_index_before_which: seconds}, emphasis {display_word_index}).
+    [beat] / [pause s] and the vocal tags <short pause> <long pause> <pause s> <breath> <sigh> <chuckle> <laugh>
+    become pauses (VOCAL_PAUSE); captions get the text without any of them."""
     pauses, emph, out, pos = {}, set(), [], 0
     for m in MARK_RX.finditer(text):
         out.append(text[pos:m.start()])
@@ -387,6 +408,10 @@ def markup(text):
             words = m.group("emph").split()
             emph.update(range(n_before if pre.endswith((" ", "")) or not pre else n_before - 1, n_before + len(words)))
             out.append(m.group("emph"))
+        elif m.group("tag"):
+            pauses[n_before] = max(pauses.get(n_before, 0), VOCAL_PAUSE[m.group("tag")])
+        elif m.group("tsec"):
+            pauses[n_before] = max(pauses.get(n_before, 0), float(m.group("tsec")))
         else:
             pauses[n_before] = max(pauses.get(n_before, 0), float(m.group("sec") or 0.6))
         pos = m.end()

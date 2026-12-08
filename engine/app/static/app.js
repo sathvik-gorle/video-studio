@@ -992,11 +992,23 @@ async function pageVoices() {
     h("div", null, h("div", null, h("span", { class: "vn" }, v.name || v.id), " ", h("span", { class: "vi" }, v.id)), v.character || v.good_for ? h("div", { class: "vc" }, [v.character, v.good_for].filter(Boolean).join(" — ")) : null),
     h("button", { class: "btn ghost", type: "button", onclick: () => useVoice(v.id, st.speed) }, "Use…"));
   const presets = V.presets || [];
+  // natural local engine (Qwen3-TTS): read-only install status, and the "prefer natural" style default
+  const nat = V.natural || { installed: false, reason: "unknown" };
+  const ENG = { kokoro: "Local · Kokoro", qwen: "Local · Qwen3-TTS", phonon: "Local · Phonon" };
+  if (presets.some((p) => p.engine === "qwen")) page.append(h("section", { class: "vgroup" }, h("h3", null, "Natural voices (Qwen3-TTS, local)"),
+    h("div", { class: "panel" },
+      h("p", { class: "small", style: { marginTop: 0 } }, nat.installed ? "Installed — runs on this Mac, free, no network. About 6× slower than Kokoro."
+        : `Not available: ${nat.reason}. The natural-… presets use their Kokoro fallback until it's installed (see docs/research/shorts-voices.md).`),
+      h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: !!nat.prefer, disabled: !nat.installed, onchange: async (e) => {
+        try { S.prefs = await api("/api/prefs", { body: { defaults: { voice_natural: e.target.checked } } }); nat.prefer = e.target.checked; toast(e.target.checked ? "Shorts styles will use natural voices" : "Shorts styles will use Kokoro voices"); } catch (err) { fail(err); } } }),
+        " Use natural voices as the shorts-style defaults ", h("span", { class: "muted small" }, "(off = Kokoro presets)")))));
   if (presets.length) page.append(h("section", { class: "vgroup" }, h("h3", null, "Voice presets"),
-    h("p", { class: "small muted", style: { marginTop: 0 } }, "Named roles from the engine (voice, pace, pitch and pauses together). A spec can say \"voice\": \"<preset>\"."),
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "Named roles from the engine (voice, pace, pitch and pauses together), played exactly as a video renders them — the speed slider doesn't apply. A spec can say \"voice\": \"<preset>\"."),
     h("div", { class: "vlist" }, presets.map((p) => h("div", { class: "vrow" + (defaults.has(p.id) ? " def" : "") },
-      p.sample_voice ? playBtn(() => [p.id, st.speed, st.text], "Play " + p.id) : h("span", { class: "muted small", title: `${p.engine} engine — no sample here` }, "—"),
-      h("div", null, h("div", null, h("span", { class: "vn" }, p.id), " ", h("span", { class: "vi" }, [p.voice, p.engine !== "kokoro" ? p.engine : null, p.grade ? "grade " + p.grade : null].filter(Boolean).join(" · "))),
+      p.engine === "kokoro" || p.engine === "qwen" ? playBtn(() => [p.id, 1.0, st.text], "Play " + p.id) : h("span", { class: "muted small", title: `${p.engine} engine — no sample here` }, "—"),
+      h("div", null, h("div", null, h("span", { class: "vn" }, p.id), " ", h("span", { class: "badge" }, ENG[p.engine] || p.engine), " ",
+        h("span", { class: "vi" }, [p.engine === "kokoro" ? p.voice : null, p.grade ? "grade " + p.grade : null,
+          p.engine === "qwen" && !nat.installed && p.fallback ? "plays its Kokoro fallback " + p.fallback : null].filter(Boolean).join(" · "))),
         p.about ? h("div", { class: "vc" }, p.about) : null),
       h("button", { class: "btn ghost", type: "button", onclick: () => useVoice(p.id, p.speed || 1.0) }, "Use…"))))));
   const featured = V.kokoro.filter((v) => v.featured);

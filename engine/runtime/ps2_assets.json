@@ -1,0 +1,769 @@
+{
+ "version": 1,
+ "home": "~/VideoStudio/assets/ps2 (STUDIO_HOME/assets/ps2)",
+ "note": "Built by engine/ps2assets/build.py. Assets are not in git; prebuild copies the ones a video uses into render/assets/ps2/.",
+ "packs": {
+  "rocketbox": {
+   "title": "Microsoft Rocketbox Avatar Library (avatars + animations)",
+   "url": "https://github.com/microsoft/Microsoft-Rocketbox",
+   "author": "Microsoft Corporation (originally Rocketbox Studios GmbH)",
+   "license": "MIT",
+   "license_url": "https://github.com/microsoft/Microsoft-Rocketbox/blob/master/LICENSE.md",
+   "attribution": "3D characters and animations: Microsoft Rocketbox Avatar Library (MIT License).",
+   "required_for": "ps2real characters"
+  },
+  "polyhaven": {
+   "title": "Poly Haven models, textures and HDRIs",
+   "url": "https://polyhaven.com",
+   "author": "Poly Haven contributors (see per-asset pages)",
+   "license": "CC0-1.0",
+   "license_url": "https://polyhaven.com/license",
+   "attribution": "Props, textures and skies: Poly Haven (CC0).",
+   "required_for": "ps2real sets (props, surfaces, skies)"
+  }
+ },
+ "assets": {
+  "anim:f_cell_phone_textmessage": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_cell_phone_textmessage.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 352224,
+   "sha256": "be43912fd8206f3435d9b0b05038e0f9d32986583569288e982deb95cd811187"
+  },
+  "anim:f_gestic_laugh_low": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_gestic_laugh_low.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 274904,
+   "sha256": "c95a483d2657e7dae623733aeffd278e854dbfea8b79d377c5331f07b9930615"
+  },
+  "anim:f_gestic_listen_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_gestic_listen_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 424244,
+   "sha256": "782a6340e8aa804b8485f7d01e71dc40e1710d469b66db8b8bf4f5976ec43421"
+  },
+  "anim:f_gestic_shrug_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_gestic_shrug_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 137296,
+   "sha256": "ebc02a680ab77e7a16df0b6ff775ad5b4f83142297779da56d22ebeae1d7e98f"
+  },
+  "anim:f_gestic_talk_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_gestic_talk_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 545176,
+   "sha256": "4ed9b879cbd2474eac2f483a8f0345c9b19e5d89cc814bbe59ac18b4897c1a32"
+  },
+  "anim:f_gestic_talk_relaxed_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_gestic_talk_relaxed_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 548000,
+   "sha256": "07b3b1b900ea3ce0a63c6e8ad28063d952a813649747c569cbe4d7554e9d80f1"
+  },
+  "anim:f_idle_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_idle_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 357600,
+   "sha256": "990e51dd5723399e26a5e8c67e9cae08d06a900be0ba131178bbf9701bc7d49e"
+  },
+  "anim:f_sit_chair_idle_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_sit_chair_idle_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 645024,
+   "sha256": "8543babdccbcebbad526c63d2f5094249b2ac9923f7ac8eb21dfe5c489e7c0b3"
+  },
+  "anim:f_sit_table_idle_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_sit_table_idle_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 510232,
+   "sha256": "10cc22b700950b9a3119cafa69a5185d5a756df5a7e6e7ed531abf08030b61ae"
+  },
+  "anim:f_walk_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_walk_neutral_01.glb",
+   "kind": "anim",
+   "loco": true,
+   "sex": "f",
+   "bytes": 135260,
+   "sha256": "5da0719b34b41844ddd0f979c1f03008f031e8b0bf2f0fe7ae2d1c69cbd9d82c"
+  },
+  "anim:f_wave_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_wave_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 186028,
+   "sha256": "22b8a31e5a1de2f511c8626898baec5851317f2f834032f4bed43d01023b4776"
+  },
+  "anim:f_work_table": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_f_work_table.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "f",
+   "bytes": 547028,
+   "sha256": "5f940e2d87a35987e76ad06d70d1358f6f40bdece1ffec411f2f519c3f1a5c80"
+  },
+  "anim:m_cell_phone_talk_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_cell_phone_talk_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 615264,
+   "sha256": "f02fb7f9eee97e4b46b87a7bbb4d60f018bb472aa67e6c50e8f155156ed24714"
+  },
+  "anim:m_cheer_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_cheer_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 504100,
+   "sha256": "02eb542e8787407ff13343e6f426e9f6b21a0ca5533220204659bb916fba100f"
+  },
+  "anim:m_claphands_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_claphands_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 225340,
+   "sha256": "601c90b38b55320277d8427d67bc73121dca56d33ce4bcd72e08c86f5df95cf8"
+  },
+  "anim:m_drink_drinking": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_drink_drinking.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 646792,
+   "sha256": "0d01f7d5cdbea6612fc1917bb7dd1c3cb853545b4868fbcabccee99fbd995336"
+  },
+  "anim:m_gestic_laugh_low": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_laugh_low.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 290316,
+   "sha256": "3eea0730b66cede98e8322c1c178dc43abd1d6f9e2f68fc92d2f957967bba89e"
+  },
+  "anim:m_gestic_listen_accept_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_listen_accept_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 168952,
+   "sha256": "14cecb52c0da5618e83a8e40ff7b315a2a5f9ba85f08d6f3dd1ac8db31bddfd3"
+  },
+  "anim:m_gestic_listen_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_listen_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 625592,
+   "sha256": "9e911f141f82bd4d816e0c8b705c8e2de560f5755d81cc020120662437649800"
+  },
+  "anim:m_gestic_presentation_left_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_presentation_left_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 496676,
+   "sha256": "7a5ff9fb822fea7566fb88a715b628f89008ce17625b0edfab1b60692facf215"
+  },
+  "anim:m_gestic_presentation_right_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_presentation_right_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 511688,
+   "sha256": "0e2eeee94bd2b7f70bf5972344015dabadf373c76f87d8ddb2fec72dbf4cf690"
+  },
+  "anim:m_gestic_shrug_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_shrug_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 149296,
+   "sha256": "62b01fbaac3883970353430b2f40216a4d48dc17ae8c88f836893cad6ec6d380"
+  },
+  "anim:m_gestic_talk_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_talk_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 673048,
+   "sha256": "604917fb39554ef12b9de8e5cc0e0e907e1781e46b6a7c5293809c51ef1fbf51"
+  },
+  "anim:m_gestic_talk_neutral_02": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_talk_neutral_02.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 807140,
+   "sha256": "df8a4ce4388502f2c3ef16a3ff834e2b4ac0cbfa40756a8726d165fa3acc50dc"
+  },
+  "anim:m_gestic_talk_neutral_03": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_talk_neutral_03.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 1121312,
+   "sha256": "ad03ea3d4b800c6c9ca10530f586f0ec0db5b28d7b5833b845d7713f430ff1bd"
+  },
+  "anim:m_gestic_talk_relaxed_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_talk_relaxed_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 615976,
+   "sha256": "e78fe029c7f9113ccda3eabe0a12369706559793f08513be0ea0f88c484f52eb"
+  },
+  "anim:m_gestic_talk_relaxed_02": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_talk_relaxed_02.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 558872,
+   "sha256": "29b0369f8951c65887b87488e9687d7eecf0e1729b1e6f2a08e6fb616d93123f"
+  },
+  "anim:m_gestic_thoughtful_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_gestic_thoughtful_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 327532,
+   "sha256": "3692e77929e6678ab6e65607a7fde53f502180f67bd5d2c54e5956a33f4ab554"
+  },
+  "anim:m_idle_breathe_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_idle_breathe_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 159432,
+   "sha256": "abf5f5a1112ebb3e6740bc369837ba3d5c5ad288e646d669788d266a94772999"
+  },
+  "anim:m_idle_look_around_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_idle_look_around_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 192336,
+   "sha256": "2956af9a7b6dd0c5be543b326ecb4e60b695f78849db3d622bc705b216bc89b3"
+  },
+  "anim:m_idle_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_idle_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 290248,
+   "sha256": "63665c0a911825ec3305a08972d0292c09948639978c0799f913905f6048455b"
+  },
+  "anim:m_idle_neutral_02": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_idle_neutral_02.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 337160,
+   "sha256": "90b6a2e51ce7ec11f02f3bafc4b05ca27d963633d23d02ae8360be6a5540f449"
+  },
+  "anim:m_idle_waiting_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_idle_waiting_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 848872,
+   "sha256": "23bd4f79fef670fcd78f4c71ac570dedd31dc59f2492bb8217f92aa2b5a8965c"
+  },
+  "anim:m_sit_chair_idle_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_sit_chair_idle_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 654592,
+   "sha256": "d130335a3d6cc96c93cba258f865ad552ba0ddee9114dcf34dc7636a1a685ecc"
+  },
+  "anim:m_sit_table_idle_look_around": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_sit_table_idle_look_around.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 190648,
+   "sha256": "77b09bbeecf4025a8a3d25aee805ad970fb8eeea0ac658ceb70b2d78a7aa121f"
+  },
+  "anim:m_sit_table_idle_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_sit_table_idle_neutral_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 784992,
+   "sha256": "b3ed6b193d1ffd993ebb485beae14c71f5c67a37b971d5c10044b5747329f30b"
+  },
+  "anim:m_walk_neutral_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_walk_neutral_01.glb",
+   "kind": "anim",
+   "loco": true,
+   "sex": "m",
+   "bytes": 133588,
+   "sha256": "b4d3d156dc9c6f6c2faa4780fbc5447d10813a1f7bc137a174fde1480dc61835"
+  },
+  "anim:m_wave_01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_wave_01.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 167148,
+   "sha256": "12e87f16a25f87a7080462b8bc98f7e36fed29a60d20c228984bd9fe96749586"
+  },
+  "anim:m_work_table": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/anim_m_work_table.glb",
+   "kind": "anim",
+   "loco": false,
+   "sex": "m",
+   "bytes": 291800,
+   "sha256": "2612baa0ef38253ca339891ab0a739060ab2392f1d4201e2035ff90edf85a1c7"
+  },
+  "avatar:bf01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_bf01.glb",
+   "kind": "avatar",
+   "sex": "f",
+   "tags": [
+    "suit",
+    "business",
+    "blazer"
+   ],
+   "note": "dark trouser suit",
+   "source": "Assets/Avatars/Professions/Business_Female_01",
+   "bytes": 1796004,
+   "sha256": "083a1a485d712dcf17b3c4c62a0e5798d4e23b048fd3ecbb48d5a536a4b49a23"
+  },
+  "avatar:bf02": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_bf02.glb",
+   "kind": "avatar",
+   "sex": "f",
+   "tags": [
+    "blazer",
+    "business",
+    "older"
+   ],
+   "note": "burgundy blazer",
+   "source": "Assets/Avatars/Professions/Business_Female_02",
+   "bytes": 2244088,
+   "sha256": "be7c5e425bb875c64ada5bea7b9d143be45e48ff4f1a0f5d552af13710de8fe0"
+  },
+  "avatar:bm01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_bm01.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "suit",
+    "business",
+    "black"
+   ],
+   "note": "black suit, red tie",
+   "source": "Assets/Avatars/Professions/Business_Male_01",
+   "bytes": 1629008,
+   "sha256": "6b46a97fd736812016b1acf1fc46efe966b024555638c753fb43017ba3cb55be"
+  },
+  "avatar:bm02": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_bm02.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "suit",
+    "business",
+    "blazer",
+    "navy"
+   ],
+   "note": "navy suit, tie",
+   "source": "Assets/Avatars/Professions/Business_Male_02",
+   "bytes": 1434204,
+   "sha256": "9046801cbd8425cd3a67119eba29a56b279b098c0976cf8a13bdc1c05ae6c523"
+  },
+  "avatar:bm04": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_bm04.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "vest",
+    "business",
+    "bald"
+   ],
+   "note": "bald, grey vest over shirt",
+   "source": "Assets/Avatars/Professions/Business_Male_04",
+   "bytes": 1145916,
+   "sha256": "b68152f5a4bd558a6de6a390abefe4762e6d0ad86b55a75e649ee9bd9c0b6d56"
+  },
+  "avatar:fa01": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_fa01.glb",
+   "kind": "avatar",
+   "sex": "f",
+   "tags": [
+    "casual"
+   ],
+   "note": "casual",
+   "source": "Assets/Avatars/Adults/Female_Adult_01",
+   "bytes": 1810476,
+   "sha256": "bc5351b0688bbb620003190f52f72b80247dea6835196cd68f1d214c1e853131"
+  },
+  "avatar:fa04": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_fa04.glb",
+   "kind": "avatar",
+   "sex": "f",
+   "tags": [
+    "casual"
+   ],
+   "note": "casual",
+   "source": "Assets/Avatars/Adults/Female_Adult_04",
+   "bytes": 1935528,
+   "sha256": "48262e7e10f3ffa2ac594c407a3f91af038b1b365d5f9042e719564dc8131fee"
+  },
+  "avatar:ma02": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_ma02.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "sweater",
+    "casual"
+   ],
+   "note": "beige sweater",
+   "source": "Assets/Avatars/Adults/Male_Adult_02",
+   "bytes": 1612248,
+   "sha256": "ed926d9362426e019a623399ae54b3e70e9d32842bd4ea702bb10136811c1402"
+  },
+  "avatar:ma03": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_ma03.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "blazer",
+    "jacket",
+    "older",
+    "grey"
+   ],
+   "note": "older man, grey tweed jacket",
+   "source": "Assets/Avatars/Adults/Male_Adult_03",
+   "bytes": 1778412,
+   "sha256": "b289c873d86ae47438946e2ea5d0d3f1134bd88682b9dd107bc50f551404a7b8"
+  },
+  "avatar:ma04": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_ma04.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "hoodie",
+    "casual",
+    "young"
+   ],
+   "note": "dark hoodie",
+   "source": "Assets/Avatars/Adults/Male_Adult_04",
+   "bytes": 1804628,
+   "sha256": "0fbd7656a18211c876efac8e4010c69c67134357a2003a341fb5ec9cc28848e9"
+  },
+  "avatar:ma05": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_ma05.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "jacket",
+    "vest",
+    "casual",
+    "outdoor"
+   ],
+   "note": "field vest over green jacket",
+   "source": "Assets/Avatars/Adults/Male_Adult_05",
+   "bytes": 1730816,
+   "sha256": "afbd4e897832b72dc76222f64596424db4fa82d29de8040d9146c6e0e47507c9"
+  },
+  "avatar:ma08": {
+   "pack": "rocketbox",
+   "file": "rocketbox/glb/avatar_ma08.glb",
+   "kind": "avatar",
+   "sex": "m",
+   "tags": [
+    "shirt",
+    "oxford",
+    "casual"
+   ],
+   "note": "blue shirt, jeans",
+   "source": "Assets/Avatars/Adults/Male_Adult_08",
+   "bytes": 1552164,
+   "sha256": "090bdd89d84a0e2b0282f12c7c7cb8899e4aca33130f79e6b9f0bf079f7d8810"
+  },
+  "prop:armchair_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_armchair_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/ArmChair_01",
+   "bytes": 202248,
+   "sha256": "fc285b574ff53827ff68b916caf2c794819f0f9b47d68915bebe0391d383144c"
+  },
+  "prop:boulder_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_boulder_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/boulder_01",
+   "bytes": 3024828,
+   "sha256": "ee06fd10b15a4cf07b455f5b6e1dc93535c6d57e36ec8dead0c928b4730db847"
+  },
+  "prop:cardboard_box_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_cardboard_box_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/cardboard_box_01",
+   "bytes": 428368,
+   "sha256": "ae77b46504d23521e2d9a50dc6ba4bbbf38e595703e38e5f77bc17a992ea9952"
+  },
+  "prop:classic_laptop": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_classic_laptop.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/classic_laptop",
+   "bytes": 575348,
+   "sha256": "7c72001e5f6466563bdd731d3c8165ff2d8410b89f281ec583a72ca4bb5a63ae"
+  },
+  "prop:coffee_table_round_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_coffee_table_round_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/coffee_table_round_01",
+   "bytes": 165952,
+   "sha256": "950c06bbdd1fc5248278df52200a2fd0e1ac13c5f13f844f976e0cf2e25dc288"
+  },
+  "prop:dining_chair_02": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_dining_chair_02.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/dining_chair_02",
+   "bytes": 575696,
+   "sha256": "d886b7c898a5f92449b45421aa727dfce944d148205a887477a51a6b32f52a4a"
+  },
+  "prop:fancy_picture_frame_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_fancy_picture_frame_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/fancy_picture_frame_01",
+   "bytes": 105204,
+   "sha256": "45ba84b4870d520bef5df4bfaafb45862e1108130392a0a311565becad8e704d"
+  },
+  "prop:lantern_chandelier_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_lantern_chandelier_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/lantern_chandelier_01",
+   "bytes": 329620,
+   "sha256": "261ec76b3d111638a6bdea74defeefd74088287b93d62a383bbaf08bcf6a23d7"
+  },
+  "prop:metal_office_desk": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_metal_office_desk.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/metal_office_desk",
+   "bytes": 272828,
+   "sha256": "7174b7573f62db6db9b859f60dfea23d79715197345d2c9849dcb4430ec32e02"
+  },
+  "prop:modern_arm_chair_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_modern_arm_chair_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/modern_arm_chair_01",
+   "bytes": 299520,
+   "sha256": "cfcdba9d86d333553d4a4fcbc7046d4fbf5a3001177bb99bbaf12c4ebabee3d1"
+  },
+  "prop:modern_ceiling_lamp_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_modern_ceiling_lamp_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+   "bytes": 228984,
+   "sha256": "5b039555c5ec07d453c489e43f12986e8f72035c973178d1df51f0bbf36921c9"
+  },
+  "prop:potted_plant_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_potted_plant_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/potted_plant_01",
+   "bytes": 5451052,
+   "sha256": "4866441c8689d95750df6165cb14dd718d0c664ef57e989429ea4fc09c6ba629"
+  },
+  "prop:potted_plant_02": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_potted_plant_02.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/potted_plant_02",
+   "bytes": 1952680,
+   "sha256": "ddbbdc645758df1c42c4d9c0fc435397528cc0b3366701755d1dbcb106d1a583"
+  },
+  "prop:rock_moss_set_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_rock_moss_set_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/rock_moss_set_01",
+   "bytes": 1519508,
+   "sha256": "8e5a46247abe624bec4ee67dc6373cc971b017217b3064762b7651744b21aedc"
+  },
+  "prop:rockingchair_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_rockingchair_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/Rockingchair_01",
+   "bytes": 436816,
+   "sha256": "c0ef7e1950a4e3189240b1a7fdca1a5dbfc7670b01d064fe83d77d04f2309a2b"
+  },
+  "prop:scandinavian_masonry_heater": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_scandinavian_masonry_heater.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/scandinavian_masonry_heater",
+   "bytes": 457152,
+   "sha256": "f9274fee5d406647a869aa966e86c7d0b2e414c58bae0a70d2a245beb182c3cb"
+  },
+  "prop:shrub_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_shrub_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/shrub_01",
+   "bytes": 5286116,
+   "sha256": "c75c70106c7c8c556acf0c0ac5012d7ea6bffd5f51f1e38f3de76f655f152239"
+  },
+  "prop:side_table_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_side_table_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/side_table_01",
+   "bytes": 172904,
+   "sha256": "63689b7e0f2c50c67f17de19483dd6e5a512eab385bda50849b315c3e577aaf8"
+  },
+  "prop:sofa_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_sofa_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/Sofa_01",
+   "bytes": 147624,
+   "sha256": "d5eb49f23a5f8c557286eaef5ebe5d2d6843773270b31c0e89f4ba730a08fcb9"
+  },
+  "prop:vintage_suitcase": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_vintage_suitcase.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/vintage_suitcase",
+   "bytes": 545784,
+   "sha256": "68feeb15f400db20c898de492c6e6eafdc918b347f737d00d668ce4247c01e13"
+  },
+  "prop:wooden_bookshelf_worn": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_wooden_bookshelf_worn.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/wooden_bookshelf_worn",
+   "bytes": 338384,
+   "sha256": "9a04631c0494d96e917c5f96fb5cbb5797133527198b7afa904dd7c4007d5290"
+  },
+  "prop:wooden_table_02": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_wooden_table_02.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/wooden_table_02",
+   "bytes": 58364,
+   "sha256": "5669b06768544f4d600a62277772b978358a7454d81cc683556e0b7ec767dcbb"
+  },
+  "prop:woodentable_01": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/prop_woodentable_01.glb",
+   "kind": "prop",
+   "source": "https://polyhaven.com/a/WoodenTable_01",
+   "bytes": 93716,
+   "sha256": "df9137db18ae0405d7cf6ad4fc70cd8884273bb1de48518a613a4c2ad6e760b3"
+  },
+  "surfaces": {
+   "pack": "polyhaven",
+   "file": "polyhaven/glb/surfaces.glb",
+   "kind": "surfaces",
+   "names": [
+    "brown_planks_05",
+    "dark_wooden_planks",
+    "gravel_floor",
+    "gravel_road",
+    "grey_roof_tiles",
+    "leafy_grass",
+    "plank_flooring_02",
+    "plastered_wall",
+    "raw_plank_wall",
+    "rough_wood",
+    "snow_02",
+    "sparse_grass",
+    "stacked_stone_wall",
+    "weathered_plank_siding",
+    "wood_floor_worn",
+    "wood_plank_wall",
+    "sky_alps_field",
+    "sky_snowy_hillside"
+   ],
+   "source": "https://polyhaven.com/textures + https://polyhaven.com/hdris",
+   "bytes": 2498100,
+   "sha256": "3884bc092a963b5788764881ceae2dbafff05a7f86d64969718a4aa97200f21e"
+  }
+ },
+ "attribution": "3D characters and animations: Microsoft Rocketbox Avatar Library (MIT License). Props, textures and skies: Poly Haven (CC0)."
+}

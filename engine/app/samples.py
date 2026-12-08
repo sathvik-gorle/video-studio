@@ -168,6 +168,34 @@ class Voices:
             tmp.replace(f)
         return f
 
+    def preset_sample(self, name, text=None):
+        """A named preset rendered the way a video renders it (engine, blend, pauses, fx, mastering), cached. A
+        Qwen3-TTS preset falls back to its Kokoro voice when that engine is not installed (the cache key says which)."""
+        _studio_module()  # puts the engine on sys.path
+        from voice import glue, normalize, qwen_engine, render
+        import numpy as np
+        text = (text or DEFAULT_SENTENCE).strip()[:400]
+        cfg = glue.line_cfg(glue.over({}, name))
+        key = hashlib.sha1(json.dumps(["preset-v3", name, cfg, text], sort_keys=True, default=str).encode()).hexdigest()[:16]
+        f = VOICE_DIR / f"{key}.wav"
+        if f.exists():
+            return f
+        VOICE_DIR.mkdir(parents=True, exist_ok=True)
+        with self.lock:
+            if f.exists():
+                return f
+            clean = normalize.markup(text)[0]
+            job = glue.plan({}, text, cfg, [clean])
+            try:
+                res = render.render_line(job)
+            except qwen_engine.QwenUnavailable:
+                res = render.render_line(job["fb"])
+            x = np.concatenate([c for c, _, _ in res])
+            tmp = f.with_suffix(".tmp.wav")
+            _studio_module().write_wav(tmp, x)
+            tmp.replace(f)
+        return f
+
 
 _studio = None
 

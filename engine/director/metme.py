@@ -17,7 +17,12 @@ Script (a dict; DEMOS below are complete examples):
                no cutaway), "beat": true|false (force / forbid the speaker beat before the cutaway)}]
   closer     optional; defaults to "You met me at a very <X> time in my life."
 
-Compiles to the studio spec (scene3d, look "cinematic", 6:5 letterbox band in the vertical frame, cutscene captions,
+Look: "ps2real" (Rocketbox models, PS2 cutscene look, runtime 46j-46l) when the asset packs are built under
+~/VideoStudio/assets/ps2, else "cinematic" (one printed line says so). Under ps2real a lodge-type home (mountain_house, or any
+home for a finance / office X) becomes the ps2_trading_lodge, desk cutaways go over the shoulder of a seated typist, and
+every person gets a distinct avatar; the other cutscene sets keep their sets with the ps2real cast.
+
+Compiles to the studio spec (scene3d, look "ps2real" or "cinematic", 4:5 letterbox band in the vertical frame, cutscene captions,
 voice preset "cutscene-monologue", music = assets/sting.wav written after `studio tts` from the real timing).
 
     python -m director.metme --demo wharton --out ~/VideoStudio/projects/met-me-wharton [--make]
@@ -66,6 +71,158 @@ DOS = {"sit", "walk", "stand", "pockets", "point", "shrug", "nod", "shake_head",
        "check_watch", "palms", "count_fingers", "give", "look", "idle", "wave", "cheer", "clap", "stretch", "eat", "selfie",
        "chat", "still", "react", "shiver"}
 PERSON_KEYS = {"at", "outfit", "hair", "skin", "glasses", "hat", "sex", "beard", "holds", "expression", "color", "pants", "hairColor"}
+
+# ---------- ps2real (runtime 46j cast, 46k look, 46l sets; docs/research/ps2-graphics.md) ----------
+# The default when the asset packs are built under ~/VideoStudio/assets/ps2 (engine/ps2assets/build.py); otherwise the
+# cutscene look above. The script vocabulary (SETS / places / outfits) stays the cutscene one: make_spec maps it.
+PS2_LOOK = "ps2real"
+PS2_SETS = {
+    "ps2_trading_lodge": ["speaker spot", "desks", "window", "heater", "couch", "bookshelf", "door"],
+    "ps2_lodge_exterior": ["meadow", "lodge", "path"],
+}
+PS2_LODGE = "ps2_trading_lodge"
+# premises whose home reads as the trading lodge (finance / office work); a mountain_house home always does
+PS2_LODGE_X = re.compile(r"(wharton|financ|bank|trad(e|er|ing)|quant|consult|\bmba\b|hedge|fund|invest|analyst|office|startup|"
+                         r"business|account|equity|venture|\bvc\b|stock|market|intern|corporate)", re.I)
+# cutscene place -> lodge place (anything not listed: the couch)
+PS2_LODGE_PLACE = {"speaker spot": "speaker spot", "table": "desks", "desk": "desks", "desks": "desks", "screen": "desks",
+                   "trading desks": "desks", "standing desk": "desks", "counter": "desks", "whiteboard": "desks", "pong table": "desks",
+                   "window": "window", "fireplace": "heater", "heater": "heater", "kitchen": "bookshelf", "bookshelf": "bookshelf",
+                   "couch": "couch", "door": "door", "elevator": "door", "meeting room": "couch"}
+# the other way, for a script that names a ps2 set when the packs are missing
+PS2_BACK = {"ps2_trading_lodge": ("mountain_house", {"desks": "table", "heater": "fireplace", "bookshelf": "kitchen"}),
+            "ps2_lodge_exterior": ("ski_slope", {"meadow": "slope", "path": "slope"})}
+# outfit -> avatar tags (engine/runtime/ps2_assets.json), best first (46j's PS2R_OUTFIT, plus the met-me outfits)
+PS2_OUTFIT = {"suit": ["suit", "business"], "blazer": ["blazer", "suit"], "quarterzip": ["sweater", "jacket"], "vest": ["vest"],
+              "track": ["hoodie", "casual"], "ski": ["outdoor", "jacket"], "polo": ["shirt", "casual"], "oxford": ["oxford", "shirt"],
+              "sweater": ["sweater"], "hoodie": ["hoodie"], "tee": ["casual", "shirt"], "dress": ["blazer", "casual"]}
+PS2_DESK_SHOT = {"angle": 140}   # desk cutaways: over the shoulder of the seated typist from behind, a static lens (a front-side
+# angle or a gliding lens ends up in the wall the wall-side desks face, test_ps2real's lodge sweep)
+SEATED_ONLY = {"type", "laptop", "sip", "phone", "take_call", "think", "laugh", "read"}   # gestures a seated ps2real body still shows
+
+
+def ps2_status():
+    """'' when every ps2real asset in the manifest is built under ~/VideoStudio/assets/ps2, else the reason (one line)."""
+    try:
+        if str(ENGINE) not in sys.path:
+            sys.path.insert(0, str(ENGINE))
+        import ps2_assets
+        man, base = ps2_assets.manifest(), ps2_assets.home()
+        missing = sorted({a.get("pack", "?") for a in man["assets"].values() if not (base / a["file"]).exists()})
+    except Exception as e:   # no manifest / unreadable: the cutscene look
+        return f"ps2real manifest unreadable ({e.__class__.__name__})"
+    return f"asset pack(s) {', '.join(missing)} not built under {base}" if missing else ""
+
+
+def _ps2_avatars():
+    if str(ENGINE) not in sys.path:
+        sys.path.insert(0, str(ENGINE))
+    import ps2_assets
+    return {k[7:]: a for k, a in ps2_assets.manifest()["assets"].items() if a.get("kind") == "avatar"}
+
+
+def ps2_models(people, seed=0):
+    """{name: avatar id} for [(name, person dict)] in order (hero first): the best outfit / sex match, never an avatar already
+    given to someone else while unused ones of any kind remain (two people never share a face)."""
+    import zlib
+    avs, used, out = _ps2_avatars(), set(), {}
+    for name, d in people:
+        sex = "f" if str(d.get("sex", "")).lower().startswith("f") else "m"
+        tags = PS2_OUTFIT.get(d.get("outfit"), [])
+
+        def score(a):
+            m = avs[a]
+            s = 10 if m.get("sex", "m") == sex else 0
+            for i, t in enumerate(tags):
+                if t in (m.get("tags") or []):
+                    s += 4 - i
+            s -= 1 if "older" in (m.get("tags") or []) else 0
+            if tags and "business" not in tags and "suit" not in tags and "blazer" not in tags and "business" in (m.get("tags") or []):
+                s -= 2   # casual clothes never come out as a business suit while a casual model is free
+            return s
+        pool = sorted(avs, key=lambda a: (-score(a), zlib.crc32(f"{seed}:{name}:{a}".encode())))
+        free = [a for a in pool if a not in used] or pool
+        out[name] = free[0]
+        used.add(free[0])
+    return out
+
+
+def _to_ps2(S):
+    """the validated script, in place, for the ps2real look: a lodge-type home (mountain_house, or any home for a finance /
+    office X) becomes the trading lodge with its places; other cutscene sets stay (the ps2real cast works in all of them)."""
+    home0 = S["home"]["set"]
+    lodge_home = home0 == "mountain_house" or (home0 in HOME_SETS and bool(PS2_LODGE_X.search(S["x"])))
+
+    def kind(k):
+        k = k or home0
+        return PS2_LODGE if (k == "mountain_house" or (lodge_home and k == home0)) else k
+
+    def place(k, p):
+        return PS2_LODGE_PLACE.get(p, "couch") if kind(k) == PS2_LODGE and p not in PS2_SETS[PS2_LODGE] else p
+    for d in [S["me"]] + list(S["people"].values()):
+        if d.get("at"):
+            d["at"] = place(home0, d["at"])
+    for ln in S["lines"]:
+        k = ln.get("set") or home0
+        if ln.get("places"):
+            ln["places"] = {n: place(k, p) for n, p in ln["places"].items()}
+        for a in ln.get("actions") or []:
+            if isinstance(a, dict) and isinstance(a.get("to"), str):
+                a["to"] = place(k, a["to"])
+        if ln.get("set"):
+            ln["set"] = kind(ln["set"])
+    S["home"]["set"] = kind(home0)
+    S["home"]["at"] = "speaker spot" if S["home"]["set"] == PS2_LODGE else S["home"]["at"]
+    return S
+
+
+def _from_ps2(S):
+    """the validated script, in place, without the ps2 sets (packs missing): their cutscene stand-ins and places."""
+    def fix(k, p):
+        return PS2_BACK[k][1].get(p, p) if k in PS2_BACK else p
+    home0 = S["home"]["set"]
+    for d in [S["me"]] + list(S["people"].values()):
+        if d.get("at"):
+            d["at"] = fix(home0, d["at"])
+    for ln in S["lines"]:
+        k = ln.get("set") or home0
+        if ln.get("places"):
+            ln["places"] = {n: fix(k, p) for n, p in ln["places"].items()}
+        for a in ln.get("actions") or []:
+            if isinstance(a, dict) and isinstance(a.get("to"), str):
+                a["to"] = fix(k, a["to"])
+        if ln.get("set") in PS2_BACK:
+            ln["set"] = PS2_BACK[ln["set"]][0]
+    if home0 in PS2_BACK:
+        S["home"]["set"] = PS2_BACK[home0][0]
+        S["home"]["at"] = fix(home0, S["home"]["at"])
+    return S
+
+
+PS2_NO_SIT = {"cart"}   # seats a Rocketbox body can't fit (the golf cart's legs go through the dash): stand there instead
+
+
+def _ps2_acts(acts, desk_ppl, seated, kind):
+    """ps2real staging of one scene's actions: everyone placed at the lodge desks sits there from the start; a seated desk
+    worker's standing gesture (present, point...) becomes typing (a seated body only shows seated / upper-body clips); no
+    sitting in seats the models don't fit."""
+    out = [a for a in acts if not (a["do"] == "sit" and a.get("to") in PS2_NO_SIT)]
+    for nm in desk_ppl:
+        if not any(a["who"] == nm and a["do"] in ("sit", "laptop") for a in out):
+            out.insert(0, {"who": nm, "do": "sit", "to": "desks", "time": 0})
+    at_desk = seated | {a["who"] for a in out if a["do"] in ("sit", "laptop") and a.get("to") == "desks"}
+    res = []
+    for a in out:
+        if a["who"] in at_desk and a["do"] not in SEATED_ONLY and a["do"] not in POSITIONAL:
+            if any(b["who"] == a["who"] and b["do"] in ("type", "laptop") for b in out):
+                continue
+            a = {"who": a["who"], "do": "type", "time": 0.3, "dur": 8}   # from the start of the scene (or the cut, after a beat)
+        res.append(a)
+    return res
+
+
+def _places(kind):
+    return SETS.get(kind) or PS2_SETS.get(kind) or []
 
 # content rules (prompts/story/metme_*.txt say the same to a writer model)
 _PROTECTED = re.compile(
@@ -142,7 +299,7 @@ def validate(script):
     if me.get("name") in people:
         errs.append("me.name is also in people")
     home = S.get("home") or {}
-    if home.get("set") not in HOME_SETS:
+    if home.get("set") not in HOME_SETS and home.get("set") != PS2_LODGE:
         errs.append(f"home.set must be one of {', '.join(HOME_SETS)} (the others are for cutaways only)")
     lines = [ln for ln in (S.get("lines") or []) if isinstance(ln, dict) and _txt(ln.get("say"))]
     if not 3 <= len(lines) <= 9:
@@ -152,7 +309,7 @@ def validate(script):
         w = check_text(ln["say"])
         if w:
             errs.append(f"line {i + 1}: {w}")
-        if ln.get("set") and ln["set"] not in SETS:
+        if ln.get("set") and ln["set"] not in SETS and ln["set"] not in PS2_SETS:
             errs.append(f"line {i + 1}: unknown set {ln['set']!r}")
         for nm in ln.get("cast") or []:
             if nm not in people and nm != me.get("name"):
@@ -172,7 +329,7 @@ def validate(script):
     S["people"] = {nm: _person(nm, d, "support") for nm, d in people.items()}
     # the hero addresses the lens from the set's "speaker spot" when it has one (a spot facing into the room with depth
     # behind it): a writer's home place can face a wall or counter, which leaves no room for the lens
-    pl = SETS[home["set"]] or ["center"]
+    pl = _places(home["set"]) or ["center"]
     hat = "speaker spot" if "speaker spot" in pl else (home["at"] if home.get("at") in pl else pl[0])   # (never a place the set lacks)
     S["home"] = {"set": home["set"], "at": hat,
                  "time": home.get("time") or "day", "cast": [n for n in (home.get("cast") or []) if n in people]}
@@ -205,10 +362,16 @@ def _time_cutaway(acts, subj, cue, i):
     return acts
 
 
-def make_spec(script, seed=0):
-    """script → studio video.json (dict). Deterministic."""
+def make_spec(script, seed=0, look=None):
+    """script → studio video.json (dict). Deterministic for a given look. look: "ps2real" | "cinematic" | None (ps2real when
+    the asset packs are built, see ps2_status(); else the cutscene look)."""
     S = validate(script)
+    ps2 = (look or (PS2_LOOK if not ps2_status() else LOOK)) == PS2_LOOK
+    S = _to_ps2(S) if ps2 else _from_ps2(S)
+    lk = PS2_LOOK if ps2 else LOOK
     me, people, home = S["me"], S["people"], S["home"]
+    models = ps2_models([(me["name"], me)] + list(people.items()), seed) if ps2 else {}
+    world_kind, seated = None, set()   # the current world's set and who sits at the lodge desks in it
     lines = S["lines"] + [{"say": S["closer"], "speaker": True, "_closer": True}]
     scenes, prev_world, prev_speaker = [], None, False
     for i, ln in enumerate(lines):
@@ -237,9 +400,18 @@ def make_spec(script, seed=0):
                 d["at"] = places.get(nm) or (home["at"] if nm == me["name"] and at_home else d.pop("at", None) or None)
                 if not d["at"]:
                     d.pop("at")
+                if nm in models:
+                    d["model"] = models[nm]
                 cast.append(d)
-            vis.update({"set": {"kind": set_k, "time": world[1]}, "look": LOOK, "castStyle": LOOK, "letterbox": LETTERBOX, "cast": cast})
+            vis.update({"set": {"kind": set_k, "time": world[1]}, "look": lk, "castStyle": lk, "letterbox": LETTERBOX, "cast": cast})
+            world_kind, seated = set_k, set()
+            desk_ppl = [c["name"] for c in cast if c.get("at") == "desks"] if ps2 and set_k == PS2_LODGE else []
+        else:
+            desk_ppl = []
         acts = [_act(a, ln.get("subject") or (names[0] if names else me["name"])) for a in (ln.get("actions") or [])]
+        if ps2:
+            acts = _ps2_acts(acts, desk_ppl, seated, world_kind)
+        seated |= {a["who"] for a in acts if a["do"] in ("sit", "laptop") and a.get("to") == "desks"}
         if speaker_line:
             # every speaker line is a to-camera address that keeps moving (a slow drift); the closer pushes in
             shot = {"shot": "address", "subject": me["name"], "camera": "push" if closer else "drift", "crossers": 0,
@@ -248,6 +420,14 @@ def make_spec(script, seed=0):
         else:
             subj = ln.get("subject") or next((n for n in names if n != me["name"]), me["name"])
             cut = {"shot": ln.get("shot") or "medium", "subject": subj, "camera": ln.get("camera") or "glide", "crossers": 0}
+            desk = ps2 and world_kind == PS2_LODGE and subj in seated
+            if desk:   # a desk cutaway in the lodge: over the shoulder of the seated typist, typing (a high wide of a wall of desks
+                # shows mostly floor)
+                if not any(a["who"] == subj and a["do"] in SEATED_ONLY for a in acts):
+                    acts.append({"who": subj, "do": "type", "time": 0.3, "dur": 8})
+                cut.update({"shot": "over_shoulder", "camera": "static", **PS2_DESK_SHOT})
+                cut.pop("side", None)
+                cut.pop("zoom", None)
             if cut["shot"] == "wide":
                 cut["height"] = WIDE_HEIGHT
             elif cut["shot"] in ("medium", "close"):   # (a full figure keeps the solver's height: in a corner it needs the room)
@@ -344,6 +524,35 @@ DEMOS = {
         ],
         "closer": "You met me at a very pre-med time in my life.",
     },
+    "finals": {
+        "x": "finals week", "title": "A very finals week time",
+        "me": {"name": "Theo", "outfit": "hoodie", "hair": "messy", "skin": 2},
+        "people": {
+            "Ines": {"outfit": "sweater", "hair": "bun", "sex": "f", "skin": 3, "at": "table"},
+            "Marco": {"outfit": "tee", "hair": "buzz", "skin": 1, "at": "counter"},
+            "Dana": {"outfit": "blazer", "hair": "ponytail", "sex": "f", "skin": 0, "glasses": True},
+            "Felix": {"outfit": "track", "hair": "curly", "skin": 4},
+        },
+        "home": {"set": "coffee_house", "at": "speaker spot", "time": "night", "cast": ["Ines", "Marco"]},
+        "lines": [
+            {"say": "Finals week, the coffee shop stopped closing.", "speaker": True},
+            {"say": "Ines retyped all her notes so they would feel new.", "shot": "medium", "subject": "Ines",
+             "places": {"Ines": "table", "Marco": "counter"}, "beat": True, "cue": "retyped",
+             "actions": [{"who": "Ines", "do": "sit", "to": "table", "time": 0}, {"who": "Ines", "do": "type", "time": 0.3, "dur": 6}]},
+            {"say": "Marco finished his fourth espresso and asked for a fifth.", "shot": "medium", "subject": "Marco",
+             "places": {"Marco": "counter", "Ines": "table"},
+             "actions": [{"who": "Ines", "do": "sit", "to": "table", "time": 0}, {"who": "Marco", "do": "sip", "cue": "fourth"},
+                         {"who": "Marco", "do": "point", "cue": "fifth"}]},
+            {"say": "Dana rehearsed her final presentation to an empty hall.", "set": "lecture", "cast": ["Dana"],
+             "places": {"Dana": "podium"}, "shot": "full", "subject": "Dana", "camera": "push",
+             "actions": [{"who": "Dana", "do": "present", "cue": "rehearsed"}]},
+            {"say": "Felix took a ten minute break on the quad.", "set": "stone_quad", "cast": ["Felix"],
+             "places": {"Felix": "bench"}, "shot": "full", "subject": "Felix", "camera": "glide",
+             "actions": [{"who": "Felix", "do": "sit", "to": "bench", "time": 0}, {"who": "Felix", "do": "phone", "cue": "break", "dur": 4}]},
+            {"say": "It lasted until dinner.", "speaker": True},
+        ],
+        "closer": "You met me at a very finals week time in my life.",
+    },
 }
 
 
@@ -362,7 +571,7 @@ SCRIPT_SCHEMA = {"type": "object", "required": ["x", "me", "home", "lines"], "pr
 def demo_for(x):
     """the built-in demo for an X ('Wharton', 'pre-med', 'premed'), or None"""
     k = re.sub(r"[^a-z]", "", str(x or "").lower())
-    return {"wharton": "wharton", "premed": "premed"}.get(k)
+    return {"wharton": "wharton", "premed": "premed", "finalsweek": "finals", "finals": "finals"}.get(k)
 
 
 def quality(script):
@@ -481,6 +690,14 @@ def project_path(p, projects):
     return Path(projects) / str(p)
 
 
+def look_line(why):
+    """the one line cmd_auto / main print about the look"""
+    if why:
+        return (f"[met-me] ps2real assets unavailable ({why}): falling back to the cutscene look "
+                f"(build them with engine/ps2assets/build.py, see docs/research/ps2-graphics.md)")
+    return "[met-me] look: ps2real (Rocketbox cast, PS2 cutscene look)"
+
+
 class MakeError(Exception):
     """studio tts / preview / make failed: one printable line."""
 
@@ -517,8 +734,10 @@ def cmd_auto(args, say=print, fail=None, projects=None, llm_backend=None, projec
         except Exception as e:
             fail(f"met-me: the writer could not produce a valid script: {e}")
         say("[met-me] script: " + " / ".join(ln["say"] for ln in script["lines"]) + " / " + script["closer"])
+    why_ps2 = ps2_status()
+    say(look_line(why_ps2))
     try:
-        spec = make_spec(script, 7)
+        spec = make_spec(script, 7, look=LOOK if why_ps2 else PS2_LOOK)
     except ValueError as e:
         fail(f"met-me: script rejected: {e}")
     projects = Path(projects or (Path.home() / "VideoStudio" / "projects"))
@@ -604,7 +823,7 @@ def flagged_scenes(d):
     return out
 
 
-STEP = {"medium": "full", "close": "medium", "full": "wide", "wide": "full", "address": "address"}
+STEP = {"medium": "full", "close": "medium", "full": "wide", "wide": "full", "address": "address", "over_shoulder": "wide"}
 
 
 def repair_scene(spec, i, rnd):
@@ -636,12 +855,12 @@ def repair_scene(spec, i, rnd):
         else:
             sh.pop("height", None)
         return f"shot {old} -> {sh['shot']}"
-    if w is not None and kind in SETS:
+    if w is not None and _places(kind):
         who = sh.get("subject")
         cast = spec["scenes"][w]["visual"]["cast"]
         c = next((c for c in cast if c.get("name") == who), None)
         used = {x.get("at") for x in cast}
-        alt = [p for p in SETS[kind] if p not in used and p != "speaker spot"]
+        alt = [p for p in _places(kind) if p not in used and p != "speaker spot"]
         if c is not None and alt and w == i:
             old = c.get("at")
             c["at"] = alt[(rnd + i) % len(alt)]
@@ -718,8 +937,10 @@ def main(argv=None):
     if not (a.demo or a.script):
         ap.error("give --demo or --script")
     script = DEMOS[a.demo] if a.demo else json.loads(Path(a.script).read_text())
+    why_ps2 = ps2_status()
+    print(look_line(why_ps2), file=sys.stderr)
     try:
-        spec = make_spec(script, a.seed)
+        spec = make_spec(script, a.seed, look=LOOK if why_ps2 else PS2_LOOK)
     except ValueError as e:
         print(f"script rejected: {e}", file=sys.stderr)
         return 2

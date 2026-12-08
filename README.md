@@ -1,8 +1,34 @@
-# Video Studio
+<h1 align="center">Video Studio</h1>
 
-A video studio that runs on your own Mac. It turns a topic, a pile of class notes, a research paper or a slide deck into a finished, narrated, animated MP4.
+<p align="center"><b>One line in, a finished video out. All on your own Mac.</b><br>
+A Claude Code plugin and a Mac app that turn a topic, class notes, a research paper or a slide deck into a narrated, animated MP4.</p>
 
-- **Narration:** Kokoro, a local text-to-speech voice.
+<p align="center">
+  <a href="docs/media/launch.mp4"><img src="docs/media/launch.gif" alt="Launch video" width="720"></a><br>
+  <sub>The launch video (click for the <a href="docs/media/launch.mp4">MP4 with sound</a>). Every clip in it was made by the studio.</sub>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#five-things-you-can-make">What it makes</a> ·
+  <a href="#the-studio-app">The app</a> ·
+  <a href="#local-mode-no-claude">Local mode</a> ·
+  <a href="#safety-in-plain-words">Safety</a> ·
+  <a href="docs/USAGE.md">Usage</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a>
+</p>
+
+## Gallery
+
+| 3D math short | PS2-style cutscene | "In this town" story | Low-poly parody |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/media/demo-math.gif" height="300"> | <img src="docs/media/demo-ps2.gif" height="300"> | <img src="docs/media/demo-town.gif" height="300"> | <img src="docs/media/demo-hustle.gif" height="300"> |
+
+<p align="center"><img src="docs/media/demo-paper.gif" width="560" alt="Paper explainer"><br><sub>Long-form: a paper explainer with cued equations, plots and captions.</sub></p>
+
+## What it is
+
+- **Narration:** Kokoro, a local text-to-speech voice, plus an optional slower, more natural local voice (Qwen3-TTS). No paid voice service.
 - **Visuals:** an HTML runtime with about 40 visual types, including equations, plots, code traces, Manim clips, 3D models and low-poly 3D scenes.
 - **Finishing:** captions and an original music bed are added, and every render goes through an automatic QA check.
 
@@ -57,10 +83,16 @@ In Claude Code, ask in plain words, or use a slash command (Claude Code may show
 
 **Shorts presets:**
 - Educational: `mathshort` (animated maths), `duo` (host + robot sidekick), `inkstory` (sourced true stories).
-- For fun: the 16 low-poly presets (`town-rule-story` "In this town…" stories, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, …) and `text-story` (a full-screen chat conversation).
+- For fun: the 16 low-poly presets (`town-rule-story` "In this town…" stories, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, …) and `met-me` ("you met me at a very … time in my life" PS2-cutscene monologues with realistic characters).
 - Retired for quality (`--style` names the replacement): the 2D stick-figure presets, `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts`, `myth-fact`, `paper-in-60`, `map-history`, `two-voice`, `rule-town-3d`, `object-faces`, `diorama-loop`, `day-in-life-parody`, `ranking-gag`, `rhythm-loop`.
 
 Comedy shorts start from *your* premise: the studio doesn't invent jokes from nothing.
+
+**Comedy scripts through Claude (optional).** Comedy shorts are written by Claude when an Anthropic API key is set, and by the local model otherwise. Add your own key with `cd ~/VideoStudio/engine && ~/VideoStudio/.venv/bin/python -m director.claude_writer --set-key`, then check it with `--check --ping`. There is a monthly spend cap, and the key never leaves your machine except to call the API.
+
+**Voices.** Kokoro is the default. The Voices page in the app has a toggle for the natural voices (Qwen3-TTS, local and free, about six times slower). Character voices are designed from written descriptions, never cloned from a person.
+
+**PS2-realistic characters.** The `met-me` style and `look: "ps2real"` use free 3D assets that are not stored in this repo: the Microsoft Rocketbox avatars (MIT) and Poly Haven props, textures and skies (CC0). Put the packs under `~/VideoStudio/assets/ps2/` and convert them once with `engine/ps2assets/build.py` (needs Blender); details are in [docs/research/ps2-graphics.md](docs/research/ps2-graphics.md). Without them the style falls back to the built-in low-poly cast.
 
 ## The Studio app
 
@@ -122,3 +154,10 @@ Without Claude:
 | Claude Code doesn't show the skills | `claude plugin list` should show `studio@videostudio`. If not: `claude plugin marketplace add <this folder>` and `claude plugin install studio@videostudio`, then start a new session |
 
 More detail: [docs/USAGE.md](docs/USAGE.md). Engine internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Credits
+
+- Voice: [Kokoro](https://github.com/hexgrad/kokoro) and Qwen3-TTS, both run locally.
+- 3D characters and animations: Microsoft Rocketbox Avatar Library (MIT License). Props, textures and skies: Poly Haven (CC0).
+- Math animation: [Manim](https://www.manim.community). Rendering: headless Chromium and ffmpeg.
+- Music and sound effects are synthesised by the engine. No stock audio is bundled.

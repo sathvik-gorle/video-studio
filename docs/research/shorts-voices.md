@@ -143,6 +143,8 @@ The `cutscene-monologue` vs references: 4–8 kHz share −25.9 dB (refs −24 t
 
 ## 3. Engines compared
 
+(Superseded for Qwen3-TTS by section 6: it is now installed as an optional local engine.)
+
 - **Kokoro-82M** (kept, default): all new presets. Exact word/phoneme durations, so captions and lip sync keep
   model timing.
 - **Phonon 31M (`ptts` 0.8.1)**: rendered Miles/Preston/Sir Bramwell/Russell through the new fx. No rate control,
@@ -188,3 +190,153 @@ https://knowyourmeme.com/memes/ai-ps2-filter · https://hooked.so/tools/low-poly
 https://www.atlascloud.ai/blog/tips/turn-photo-into-ps2-filter-character-video ·
 https://www.pcgamer.com/software/ai/google-veo-3-users-long-to-immerse-themselves-in-the-cyberpunk-world-of-their-ai-generated-videos-seemingly-forgetting-entire-videogame-genre-already-exists ·
 https://www.capcut.com/tools/text-to-speech
+
+---
+
+## 6. voice3 (2026-12-08): why the voices sound bad, clean variants, and a free natural engine
+
+### 6.1 Reference repo and the paid engine (ruled out)
+
+The user pointed at arnavjain9/study-video-studio (MIT; read only, nothing copied). Its natural voice is **Gemini
+Flash TTS through OpenRouter** (`google/gemini-3.8-flash-tts`, 30 stock voices, $9 per 1M audio tokens = 25 tokens/s
+≈ $0.0135 per audio minute on 2026-12-08: https://openrouter.ai/google/gemini-3.8-flash-tts,
+https://aistudio.google.com/docs/pricing). **Ruled out: the owner uses nothing paid except Claude.** No code, key
+handling or network calls for voice were added. Its free ideas were adopted for our local engines:
+- plain `af_heart` at speed 1.0 with 0.5 s between sentences → preset `explainer-plain`;
+- weighted Kokoro blends (`"af_heart:75,af_bella:25"` now also parses; `+` already worked);
+- a persona per voice written like casting a person, not mood words → the `persona` of the natural presets;
+- sparse inline vocal tags `<short pause> <long pause> <pause N> <breath> <sigh> <chuckle> <laugh>`: never in
+  captions; on Kokoro/Phonon/Qwen they become real silence (0.5 / 1.2 / N / 0.3 / 0.45 / 0.3 / 0.4 s);
+- per-line momentary style where the engine supports it → Qwen VoiceDesign mode (`"qmode": "design"` + line `style`).
+
+### 6.2 A/B: raw Kokoro vs our presets vs ablations vs `*-clean` (same 4 lines each)
+
+Lines: an explainer line, a story line, the town line, and the met-me closer ("…You met me at a very strange time in
+my life."). Metrics (numpy, `ab/metrics.py` in the session scratchpad): F0 SD (semitones, prosody movement),
+frame-to-frame F0 jitter (cents; "warble"), HNR (dB), whisper-large-v3-turbo WER, predicted PESQ and SI-SDR from
+torchaudio SQUIM-objective (reference-free, 16 kHz, so it cannot see band-limiting above 8 kHz), words/s.
+
+| variant | F0 SD st | jitter c | HNR dB | PESQ | SI-SDR | WER | w/s |
+|---|---|---|---|---|---|---|---|
+| cutscene: raw `am_michael` 1.0 | 4.2 | 35 | 10.0 | 3.40 | 21.7 | 0 | 2.8 |
+| cutscene: preset `cutscene-monologue` | **3.2** | 26 | 9.4 | 3.90 | 25.2 | 0 | 2.8 |
+| …preset without fx | 2.8 | 25 | 9.2 | 3.96 | 25.6 | 0 | 2.8 |
+| …preset without T/P split | 4.6 | 30 | 10.6 | 3.98 | 25.7 | 0 | 2.5 |
+| cutscene: `cutscene-monologue-clean` | 4.6 | 29 | 10.2 | 4.07 | 25.8 | 0 | 2.6 |
+| finance: raw `am_eric` | 5.0 | 34 | 13.7 | 3.34 | 25.8 | 0 | 3.3 |
+| finance: preset `finance-bro` | 5.0 | 32 | 12.4 | 3.68 | 25.0 | 0 | 3.7 |
+| finance: `finance-bro-clean` | 4.7 | 28 | 12.2 | 3.82 | 25.0 | 0 | 3.4 |
+| intern: raw `am_liam` | 4.7 | 33 | 8.9 | 3.64 | 22.8 | 0 | 3.3 |
+| intern: preset `ps2-intern` | 5.1 | 33 | **7.4** | 3.69 | 23.2 | 0 | 3.8 |
+| …preset without +2.5 st pitch | 4.6 | 28 | 7.8 | 3.66 | 23.6 | 0 | 3.6 |
+| …preset without fx | 5.0 | 35 | 8.5 | 3.66 | 23.1 | 0 | 3.8 |
+| intern: `ps2-intern-clean` | 4.8 | 25 | 10.7 | 3.64 | 21.7 | 0 | 3.3 |
+| explainer: raw `af_heart` / `explainer-plain` | 6.3 / 6.2 | 33 | 12.9 / 13.1 | 3.59 / 3.58 | 24.0 / 24.8 | 0 | 3.2 / 3.1 |
+
+Honest read:
+- **The DSP is not what breaks them.** Intelligibility is perfect everywhere (WER 0), and the predicted quality of
+  every preset is *higher* than the raw single voice (blending smooths Kokoro's single-voice quirks: PESQ 3.4 → 3.9
+  for the cutscene voice). The lo-fi chains cost a little: `ps2` crush + saturation lowers HNR by ~1–1.5 dB (a
+  slightly rougher, "hashy" sound), `bro` saturation adds high-band noise. Pitch shifting by resampling (+2.5 st on
+  the intern) moves the formants too: a smaller head, not a younger person (HNR 7.4 vs 8.9 raw, the lowest of all).
+- **What makes them sound bad is mostly prosody and Kokoro itself.** The T/P split (prosody from `am_onyx` /
+  `bm_daniel`) is designed to flatten intonation and does: the cutscene preset's F0 SD 3.2 st vs 4.6 without the
+  split. Combined with 1.9× pauses it reads as a lifeless, robotic monotone rather than "dry". Kokoro's male voices
+  are graded C+ at best and all of them warble frame to frame (jitter 25–35 cents vs 21–26 for Qwen3-TTS below).
+- No metric we can run measures naturalness directly: SQUIM-subjective (predicted MOS) gave 4.28–4.36 for every
+  variant, Kokoro and Qwen alike, so it does not discriminate and its weights were deleted. Listen to
+  `samples/voice3/` — the clean variants exist so this can be judged by ear.
+
+### 6.3 Free local engines considered (Dec 2026)
+
+| engine | licence | size | voices | verdict |
+|---|---|---|---|---|
+| **Qwen3-TTS 12Hz** (Alibaba, Jan 2026) | Apache-2.0 code + weights | 0.6B / 1.7B | VoiceDesign (text-described), CustomVoice (9 stock speakers + instructions; only 2 native English), Base (prompted) | **installed** |
+| Chatterbox / Turbo (Resemble) | MIT | 350–500M | one default voice, otherwise needs reference audio; watermark; reported retired Aug 2026 | skipped (cloning-centric) |
+| Orpheus 3B | Apache-2.0 fine-tune on Llama 3.2 (Llama licence) | 3B | 8 English presets, emotion tags | skipped (3B, licence chain, budget) |
+| Dia / Dia2 | Apache-2.0 | 1–2B | voice drifts without an audio prompt | skipped |
+| Pocket TTS (Kyutai) | CC-BY-4.0 + use terms | 100M | 26 presets from recorded voices | skipped (no evidence it beats Kokoro) |
+| Supertonic 3 | OpenRAIL-M | 99M | presets | skipped (repo archived) |
+| F5-TTS | weights CC-BY-NC | — | needs reference clip | **excluded (non-commercial)** |
+| XTTS-v2 | Coqui Public Model Licence | — | cloning | **excluded (non-commercial)** |
+| Fish Audio S2 Pro | research licence | 5B | cloning | **excluded (non-commercial)** |
+| Piper | GPL-3 engine, per-voice licences | small | presets | skipped (older sound, archived) |
+| Parler-TTS, MeloTTS, Sesame CSM, IndexTTS-2.5 | various | — | — | not pursued (older / non-commercial / cloning) |
+
+Sources: https://github.com/QwenLM/Qwen3-TTS, https://huggingface.co/Qwen (model cards, apache-2.0),
+https://www.yaps.ai/blog/best-local-tts-models (licence survey, 2026-10-10), https://micdrop.dev/blog/top-open-source-text-to-speech-models.
+
+### 6.4 What was installed (all official sources; nothing in the studio venv)
+
+| item | source | size | licence |
+|---|---|---|---|
+| venv `~/VideoStudio/tools/tts-qwen3/.venv` (Python 3.12, `qwen-tts==0.1.1`, torch 2.15.0, transformers 4.57.3, …) | PyPI | 1.37 GB installed | Apache-2.0 (qwen-tts), BSD (torch) |
+| `Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign` → `~/VideoStudio/models/qwen3-tts/` | https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign | 4.52 GB | Apache-2.0 |
+| `Qwen/Qwen3-TTS-12Hz-0.6B-Base` → same folder | https://huggingface.co/Qwen/Qwen3-TTS-12Hz-0.6B-Base | 2.52 GB | Apache-2.0 |
+| SQUIM objective weights (evaluation only) → `~/VideoStudio/models/torchhub/` | download.pytorch.org (torchaudio pipeline) | 30 MB | BSD (torchaudio) |
+| SQUIM subjective weights (evaluation only; deleted after use) | download.pytorch.org | 378 MB | BSD |
+| VOiCES reference clip used only as SQUIM-subjective's non-matching reference (never for synthesis) | download.pytorch.org/torchaudio/tutorial-assets | 109 KB | CC-BY-4.0 (VOiCES) |
+
+Total downloaded ≈ 7.8 GB (models 7.04 GB). Disk had 598 GB free. Not downloaded: 1.7B-CustomVoice (4.5 GB; would
+exceed the 8 GB budget, and only 2 of its 9 speakers are native English).
+
+### 6.5 How it is wired (`engine/voice/qwen_engine.py`, `qwen_worker.py`, `align.py`)
+
+- Presets with `"engine": "qwen"` and a `persona`. The VoiceDesign model speaks a fixed neutral reference sentence
+  in that persona once (cached in `~/VideoStudio/cache/qwen-voices/`); every line is then spoken by the 0.6B Base
+  model prompted with that **synthetic** reference ("design then clone", Qwen's documented workflow), so a
+  character keeps one voice across lines. Nothing is cloned from a person; no recordings are used as prompts.
+- The worker runs in its own venv (`python -I`), offline (`HF_HUB_OFFLINE=1`), loads local model folders only, and
+  talks JSON lines over stdin/stdout. Only the line's text, the persona and a seed are sent to it.
+- No durations come back: word times come from whisper word timestamps (`align.py`, shared with Phonon; whisper's
+  measured early bias of 85 ms / 40 ms is corrected — median word-start error vs Kokoro's own times 50 ms), with the
+  proportional fallback; phonemes are spread over each word for visemes. If whisper matches < 85 % of the words
+  the line is re-spoken once with another seed. Then the usual pause table, mastering, gating and phrase cuts.
+- No speed or pitch control (those keys are dropped from the cache key); pace comes from the persona and pauses.
+- Fallback: not installed → the preset's Kokoro `fallback` at plan time; worker error/timeout mid-run → that line is
+  rendered with the fallback and flagged in its meta, and the next run retries Qwen. One notice line:
+  `Qwen3-TTS voice unavailable (<reason>), using Kokoro`.
+- Cache keys include engine, persona, seed, qmode and the design-mode line style.
+- Lip-sync QA on a real met-me short (`2026-12-08-met-me-startup-2` re-voiced with `natural-cutscene`):
+  lip sync PASS (worst corr 0.64; the Kokoro original 0.68), motion and framing PASS; captions use the aligned
+  word times.
+
+### 6.6 Natural presets and measurements (same 4 lines)
+
+Personas are in `presets.py`; voices are text-described (VoiceDesign), so there is no stock-voice list to pick from.
+
+| preset | fallback | F0 med Hz | F0 SD st | jitter c | PESQ | SI-SDR | WER |
+|---|---|---|---|---|---|---|---|
+| natural-cutscene | cutscene-monologue | 121 | 4.6 | 25 | 4.08 | 28.9 | 0 |
+| natural-explainer | explainer-plain | 198 | 5.9 | 23 | 3.79 | 28.3 | 0 |
+| natural-guide | explainer-male | 111 | 3.8 | 21 | 4.02 | 28.5 | 0 |
+| natural-host (first persona; retuned to ~240 Hz) | duo-host | 276 | 4.9 | 26 | 3.68 | 24.5 | 0.01 |
+| natural-finance-bro | finance-bro | 162 | 6.5 | 26 | 4.03 | 29.6 | 0 |
+| natural-intern | ps2-intern | 153 | 5.2 | 26 | 4.02 | 29.6 | 0 |
+| natural-town-narrator | town-narrator | 103 | 3.1 | 21 | 3.92 | 28.3 | 0 |
+| natural-mockumentary | mockumentary | 110 | 4.2 | 26 | 3.91 | 27.6 | 0 |
+
+vs Kokoro presets: jitter 21–26 vs 25–35 cents, predicted SI-SDR +3–5 dB, PESQ equal or higher, prosody movement
+in the same range but without the forced flattening. Speed on the M5 Pro: Kokoro 0.13 s per second of audio;
+Qwen3-TTS 0.8 s/s uncontended and 1.4–2.3 s/s while another GPU job (a 27B local LLM) ran, plus ~0.4 s/s for the
+whisper alignment and a one-off ~10 s per new persona. A 30 s short ≈ 25–60 s of voice synthesis; 20 min of
+long-form ≈ 16–45 min.
+
+**Decision:** the measurable gains are artefact proxies, not a naturalness score, and the engine is ~6× slower,
+so Kokoro stays the default. The natural presets are options; `prefs.json` `{"defaults": {"voice_natural": true}}`
+(toggle on the app's Voices page) or `STUDIO_VOICE_NATURAL=1` makes the shorts styles use them
+(`presets.for_style`). Flip it after listening.
+
+### 6.7 Samples (`samples/voice3/`)
+
+`<group>/<line>__<n>-<engine>-<kind>-<preset>.wav`, lines `explain`, `story`, `town`, `metme`; `n`: 1 raw Kokoro stock
+voice, 2 current preset, 3 clean/plain variant, 4 Qwen3-TTS natural preset. Groups: `cutscene-monologue` (+
+`metme-full__*` with vocal tags), `finance-bro`, `intern`, `explainer`, `town-narrator`, `mockumentary`,
+`dialogue-pair`. Videos: `met-me-video__2-kokoro-preset-cutscene-monologue.mp4` vs
+`met-me-video__4-qwen3-natural-cutscene.mp4` (same short, only the voice differs).
+
+Re-make the natural samples: `cd engine && ~/VideoStudio/.venv/bin/python -m voice.qwen_engine --samples <dir>
+[--only natural-cutscene,natural-intern]`; install check: `python -m voice.qwen_engine --check`.
+Re-create the install: `uv venv --python 3.12 ~/VideoStudio/tools/tts-qwen3/.venv && uv pip install --python
+~/VideoStudio/tools/tts-qwen3/.venv/bin/python qwen-tts==0.1.1`, then download the two Qwen repos above into
+`~/VideoStudio/models/qwen3-tts/<repo name>/` (huggingface_hub `snapshot_download(..., local_dir=...)`).
