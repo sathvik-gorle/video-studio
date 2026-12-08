@@ -17,7 +17,7 @@ import numpy as np
 
 from . import dsp, normalize, presets
 
-VERSION = "voice2-1"
+VERSION = "voice2-2"
 SR = 24000
 
 # Oculus/ARKit-style 15-viseme classes for lip sync (F-FACE). Symbols are Kokoro's IPA tokens.
@@ -45,6 +45,47 @@ def pause_table(cfg, override=None):
     return {k: round(v * m, 4) for k, v in t.items()}
 
 
+def _speakable(t):
+    return bool(re.search(r"[^\W_]", t))
+
+
+def model_text(say, spoken):
+    """The text the model reads, with exactly one whitespace token per spoken word. The normaliser's `say` keeps
+    some multi-word spans as one token ("non-negative", "state-of-the-art", "e^{i pi }"); when its token count
+    differs from the spoken-word count, rebuild it from the spoken words, keeping the punctuation that follows
+    each word. Lines whose counts already agree are returned unchanged (stable cache keys)."""
+    if len([t for t in say.split() if _speakable(t)]) == len(spoken):
+        return say
+    out, pos, low = [], 0, say.lower()
+    for i, w in enumerate(spoken):
+        at = low.find(w.lower(), pos)
+        end = at + len(w) if at >= 0 else pos
+        nxt = low.find(spoken[i + 1].lower(), end) if i + 1 < len(spoken) else len(say)
+        gap = say[end:nxt if nxt >= 0 else end]
+        tail = "".join(c for c in gap if c in ",.;:!?…—")
+        tail = re.sub(r"\.{2,}", "…", tail)[:2]
+        out.append(w + tail)
+        pos = end if at >= 0 else pos
+    return " ".join(out)
+
+
+def fit_items(items, n, words=None):
+    """Force a phoneme item list to n entries (never fails): split the longest items or merge the shortest
+    neighbours. Timing inside the affected words becomes proportional to their phonemes."""
+    items = [list(x) for x in items] or [["ə", ""]]
+    while len(items) > n:
+        k = min(range(len(items) - 1), key=lambda i: len(items[i][0]) + len(items[i + 1][0]))
+        items[k] = [items[k][0] + items[k + 1][0], items[k + 1][1]]
+        del items[k + 1]
+    while len(items) < n:
+        k = max(range(len(items)), key=lambda i: len(items[i][0]))
+        core, tail = items[k]
+        cut = max(1, len(core) // 2)
+        a, b = core[:cut], core[cut:] or "ə"
+        items[k:k + 1] = [[a, ""], [b, tail]]
+    return items
+
+
 def plan_line(text, cfg, lexicon=None, pauses_override=None, model_id=None, phrase_texts=None):
     """Everything that determines the audio of one line, plus its cache key and the phrase split.
     `text` may contain markup (*emphasis*, [beat], [pause 0.4]); phrase_texts are the caption phrases of the
@@ -55,6 +96,8 @@ def plan_line(text, cfg, lexicon=None, pauses_override=None, model_id=None, phra
     counts = [len(p.split()) for p in phrase_texts]
     if sum(counts) != len(clean.split()):
         raise ValueError("phrases do not cover the line")
+    words = [w for w in words if _speakable(w[0])]  # stray quotes/marks are not words the model can time
+    say = model_text(say, [w[0] for w in words])
     ipa = {i: w[2] for i, w in enumerate(words) if w[2]}
     used_lex = sorted({k for k in (lexicon or {}) if re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", clean)})
     keycfg = {k: cfg[k] for k in ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lead", "lang") if cfg.get(k) is not None}
@@ -166,9 +209,11 @@ def render_line(job, threads=None, engine=None, raw_dir=None):
     if hit:
         pass
     elif phonon:  # stock catalog voice; speed only shapes the pause model, pitch shifts also change tempo
-        swords = [w for w in job["say"].split() if re.search(r"[A-Za-z0-9']", w)]
-        if len(swords) != n:
-            raise RuntimeError(f"word split mismatch ({len(swords)} vs {n}): {job['say'][:80]}")
+        swords = [w for w in job["say"].split() if re.search(r"[^\W_]", w)]
+        if len(swords) != n:  # cannot happen after model_text(); never abort a render over it
+            import sys
+            print(f"[voice] warning: word split {len(swords)} vs {n}, proportional timing: {job['say'][:60]}", file=sys.stderr)
+            swords = (swords + swords[-1:] * n)[:n] if len(swords) < n else swords[:n - 1] + [" ".join(swords[n - 1:])]
         items = [["", re.sub(r"^.*?([,.;:!?…—]*)$", r"\1", w)] for w in swords]
         audio, spans, phones = phonon_engine.synth(job["say"], [re.sub(r"[^\w']", "", w) for w in swords], cfg.get("voice"), engine=eng)
         ratio = 1.0 if abs(ratio - 1) < 1e-4 else ratio
@@ -305,11 +350,16 @@ def render_line(job, threads=None, engine=None, raw_dir=None):
             s1 = spans[idx[-1]][1] - a
         else:
             s0, s1 = 0, len(clip)
-        words = []
+        words = []  # one entry per display word; unspoken ones (emoji, dashes) get a zero-length slot in place
         for d in dws:
             ws = [spans[i] for i in idx if dmap[i] == d]
             if ws:
-                words.append([_tok(job["display"][d]), round((ws[0][0] - a - s0) / SR, 4), round((ws[-1][1] - a - s0) / SR, 4)])
+                t0, t1 = round((ws[0][0] - a - s0) / SR, 4), round((ws[-1][1] - a - s0) / SR, 4)
+            else:
+                t0 = t1 = words[-1][2] if words else 0.0
+            if words and t0 < words[-1][2]:
+                t0 = words[-1][2]; t1 = max(t1, t0)
+            words.append([_tok(job["display"][d]), t0, t1])
         ph = []
         pend = None
         for p, s, e, w in phones:

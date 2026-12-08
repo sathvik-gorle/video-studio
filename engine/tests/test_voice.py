@@ -214,6 +214,56 @@ else:
           and glue.line_cfg({"engine": "phonon", "voice": "Easton"})["engine"] == "phonon",
           "a Kokoro voice id under a phonon default uses Kokoro")
 
+    # ------------------------------------------------------------------------- awkward text never aborts a render
+    AWKWARD = [
+        "That argument needs every road to have a non-negative length.",
+        "Pick 3-4 options, then test them.",
+        "This is a state-of-the-art, end-to-end model.",
+        "They raised $4.5M in 2024, about 37% more than planned.",
+        "Merge sort runs in O(n log n) time, not O(n^2).",
+        "Euler's identity says e^{iπ} + 1 = 0.",
+        "Read the docs at https://example.com/docs/v2?x=1 before you start.",
+        "Wait — that's not how any of this works.",
+        "She said \"no way\" and walked off.",
+        "So... what now?",
+        "This is fine 🔥🔥 totally fine 🙂",
+        "Use and/or with care, and/or not at all.",
+        "The well-known self-driving car didn't stop.",
+        "It's the user's job, isn't it? Rock 'n' roll!",
+        "Call 1-800-555-0199 between 9:30am and 5pm.",
+        "Version 3.11.2 fixed bug #4512 on 12/05/2026.",
+        "x = (a + b) / 2, where a, b ∈ ℝ.",
+        "The C++ and C# APIs return JSON over HTTP/2.",
+        "Temperatures hit -40°C, which is also -40°F.",
+        "A 1080p, 60fps video at 8 Mbps is about 3.6 GB/hour.",
+        "He scored 3/10... then 10/10!",
+        "The ratio is 16:9 — or 4:3 — depending on the screen.",
+        "Is it GIF or GIF? Nobody knows ¯\\_(ツ)_/¯",
+        "Email me@site.io or ping @handle on X.",
+        "The year-over-year growth was 2.5x, not 25x.",
+        "Mid-2020s AI-generated, LLM-based tools — wow — are every-where.",
+        "Step 1: open the app. Step 2: tap 'Settings'. Done!",
+        "#1 tip: don't panic — just breathe…",
+    ]
+    bad = []
+    for s_ in AWKWARD:
+        disp = s_.split()
+        cut = max(1, len(disp) // 2)
+        phr = [" ".join(disp[:cut]), " ".join(disp[cut:])] if len(disp) > 1 else [s_]
+        try:
+            res_ = render.render_line(glue.plan({}, s_, {"preset": "explainer"}, phr), engine=eng)
+            for (clip_, meta_, words_), pt in zip(res_, phr):
+                ts = [t for w in words_ for t in w[1:]]
+                if len(words_) != len(pt.split()) or any(b < a - 1e-6 for a, b in zip(ts, ts[1:])) or not len(clip_):
+                    bad.append((s_, pt, len(words_), len(pt.split())))
+        except Exception as ex:
+            bad.append((s_, repr(ex)))
+    check(not bad, f"{len(AWKWARD)} awkward sentences render with one monotonic word time per display word {bad[:3]}")
+    ph = render.model_text(*(lambda s_, w_: (s_, [x[0] for x in w_]))(*normalize.spoken("a non-negative, state-of-the-art test.")))
+    check(ph.split() == ["a", "non", "negative,", "state", "of", "the", "art", "test."], f"model text splits hyphenated words: {ph!r}")
+    check(len(render.fit_items([["ab", ""], ["cdef", "."]], 4)) == 4 and len(render.fit_items([["a", ""], ["b", ""], ["c", "."]], 1)) == 1,
+          "fit_items forces any phoneme list to the word count")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)

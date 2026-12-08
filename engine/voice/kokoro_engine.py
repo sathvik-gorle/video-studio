@@ -102,7 +102,7 @@ class KokoroEngine:
     def phoneme_words(self, say, nwords, lang="en-us", ipa=None):
         """[(phonemes, punct)] aligned one-to-one with the say text's words. Whole-text phonemization keeps espeak's
         function-word reductions; clauses (then single words) are redone only where espeak merges or splits words."""
-        words = [w for w in say.split() if re.search(r"[A-Za-z0-9']", w)]
+        words = [w for w in say.split() if re.search(r"[^\W_]", w)]
         items = self._items(self._ph(say, lang))
         if len(items) != len(words):
             items = []
@@ -114,20 +114,25 @@ class KokoroEngine:
                     clause = []
             if clause:
                 items += self._clause(" ".join(clause), lang)
-        if len(items) != nwords:
-            raise RuntimeError(f"phoneme/word alignment failed ({len(items)} vs {nwords}): {say[:80]}")
+        if len(items) != nwords:  # never abort a render: proportional timing inside this line, with a warning
+            import sys
+            print(f"[voice] warning: phoneme/word count {len(items)} vs {nwords}, proportional timing: {say[:60]}",
+                  file=sys.stderr)
+            from .render import fit_items
+            items = fit_items(items, nwords)
         for i, p in (ipa or {}).items():
-            items[i][0] = p
+            if 0 <= i < len(items):
+                items[i][0] = p
         return items
 
     def _clause(self, text, lang):
-        words = [w for w in text.split() if re.search(r"[A-Za-z0-9']", w)]
+        words = [w for w in text.split() if re.search(r"[^\W_]", w)]
         items = self._items(self._ph(text, lang))
         if len(items) == len(words):
             return items
         out = []
         for w in text.split():
-            if not re.search(r"[A-Za-z0-9']", w):
+            if not re.search(r"[^\W_]", w):
                 if out:
                     out[-1][1] += w
                 continue
