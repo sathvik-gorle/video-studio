@@ -7,7 +7,9 @@
 // Everything on screen is a pure function of the page time; extras, blinks and cycles use seeded phases only.
 // Uses the vendored three.js (loaded only when a scene3d exists) with its own WebGL renderer; every frame is drawn
 // into the shared canvas and copied into the scene's own 2D canvas (so cross-fades between shots work).
-const S3 = { renderer: null, err: null, chains: null, mats: new Map(), geos: new Map(), grad: null, cast: new Map(), warned: new Set() };
+const S3 = { renderer: null, err: null, chains: null, mats: new Map(), geos: new Map(), grad: null, cast: new Map(), warned: new Set(), comp: [], shotList: [], events: null };
+// debug: per-shot composition reports to the console, failures to window.__errors ("debug": true or {"scene3d": true} at video level, or on a visual)
+const S3_DEBUG = !!(SPEC.debug === true || (SPEC.debug && SPEC.debug.scene3d) || (SPEC.scenes || []).some(x => x && x.visual && x.visual.type === 'scene3d' && x.visual.debug));
 const s3warn = m => { if (!S3.warned.has(m)) { S3.warned.add(m); (window.__errors || []).push('scene3d: ' + m); } };
 // three.js always comes from the fixed vendored path through model3d's hardened loadScript (never from the spec)
 PRELOAD.push(async () => {
@@ -16,6 +18,9 @@ PRELOAD.push(async () => {
   try { if (!(window.THREE && window.THREE.BoxGeometry)) await (window.__s3load = window.__s3load || loadScript(M3D_LIB)); }
   catch (e) { S3.err = `three.js missing (${M3D_LIB}) — rebuild with \`studio build\``; s3warn(S3.err); return; }
   if (!window.THREE.BoxGeometry) { S3.err = 'the vendored three.js build is too old for scene3d'; s3warn(S3.err); }
+  // SFX: add scene3d events to the page's event export (rig2d/chat define window.__sfxEvents at load; this runs after)
+  const prev = window.__sfxEvents;
+  window.__sfxEvents = () => { let a = []; try { a = prev ? prev() : []; } catch (e) { } let b = []; try { b = s3SfxEvents(); } catch (e) { console.error(e); } return a.concat(b).sort((x, y) => x.t - y.t); };
 });
 { const st = document.createElement('style'); st.textContent = `
 .s3-cv{position:absolute;inset:0;width:100%;height:100%;display:block}

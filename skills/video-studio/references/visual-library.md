@@ -148,9 +148,9 @@ For-fun vertical shorts. Characters are original and drawn by code: never copy a
             {"who":"pip","say":"I named it."},{"who":"dot","say":"You named the pizza."},{"who":"pip","say":"Gerald."}],
    "pause":4.0,
    "visual":{"type":"rig2d","set":"kitchen",
-    "cast":[{"id":"pip","name":"Pip","style":"stick","color":"#e4572e","hat":"cap","x":170},
-            {"id":"dot","name":"Dot","style":"stick","color":"#2e86ab","hair":"bun","x":-130,"expression":"bored"}],
-    "props":[{"id":"slice","kind":"pizza","x":-250,"y":138},{"id":"peel","kind":"peel","held_by":"dot"}],
+    "cast":[{"id":"pip","name":"Pip","style":"stick","color":"#e4572e","hat":"cap","x":105},
+            {"id":"dot","name":"Dot","style":"stick","color":"#2e86ab","hair":"bun","x":-105,"expression":"bored"}],
+    "props":[{"id":"slice","kind":"pizza","x":-205,"y":138},{"id":"peel","kind":"peel","held_by":"dot"}],
     "actions":[
      {"who":"pip","do":"say","text":"Okay. House rule."},{"who":"pip","do":"point","target":"slice"},
      {"who":"pip","do":"say","text":"Nobody touches the last slice."},

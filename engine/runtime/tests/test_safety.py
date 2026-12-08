@@ -24,6 +24,11 @@ OK = [  # (expr, params, x, expected)
 ]
 BAD = ["constructor.constructor('window.__pwned=1')()", "alert(1)", "x; window.__pwned=1", "Math.sin(x)", "this", "x.constructor",
        "__proto__", "(()=>1)()", "`${1}`", "x[0]", "sin", "1 +", "foo(x)", "toString(x)", "valueOf"]
+BAD_SRC = ["/etc/passwd", "file:///etc/passwd", "http://example.com/x.png", "//example.com/x.png", "data:image/svg+xml,<svg/>",
+           "assets/../../secret.png", "assets\\x.png", "javascript:alert(1)", "../assets/x.png", "assets/.hidden/../x.png", "assets//evil.com/x.png"]
+
+PRICES = [("$5 and $10", 0), ("$1,200 at 5%", 0), ("$5-$10 range", 0), ("Revenue rose from $1.2B to $3.4B", 0), ("price: $5,$10,$15", 0),
+          ("$1,200 × 1.05 = $1,260", 0), ("a $5 fee (or $10) for $x$ items", 1), ("$e^{rt}$ with $1,000 invested", 1), ("$2^n$ grows", 1)]
 
 def main():
     fails = 0
@@ -52,8 +57,27 @@ def main():
         f.write_text(page_html(spec_with(hv, allowScripts=True)))
         pg.goto(f.as_uri()); pg.wait_for_function("window.__ready===true"); pg.evaluate("async()=>{await window.seek(1)}"); pg.wait_for_timeout(300)
         if pg.evaluate("window.__pwned") != 2: fails += 1; print("FAIL allowScripts did not run js")
+        # media sources: only assets/… loads; everything else is refused, logged, and never requested
+        reqs = []; pg.on("request", lambda r: reqs.append(r.url))
+        def media(v):
+            f.write_text(page_html(spec_with(v))); reqs.clear()
+            pg.goto(f.as_uri()); pg.wait_for_function("window.__ready===true"); pg.evaluate("async()=>{await window.seek(1)}")
+            return pg.evaluate("[window.__errors, [...document.querySelectorAll('#stage img')].map(i => i.getAttribute('src')).filter(Boolean)]"), [u for u in reqs if not u.endswith("a.html")]
+        for bad in BAD_SRC:
+            for v in ({"type": "image", "src": bad}, {"type": "figure", "src": bad}, {"type": "page", "src": bad}, {"type": "page", "image": bad, "source": "../../x", "page": 1}):
+                (errs, srcs), net = media(v)
+                if srcs or net or not any("refused src" in e for e in errs): fails += 1; print("FAIL media src", v, srcs, net, errs)
+        for v in ({"type": "image", "src": "assets/x.png"}, {"type": "figure", "src": "assets/figures/f-1.png"}, {"type": "page", "source": "notes", "page": 3}):
+            (errs, srcs), net = media(v)
+            if len(srcs) != 1 or any("refused" in e for e in errs): fails += 1; print("FAIL good media src", v, srcs, errs)
+        # finance prose: dollar amounts are never typeset as math; real $…$ still is
+        for txt, want in PRICES:
+            f.write_text(page_html(spec_with({"type": "statement", "text": txt})))
+            pg.goto(f.as_uri()); pg.wait_for_function("window.__ready===true"); pg.evaluate("async()=>{await window.seek(2)}")
+            n = pg.evaluate("document.querySelectorAll('#stage .katex').length")
+            if n != want: fails += 1; print("FAIL math parse", repr(txt), n, "!=", want)
         b.close()
-    print(f"{len(OK) + len(BAD) + 3} checks, {fails} failed"); sys.exit(1 if fails else 0)
+    print(f"{len(OK) + len(BAD) + 3 + 4 * len(BAD_SRC) + 3 + len(PRICES)} checks, {fails} failed"); sys.exit(1 if fails else 0)
 
 if __name__ == "__main__":
     main()

@@ -227,6 +227,10 @@ function s3SetTown(K, set) {
   [[-6, 1], [12, 1], [20, -1], [-28, -1], [34, 1]].forEach(([bx, sd]) => s3Bench(K, sc, bx, sd * 5.0, sd > 0 ? Math.PI : 0, { y: .08, place: 'street' }));
   const carCols = [pal.awn[0], pal.awn[1], pal.awn[2], pal.cloth[5], pal.walls[1], pal.awn[3]];
   [[-36, 1], [-4.5, 1], [19, 1], [-22, -1], [12, -1], [36, -1], [44, 1]].forEach(([cx, sd], i) => s3Car(K, sc, cx, sd * 2.25, sd > 0 ? -Math.PI / 2 : Math.PI / 2, carCols[i % carCols.length]));
+  // one car drives through town on a fixed (loop-snapped) period: life in the background, and a 'vehicle' sound event
+  if (set.traffic !== false) { const ns = Wd.solids.length, no = Wd.occ.length, mc = s3Car(K, sc, 0, -1.45, Math.PI / 2, carCols[3 % carCols.length]); Wd.solids.length = ns; Wd.occ.length = no;
+    const veh = { P: Wd.per(17), ph: .23, x0: -62, x1: 62, z: -1.45 }; Wd.vehicles = [veh]; Wd.movers = [mc];
+    Wd.anims.push(t => { mc.position.x = veh.x0 + (veh.x1 - veh.x0) * frac(t / veh.P + veh.ph); }); }
   [[-11, 5.0, 'trash'], [3.5, -5.0, 'hydrant'], [13, 5.0, 'mail'], [-30, -5.0, 'trash'], [29, 5.0, 'hydrant']].forEach(([x, z, k]) => { const g = K.grp(sc, x, .08, z); if (k === 'trash') { K.cyl(g, pal.metal, .3, .9, 0, .45, 0, 8); K.cyl(g, s3dark(pal.metal, .2), .33, .08, 0, .92, 0, 8); } else if (k === 'hydrant') { K.cyl(g, '#d4574e', .16, .6, 0, .3, 0, 8); K.sph(g, '#d4574e', .17, 0, .62, 0); K.box(g, '#d4574e', .42, .1, .1, 0, .4, 0); } else { K.cyl(g, pal.metal, .05, 1.0, 0, .5, 0, 6); K.cham(g, pal.awn[1], .45, .4, .6, 0, 1.15, 0); } s3Bake(K, g); });
   Wd.lanes = { kind: 'loop', xs: [-21, 27], zs: [3.75, 4.55], y: .08 };
   Wd.home = Wd.places.street.p;
@@ -317,7 +321,7 @@ function s3SetRoom(K, set) {
   }
   s3Furn(K, sc, 'door', w / 2 + (dio ? -1e3 : 0), d / 2 - 1.4, -Math.PI / 2);
   Wd.groundY = () => 0;
-  Wd.room = { w, d, h, dio };
+  Wd.room = { w, d, h, dio, kind };
   Wd.home = [0, .5];
   // the warm practical light of the room
   if (Wd.tod.lit > .3) { const pl = new K.T3.PointLight(new K.T3.Color('#ffc98a'), 1.6 * Wd.tod.lit, 9, 1.6); pl.position.set(w / 2 - 1, 1.6, B + .8); sc.add(pl); }

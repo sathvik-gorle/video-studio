@@ -3,10 +3,21 @@ const IMGSIZE = new Map(); // src -> {w, h}, filled before __ready
 // Paged renders live in render/pages/; assets are relative to render/. Without a <base> element, rebase relative URLs.
 const ASSET_BASE = SPEC._assetBase ?? (document.baseURI === location.href && /\/pages\/[^/]+\.html$/.test(location.pathname) ? '../' : '');
 const assetUrl = src => !src || !ASSET_BASE || /^([a-z]+:|\/|#)/i.test(src) ? src : ASSET_BASE + src;
-function setSrc(img, src) { if (img.__src !== src) { img.__src = src; img.__ok = false; img.src = assetUrl(src); } }
+// Media sources are DATA from the spec (possibly written from untrusted sources): only files the engine copied into
+// render/assets/ load — no absolute paths, schemes (http:, file:, data:), //host, backslashes or '..'.
+const SAFE_SRC = /^assets\/[A-Za-z0-9_][A-Za-z0-9_./-]*$/;
+const refusedSrc = new Set();
+function safeSrc(src, what = 'media') {
+  if (src == null || src === '') return null;
+  const s = String(src);
+  if (SAFE_SRC.test(s) && !s.includes('..')) return s;
+  if (!refusedSrc.has(s)) { refusedSrc.add(s); (window.__errors || []).push(`${what}: refused src "${s.slice(0, 80)}" (must be a file under assets/)`); }
+  return null;
+}
+function setSrc(img, src) { if (img.__src !== src) { img.__src = src; img.__ok = false; if (src) img.src = assetUrl(src); else img.removeAttribute('src'); } }
 function imgDims(src, v) { if (v && v.w && v.h) return { w: v.w, h: v.h }; return IMGSIZE.get(src) || { w: 1600, h: 1000 }; }
-function pageSrc(v) { return v.src || v.image || `assets/pages/${v.source}-${v.page}.jpg`; }
-function clipSrc(v, i) { const n = (v.start ?? 1) + i; return String(v.frames).replace(/%0?(\d*)d/, (m, w) => String(n).padStart(+w || 0, '0')); }
+function pageSrc(v) { return safeSrc(v.src, 'page') || safeSrc(v.image, 'page') || (v.source != null ? safeSrc(`assets/pages/${v.source}-${v.page}.jpg`, 'page') : null); }
+function clipSrc(v, i) { const n = (v.start ?? 1) + i; return safeSrc(String(v.frames).replace(/%0?(\d*)d/, (m, w) => String(n).padStart(+w || 0, '0')), 'clip'); }
 
 // camera: zoom regions given in % of the content box
 function cameraTrack(sc, v, firstAt = .9) {
@@ -38,7 +49,7 @@ function fitBox(VW, VH, iw, ih, mode = 'contain', pad = 0) {
 S.image = (root, v, sc, ctx) => {
   root.classList.add('full');
   const frame = h('div', 'kb-img', root);
-  const img = h('img', 'kb-el', frame); img.alt = ''; setSrc(img, v.src); ctx.img(img);
+  const img = h('img', 'kb-el', frame); img.alt = ''; setSrc(img, safeSrc(v.src, 'image')); ctx.img(img);
   const shade = h('div', 'kb-shade ' + (v.shade || 'bottom'), root);
   const box = h('div', 'kb-text', root);
   const t = v.title ? h('h2', 'kb-title', box, rich(v.title)) : null;
@@ -76,7 +87,7 @@ S.clip = (root, v, sc, ctx) => {
     setSrc(img, clipSrc(v, k));
     const kn = v.loop ? (k + 1) % count : k + 1;
     if (kn < count && !img.__pre) { img.__pre = new Image(); }
-    if (img.__pre && kn < count) { const nx = clipSrc(v, kn); if (img.__pre.__s !== nx) { img.__pre.__s = nx; img.__pre.src = assetUrl(nx); } }
+    if (img.__pre && kn < count) { const nx = clipSrc(v, kn); if (nx && img.__pre.__s !== nx) { img.__pre.__s = nx; img.__pre.src = assetUrl(nx); } }
     if (framed) setOp(vp, E.outCubic(P(lt, .05, .35)));
     if (cap) inUp(cap, E.outCubic(P(lt, .5, .5)), 10);
   };
@@ -132,7 +143,7 @@ S.figure = (root, v, sc, ctx) => {
   const calls = v.callouts || [];
   const legend = calls.some(c => c.text);
   const row = h('div', 'fg-row' + (legend ? ' has-legend' : ''), root);
-  const z = zoomStage(row, v, sc, ctx, v.src, { cls: 'figure', firstAt: 1.5 });
+  const z = zoomStage(row, v, sc, ctx, safeSrc(v.src, 'figure'), { cls: 'figure', firstAt: 1.5 });
   const lg = legend ? h('div', 'fg-legend', row) : null;
   const times = revealTimes(calls, sc, { lead: 1.0 });
   const cs = calls.map((c, i) => {

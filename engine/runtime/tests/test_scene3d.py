@@ -84,6 +84,20 @@ def main():
         # rule: extras carry fish, the exception (Milo) does not
         held = pg.evaluate("(()=>{const W=window.__s3.chains[0].W; return W.chars.filter(c=>c.kind==='person').map(c=>[c.name, c.extra, c.props.some(p=>p.item==='fish')])})()")
         check(all(h[2] for h in held if h[1]) and not next(h for h in held if h[0] == "Milo")[2], f"crowd rule/exception wrong: {held}")
+        # 4b. composition (debug mode): every shot keeps its subject in the safe area, facing the lens, face uncovered
+        spec, tl = spec_of(TOWN); spec["debug"] = {"scene3d": True}
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        for sh in pg.evaluate("window.__s3.shotList"): pg.evaluate(f"async()=>{{await window.seek({sh['t']})}}")
+        comp = pg.evaluate("window.__s3.comp")
+        check(len(comp) >= 3, f"composition reports missing: {comp}")
+        check(all(r["ok"] for r in comp), f"composition failed: {[r for r in comp if not r['ok']]}")
+        check(not any("composition" in e for e in pg.evaluate("window.__errors")), "composition errors reported")
+        # 4c. sfx events for engine/sfx.py: same shape as rig2d's (t, name, gain), with crowd bed and footsteps on a surface
+        ev = pg.evaluate("window.__sfxEvents ? window.__sfxEvents() : []")
+        kinds = {e.get("kind") for e in ev}
+        check(all(isinstance(e.get("t"), (int, float)) and e.get("name") and "gain" in e for e in ev), f"bad event shape: {ev[:3]}")
+        check({"crowd", "footstep"} <= kinds and all(e.get("surface") for e in ev if e.get("kind") == "footstep"), f"missing scene3d events: {kinds}")
+        check(ev == sorted(ev, key=lambda e: e["t"]) and ev == pg.evaluate("window.__sfxEvents()"), "events not sorted/deterministic")
         # 5. sloppy script still plays (unknown verbs degrade, bad targets ignored)
         spec, tl = spec_of(SLOPPY)
         pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)

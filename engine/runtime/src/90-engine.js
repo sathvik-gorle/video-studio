@@ -8,6 +8,7 @@ stage.classList.add('theme-' + THEME);
 [['accent', '--acc'], ['accent2', '--acc2'], ['bgColor', '--bg'], ['fg', '--fg'], ['font', '--font-display'], ['bodyFont', '--font-body']].forEach(([k, n]) => { if (themeSpec[k]) stage.style.setProperty(n, themeSpec[k]); });
 const BG = BG_ALIASES[themeSpec.bg] || themeSpec.bg || THEME_META[THEME].bg || 'flat';
 if (SPEC.density) stage.classList.add('density-' + SPEC.density);
+if (BG === 'ruled' || BG === 'ledger') stage.classList.add('bg-margin');   // chrome sits right of the red margin rule
 
 // ---------- background (static: painted once) ----------
 const bgCanvas = h('canvas', 'bg', stage); bgCanvas.width = W; bgCanvas.height = H;
@@ -82,7 +83,9 @@ const CH = SPEC.chrome || {};
 const capStyle = SPEC.captions === false || SPEC.captionStyle === 'none' ? 'none' : ({ '': VERT ? 'bold' : 'subtle', boxed: 'karaoke' }[SPEC.captionStyle ?? ''] ?? SPEC.captionStyle);
 const capEl = capStyle === 'none' ? null : h('div', 'captions cap-' + capStyle, stage);
 const progMode = SPEC.progress === false || CH.progress === false ? null : (CH.progress || (CHAPTERS.length > 1 ? 'chapters' : 'bar'));
-const prog = progMode ? h('div', 'chrome-progress ' + progMode, stage) : null;
+// SPEC._progressOverlay (set by the engine): the bar is NOT drawn in the page — the engine composites it at assembly
+// (engine/runtime/overlay.py) from real chapter timings, so render units never depend on absolute time.
+const prog = progMode && !SPEC._progressOverlay ? h('div', 'chrome-progress ' + progMode, stage) : null;
 const segs = prog ? (progMode === 'chapters' ? CHAPTERS : [{ title: '', start: 0, end: TOTAL }]).map(c => { const s = h('div', 'cp-seg', prog); s.style.flexGrow = Math.max(.001, c.end - c.start); return { c, s, f: h('div', 'cp-fill', s) }; }) : [];
 const chapEl = CH.chapter === false ? null : h('div', 'chrome-chapter', stage);
 const brand = (CH.brand ?? SPEC.brand) ? h('div', 'chrome-brand', stage, rich(CH.brand ?? SPEC.brand)) : null;
@@ -226,7 +229,10 @@ function apply(t) {
     const lt = t - s.a, a = s.a, b = s.b;
     if (t < b) active = s;
     // shorts never open on a blank frame (frame 0 is the feed thumbnail); loops and shorts that end on a cut skip the fade-out
-    const pin = s.i === 0 ? (VERT || SPEC.loop ? 1 : E.outCubic(P(t, 0, .3))) : E.outCubic(P(t, a, T));
+    // long-form opens on a meaningful frame too: the video's first scene is fully visible at t=0 and holds its settled
+    // entrance (title, heading, early items) for its first OPEN_HOLD seconds, then animates on as normal ("open":"fade" opts out)
+    const opening = s.i === 0 && OFFSET === 0 && !VERT && !SPEC.loop && SPEC.open !== 'fade';
+    const pin = s.i === 0 ? (VERT || SPEC.loop || opening ? 1 : E.outCubic(P(t, 0, .3))) : E.outCubic(P(t, a, T));
     const pout = s.i === last ? (VIDEO_END && !SPEC.loop && !END_CUT ?1 - P(t, LOCAL_TOTAL - .6, .6) : 1) : 1 - E.inOutCubic(P(t, b, T));
     let op = Math.min(pin, pout), tf = '';
     const tr = s.spec.transition || SPEC.transition || 'fade';
@@ -239,7 +245,7 @@ function apply(t) {
     el.style.zIndex = t < b ? 2 : 1;
     setTf(el, tf || 'none');
     REC_OFF = a;
-    try { B.upd(lt); } catch (e) { if (!B.err) { B.err = 1; console.error(e); (window.__errors || []).push(`scene ${s.i + 1} update: ${e.message}`); } }
+    try { B.upd(opening ? Math.max(lt, Math.min(1.8, s.sc.dur * .35)) : lt); } catch (e) { if (!B.err) { B.err = 1; console.error(e); (window.__errors || []).push(`scene ${s.i + 1} update: ${e.message}`); } }
     REC_OFF = 0;
   });
   loopTail(t);  // 63-shorts.js: "loop": true dissolves the last 0.4 s into frame 0
@@ -301,8 +307,8 @@ async function preloadSizes() {
   SCN.forEach(s => {
     const v = s.spec.visual || {};
     if (v.w && v.h) return;
-    if ((v.type === 'image' || v.type === 'figure') && v.src) want.add(v.src);
-    if (v.type === 'page') want.add(pageSrc(v));
+    if ((v.type === 'image' || v.type === 'figure') && v.src) { const s = safeSrc(v.src, v.type); if (s) want.add(s); }
+    if (v.type === 'page') { const s = pageSrc(v); if (s) want.add(s); }
   });
   await Promise.all([...want].map(src => new Promise(res => {
     const im = new Image(); let done = false;

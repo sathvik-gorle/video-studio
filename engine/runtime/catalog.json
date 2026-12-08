@@ -107,6 +107,10 @@
   "sfx": {
    "type": "object|array",
    "desc": "Sound effects bed (engine/sfx.py). {auto: true (rig2d/chat events), gain, bed: 'room_tone'|'rain'|'wind'|'crowd_murmur'|'clock_tick', bedGain, punchline: '<word>'|false} or a list [{name, at}]. Scenes add their own \"sfx\": [{name, cue|at, gain, pitch, dur}]."
+  },
+  "open": {
+   "type": "string",
+   "desc": "Long-form opening. Default: the first scene is fully visible at frame 0 (its entrance held settled for up to 1.8 s) so thumbnails and QA frames are clean. 'fade' fades in from the background instead."
   }
  },
  "types": [
@@ -295,6 +299,11 @@
      "type": "array",
      "required": false,
      "desc": "bar/donut: [{label, value, highlight, color, cue}]; line: [{label, value}] also works for one series"
+    },
+    "scale": {
+     "type": "string",
+     "required": false,
+     "desc": "bar/hbar: 'log' compresses lengths (log1p) so values of very different size share one axis; adds the note 'Bar lengths on a log scale' unless `note` is set. Any non-zero bar is always drawn at a visible minimum length."
     },
     "series": {
      "type": "array",
@@ -2029,53 +2038,347 @@
    "type": "scene3d",
    "use_for": "Shorts: low-poly 3D animated scenes — 'In this town…' rule-world stories with blocky original characters, a gliding camera and ~2 s shots, plus cozy seamless diorama loops. Procedural only (no assets). Consecutive scene3d scenes share one world; a scene with `set` starts a new one. See spec.md 'scene3d'.",
    "robust_for_local": true,
-   "robust_verbs": ["walk", "run", "teleport", "turn", "look", "wave", "point", "show", "shrug", "nod", "shake_head", "laugh", "cheer", "clap", "facepalm", "talk", "react", "sit", "sleep", "get_up", "fall", "jump", "dance", "carry", "drop", "wear", "phone", "read", "type", "fly"],
+   "robust_verbs": [
+    "walk",
+    "run",
+    "teleport",
+    "turn",
+    "look",
+    "wave",
+    "point",
+    "show",
+    "shrug",
+    "nod",
+    "shake_head",
+    "laugh",
+    "cheer",
+    "clap",
+    "facepalm",
+    "talk",
+    "react",
+    "sit",
+    "sleep",
+    "get_up",
+    "fall",
+    "jump",
+    "dance",
+    "carry",
+    "drop",
+    "wear",
+    "phone",
+    "read",
+    "type",
+    "fly"
+   ],
    "fields": {
-    "set": {"type": "any", "required": false, "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world."},
-    "cast": {"type": "array", "required": false, "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video."},
-    "crowd": {"type": "any", "required": false, "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s)}. The rule applies to extras and cast; the exception (default: the hero) breaks it."},
-    "shots": {"type": "array", "required": false, "desc": "[{shot: wide|full|medium|close|over_shoulder|top_down|tracking|insert|iso, subject: name|place|[names], camera: glide|push|pull|orbit|drone|rise|static|handheld|snap, angle: front|side|back|low|high, cue: 'word' | at: seconds, actions: [...]}]. Omit for the planner: one shot per sentence, framing from what the sentence mentions."},
-    "actions": {"type": "array", "required": false, "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture."},
-    "stickers": {"type": "array", "required": false, "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]."},
-    "loop": {"type": "any", "required": false, "desc": "true: seamless loop — every cycle snaps to the scene length so the last frame equals frame 0 (use with top-level loop:true, endTail:0)."},
-    "caption": {"type": "string", "required": false, "desc": "Top caption bar text."},
-    "style": {"type": "string", "required": false, "desc": "toon (default, 3-step shading + outlines) | flat."}
+    "set": {
+     "type": "any",
+     "required": false,
+     "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world."
+    },
+    "cast": {
+     "type": "array",
+     "required": false,
+     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video."
+    },
+    "crowd": {
+     "type": "any",
+     "required": false,
+     "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s)}. The rule applies to extras and cast; the exception (default: the hero) breaks it."
+    },
+    "shots": {
+     "type": "array",
+     "required": false,
+     "desc": "[{shot: wide|full|medium|close|over_shoulder|top_down|tracking|insert|iso, subject: name|place|[names], camera: glide|push|pull|orbit|drone|rise|static|handheld|snap, angle: front|side|back|low|high, cue: 'word' | at: seconds, actions: [...]}]. Omit for the planner: one shot per sentence, framing from what the sentence mentions."
+    },
+    "actions": {
+     "type": "array",
+     "required": false,
+     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture."
+    },
+    "stickers": {
+     "type": "array",
+     "required": false,
+     "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]."
+    },
+    "loop": {
+     "type": "any",
+     "required": false,
+     "desc": "true: seamless loop — every cycle snaps to the scene length so the last frame equals frame 0 (use with top-level loop:true, endTail:0)."
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "Top caption bar text."
+    },
+    "style": {
+     "type": "string",
+     "required": false,
+     "desc": "toon (default, 3-step shading + outlines) | flat."
+    }
    },
-   "example": {"type": "scene3d", "set": {"kind": "town", "time": "golden", "shops": ["Bakery", "Fish Market"]}, "cast": [{"name": "Milo", "role": "hero", "accessory": ["scarf"]}, {"name": "Nana", "body": "elder", "hair": "bun", "glasses": true, "holds": "fish", "at": "bus stop"}], "crowd": {"count": 20, "rule": "everyone carries a fish", "except": "Milo"}, "shots": [{"shot": "medium", "subject": "Nana", "camera": "pull"}, {"shot": "close", "subject": "Milo", "camera": "snap", "cue": "except", "actions": [{"who": "Milo", "do": "shrug", "expr": "deadpan"}]}]}
+   "example": {
+    "type": "scene3d",
+    "set": {
+     "kind": "town",
+     "time": "golden",
+     "shops": [
+      "Bakery",
+      "Fish Market"
+     ]
+    },
+    "cast": [
+     {
+      "name": "Milo",
+      "role": "hero",
+      "accessory": [
+       "scarf"
+      ]
+     },
+     {
+      "name": "Nana",
+      "body": "elder",
+      "hair": "bun",
+      "glasses": true,
+      "holds": "fish",
+      "at": "bus stop"
+     }
+    ],
+    "crowd": {
+     "count": 20,
+     "rule": "everyone carries a fish",
+     "except": "Milo"
+    },
+    "shots": [
+     {
+      "shot": "medium",
+      "subject": "Nana",
+      "camera": "pull"
+     },
+     {
+      "shot": "close",
+      "subject": "Milo",
+      "camera": "snap",
+      "cue": "except",
+      "actions": [
+       {
+        "who": "Milo",
+        "do": "shrug",
+        "expr": "deadpan"
+       }
+      ]
+     }
+    ]
+   }
   },
   {
    "type": "rig2d",
    "use_for": "Shorts: hand-drawn 2D character skits (stick figures, bean/shape people, objects with faces). A set, a cast and a list of verb actions; timing comes from the voice. See spec.md 'rig2d'.",
    "robust_for_local": true,
-   "robust_verbs": ["say", "walk_to", "enter", "exit", "turn", "react", "emote", "point", "wave", "shrug", "facepalm", "cheer", "nod", "jump", "fall", "get_up", "sit", "pick_up", "throw", "hit", "sticker", "cut", "push_in", "pull_out"],
+   "robust_verbs": [
+    "say",
+    "walk_to",
+    "enter",
+    "exit",
+    "turn",
+    "react",
+    "emote",
+    "point",
+    "wave",
+    "shrug",
+    "facepalm",
+    "cheer",
+    "nod",
+    "jump",
+    "fall",
+    "get_up",
+    "sit",
+    "pick_up",
+    "throw",
+    "hit",
+    "sticker",
+    "cut",
+    "push_in",
+    "pull_out"
+   ],
    "fields": {
-    "set": {"type": "string", "required": false, "desc": "void | room | bedroom | classroom | office | street | park | kitchen | stage (or {kind, bg, floor, pieces:[{kind, x}]})."},
-    "cast": {"type": "array", "required": true, "desc": "[{id, name, style: stick|flat|bean|shape|toaster|mug|phone|plant|egg|toast|box|clock|sock|lamp, color, x (-300..300 or left|center|right|off_left|off_right), expression, hat: cap|beanie|top|party|bow|headband|crown, hair: spiky|bun|curly|swoop|bob|long|ponytail|mohawk|tuft, glasses: round|square|shades, mustache, tie, scarf, walk: bouncy|sluggish|stiff, scale, voice}]. 1-3 characters read best."},
-    "props": {"type": "array", "required": false, "desc": "[{id, kind: phone|mug|ball|sign|book|bag|umbrella|stick|laptop|sandwich|pizza|banana|peel|cake|flower|gift|pillow|paper|balloon|coffee|crust|remote|key, x, y | held_by}]."},
-    "actions": {"type": "array", "required": true, "desc": "[{who, do, ...args}] in story order. Lines (`say`) are matched to the narration words, so each action lands on the voice. Anchor with cue:'<word>' or at:<s>. Also accepted: 'pip.walk_to(120)' strings. Unknown verbs play a small beat and warn."},
-    "continue": {"type": "boolean", "required": false, "desc": "Carry cast, set, props and final positions/postures from the previous rig2d scene."},
-    "camera": {"type": "string", "required": false, "desc": "Default framing: wide (auto, follows the cast) — camera actions override."},
-    "fps": {"type": "number", "required": false, "desc": "Character frame rate (default 15 = animated on twos; 30 = smooth)."},
-    "captions": {"type": "boolean", "required": false, "desc": "false hides captions for this scene."}
+    "set": {
+     "type": "string",
+     "required": false,
+     "desc": "void | room | bedroom | classroom | office | street | park | kitchen | stage (or {kind, bg, floor, pieces:[{kind, x}]})."
+    },
+    "cast": {
+     "type": "array",
+     "required": true,
+     "desc": "[{id, name, style: stick|flat|bean|shape|toaster|mug|phone|plant|egg|toast|box|clock|sock|lamp, color, x (-300..300 or left|center|right|off_left|off_right), expression, hat: cap|beanie|top|party|bow|headband|crown, hair: spiky|bun|curly|swoop|bob|long|ponytail|mohawk|tuft, glasses: round|square|shades, mustache, tie, scarf, walk: bouncy|sluggish|stiff, scale, voice}]. 1-3 characters read best."
+    },
+    "props": {
+     "type": "array",
+     "required": false,
+     "desc": "[{id, kind: phone|mug|ball|sign|book|bag|umbrella|stick|laptop|sandwich|pizza|banana|peel|cake|flower|gift|pillow|paper|balloon|coffee|crust|remote|key, x, y | held_by}]."
+    },
+    "actions": {
+     "type": "array",
+     "required": true,
+     "desc": "[{who, do, ...args}] in story order. Lines (`say`) are matched to the narration words, so each action lands on the voice. Anchor with cue:'<word>' or at:<s>. Also accepted: 'pip.walk_to(120)' strings. Unknown verbs play a small beat and warn."
+    },
+    "continue": {
+     "type": "boolean",
+     "required": false,
+     "desc": "Carry cast, set, props and final positions/postures from the previous rig2d scene."
+    },
+    "camera": {
+     "type": "string",
+     "required": false,
+     "desc": "Default framing: wide (auto, follows the cast) — camera actions override."
+    },
+    "fps": {
+     "type": "number",
+     "required": false,
+     "desc": "Character frame rate (default 15 = animated on twos; 30 = smooth)."
+    },
+    "captions": {
+     "type": "boolean",
+     "required": false,
+     "desc": "false hides captions for this scene."
+    }
    },
-   "example": {"type": "rig2d", "set": "kitchen", "cast": [{"id": "pip", "style": "stick", "hat": "cap", "color": "#e4572e", "x": 150}, {"id": "dot", "style": "stick", "hair": "bun", "x": -120, "expression": "bored"}], "props": [{"id": "slice", "kind": "pizza", "x": -250, "y": 138}], "actions": [{"who": "pip", "do": "say", "text": "Nobody touches the last slice."}, {"who": "pip", "do": "point", "target": "slice"}, {"who": "dot", "do": "say", "text": "Relax."}, {"who": "pip", "do": "walk_to", "x": -40}, {"who": "pip", "do": "fall"}, {"who": "dot", "do": "react", "emotion": "shock"}]}
+   "example": {
+    "type": "rig2d",
+    "set": "kitchen",
+    "cast": [
+     {
+      "id": "pip",
+      "style": "stick",
+      "hat": "cap",
+      "color": "#e4572e",
+      "x": 150
+     },
+     {
+      "id": "dot",
+      "style": "stick",
+      "hair": "bun",
+      "x": -120,
+      "expression": "bored"
+     }
+    ],
+    "props": [
+     {
+      "id": "slice",
+      "kind": "pizza",
+      "x": -250,
+      "y": 138
+     }
+    ],
+    "actions": [
+     {
+      "who": "pip",
+      "do": "say",
+      "text": "Nobody touches the last slice."
+     },
+     {
+      "who": "pip",
+      "do": "point",
+      "target": "slice"
+     },
+     {
+      "who": "dot",
+      "do": "say",
+      "text": "Relax."
+     },
+     {
+      "who": "pip",
+      "do": "walk_to",
+      "x": -40
+     },
+     {
+      "who": "pip",
+      "do": "fall"
+     },
+     {
+      "who": "dot",
+      "do": "react",
+      "emotion": "shock"
+     }
+    ]
+   }
   },
   {
    "type": "chat",
    "use_for": "Shorts: a text-message story on an invented phone UI. Messages type in on the voice (typing dots / the input bar types 'me' lines), reactions, read receipts, unsend, notification banners, push-in on the twist. Captions are off unless captions:true.",
    "robust_for_local": true,
    "fields": {
-    "contact": {"type": "string", "required": true, "desc": "Header name (person or group)."},
-    "messages": {"type": "array", "required": true, "desc": "[{from: 'me'|<name>, text, reaction, read: true|'Read 9:41', unsend: <s>, typing: <s>, at|cue, zoom: true (the twist), sfx}]. Voiced messages appear when spoken; others follow with typing time."},
-    "group": {"type": "boolean", "required": false, "desc": "Show sender names (group chat)."},
-    "status": {"type": "string", "required": false, "desc": "Header subtitle (default 'online'; 'typing…' shows automatically)."},
-    "mode": {"type": "string", "required": false, "desc": "light | dark."},
-    "accent": {"type": "string", "required": false, "desc": "Colour of 'me' bubbles (default coral)."},
-    "notifications": {"type": "array", "required": false, "desc": "[{title, text, icon, color, at|cue|after: <message index>}] banners that slide down."},
-    "time": {"type": "string", "required": false, "desc": "Status-bar clock (default 9:41)."},
-    "frame": {"type": "boolean", "required": false, "desc": "false = full-bleed screen, no phone body."}
+    "contact": {
+     "type": "string",
+     "required": true,
+     "desc": "Header name (person or group)."
+    },
+    "messages": {
+     "type": "array",
+     "required": true,
+     "desc": "[{from: 'me'|<name>, text, reaction, read: true|'Read 9:41', unsend: <s>, typing: <s>, at|cue, zoom: true (the twist), sfx}]. Voiced messages appear when spoken; others follow with typing time."
+    },
+    "group": {
+     "type": "boolean",
+     "required": false,
+     "desc": "Show sender names (group chat)."
+    },
+    "status": {
+     "type": "string",
+     "required": false,
+     "desc": "Header subtitle (default 'online'; 'typing…' shows automatically)."
+    },
+    "mode": {
+     "type": "string",
+     "required": false,
+     "desc": "light | dark."
+    },
+    "accent": {
+     "type": "string",
+     "required": false,
+     "desc": "Colour of 'me' bubbles (default coral)."
+    },
+    "notifications": {
+     "type": "array",
+     "required": false,
+     "desc": "[{title, text, icon, color, at|cue|after: <message index>}] banners that slide down."
+    },
+    "time": {
+     "type": "string",
+     "required": false,
+     "desc": "Status-bar clock (default 9:41)."
+    },
+    "frame": {
+     "type": "boolean",
+     "required": false,
+     "desc": "false = full-bleed screen, no phone body."
+    }
    },
-   "example": {"type": "chat", "contact": "Group Project", "group": true, "messages": [{"from": "Maya", "text": "who finished the slides??"}, {"from": "me", "text": "me!! i did all twelve", "reaction": "🙌"}, {"from": "Theo", "text": "wait"}, {"from": "Theo", "text": "we had to make slides?", "zoom": true}]}
+   "example": {
+    "type": "chat",
+    "contact": "Group Project",
+    "group": true,
+    "messages": [
+     {
+      "from": "Maya",
+      "text": "who finished the slides??"
+     },
+     {
+      "from": "me",
+      "text": "me!! i did all twelve",
+      "reaction": "🙌"
+     },
+     {
+      "from": "Theo",
+      "text": "wait"
+     },
+     {
+      "from": "Theo",
+      "text": "we had to make slides?",
+      "zoom": true
+     }
+    ]
+   }
   }
  ],
  "themes": [

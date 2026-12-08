@@ -114,6 +114,9 @@ S.chart = (root, v, sc, ctx) => {
     const box = h('div', horiz ? 'hbars' : 'vbars', wrap);
     const data = v.data || [];
     const max = v.max ?? Math.max(...data.map(d => Math.abs(d.value))) * 1.08;
+    // scale: 'log' compresses (log1p) so "log n" and "n log n" can share an axis; any non-zero value stays visible
+    const logS = v.scale === 'log', frac = x => logS ? Math.log1p(Math.max(0, x)) / (Math.log1p(Math.max(1e-9, v.max ?? max / 1.08)) * 1.08) : x / max;
+    const MIN_F = .018;
     const times = revealTimes(data, sc, { lead: .4, endFrac: .55 });
     data.forEach((d, i) => {
       const col = h('div', 'bcol' + (d.highlight ? ' hi' : ''), box);
@@ -124,7 +127,7 @@ S.chart = (root, v, sc, ctx) => {
       h('div', 'blab', col, rich(d.label));
       ups.push(lt => {
         const p = E.outCubic(P(lt, times[i], .9));
-        const f = clamp(d.value / max) * p;
+        const f = (d.value ? Math.max(MIN_F, clamp(frac(d.value))) : 0) * p;
         if (horiz) fill.style.width = (f * 100).toFixed(3) + '%'; else fill.style.height = (f * 100).toFixed(3) + '%';
         val.textContent = unit(d.value * p);
         setOp(col, clamp(P(lt, times[i] - .15, .3)));
@@ -166,7 +169,8 @@ S.chart = (root, v, sc, ctx) => {
     });
     if (v.center) { const ct = h('div', 'donut-center', dbox, rich(v.center)); ups.push(lt => setOp(ct, E.outCubic(P(lt, .6, .6)))); }
   }
-  if (v.note) { const n = h('div', 'chart-note', root, rich(v.note)); ups.push(lt => inUp(n, E.outCubic(P(lt, sc.dur * .55, .6)), 10)); }
+  const note = v.note ?? (kind !== 'line' && kind !== 'donut' && v.scale === 'log' ? 'Bar lengths on a log scale' : null);
+  if (note) { const n = h('div', 'chart-note', root, rich(note)); ups.push(lt => inUp(n, E.outCubic(P(lt, sc.dur * .55, .6)), 10)); }
   footnote(root, v);
   return lt => { hd(lt); ups.forEach(u => u(lt)); };
 };

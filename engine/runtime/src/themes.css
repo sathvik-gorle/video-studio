@@ -79,6 +79,7 @@
 .theme-swiss .stat-num { color: var(--fg); letter-spacing: -.05em; }
 .theme-swiss .stat-num .suf, .theme-swiss .stat-num .pre { color: var(--acc); }
 .theme-swiss .bullet .b-mark:not(.num) { border-radius: 0; background: var(--acc); }
+.theme-swiss .compare { gap: calc(var(--u)*140); } /* unpadded columns: keep the vs badge clear of the text */
 
 /* 6. terminal — code-first dark, monospace everything, green prompt + amber */
 .theme-terminal {

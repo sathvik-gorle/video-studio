@@ -569,6 +569,106 @@ def s_gasp(rng, p):
     return norm(x * hump(n, 0.7, 0.8), 0.4)
 
 
+# --- world sounds (scene3d): surfaces, door, car pass-by, splash, gull-style squawk (all synthesized, original)
+def _surface_step(rng, surf):
+    n = _n(0.14 if surf == "grass" else 0.09)
+    if surf == "wood":
+        x = tone(sweep(rng.uniform(170, 210), 120, n)) * env_ad(n, 0.001, 0.025) + svf(noise(rng, n), 700, 2.5) * env_ad(n, 0.0005, None, 9) * 0.8
+    elif surf == "tile":
+        x = svf(noise(rng, n), rng.uniform(2800, 3600), 3.0) * env_ad(n, 0.0003, None, 14) * 1.4 + tone(sweep(110, 70, n)) * env_ad(n, 0.001, None, 8) * 0.4
+    elif surf == "stone":
+        x = svf(noise(rng, n), rng.uniform(1300, 1800), 1.2) * env_ad(n, 0.0005, None, 7) + svf(noise(rng, n), 4500, 2) * env_ad(n, 0.004, None, 5) * 0.35
+    elif surf == "asphalt":
+        x = svf(noise(rng, n), rng.uniform(900, 1300), 0.9) * env_ad(n, 0.002, None, 5) * 0.8 + tone(sweep(90, 55, n)) * env_ad(n, 0.001, None, 7) * 0.35
+    else:  # grass: a soft crunch of tiny crackles
+        x = np.zeros(n)
+        for i in rng.integers(0, int(n * 0.7), 18):
+            place(x, svf(noise(rng, 120), 3000, 2) * np.linspace(1, 0, 120) * rng.uniform(0.3, 1), int(i))
+        x = x * env_ad(n, 0.004, None, 2) + svf(noise(rng, n), 400, 0.7, "lp") * env_ad(n, 0.002, None, 6) * 0.6
+    return x
+
+
+def s_footstep_wood(rng, p):
+    return norm(_surface_step(rng, "wood"), 0.5)
+
+
+def s_footstep_tile(rng, p):
+    return norm(_surface_step(rng, "tile"), 0.45)
+
+
+def s_footstep_stone(rng, p):
+    return norm(_surface_step(rng, "stone"), 0.5)
+
+
+def s_footstep_asphalt(rng, p):
+    return norm(_surface_step(rng, "asphalt"), 0.45)
+
+
+def s_footstep_grass(rng, p):
+    return norm(_surface_step(rng, "grass"), 0.4)
+
+
+def s_door(rng, p):
+    """Creak, then the latch and the wooden thump of the door closing (the thump is the aligned transient)."""
+    out = np.zeros(_n(0.75))
+    n = _n(0.38)
+    u = np.linspace(0, 1, n)
+    f = 330 + 120 * np.sin(TAU * 2.3 * u + rng.uniform(0, 3)) + 50 * rng.standard_normal(n).cumsum() / np.sqrt(n)
+    creak = svf(tone(np.abs(f), wave_="saw") * (0.5 + 0.5 * np.abs(np.sin(TAU * 31 * u))), 1400, 3) * hump(n, 0.5, 0.5) * 0.35
+    place(out, creak, 0)
+    m = _n(0.3)
+    thump = tone(sweep(120, 70, m)) * env_ad(m, 0.001, 0.06) + svf(noise(rng, m), 500, 1.5) * env_ad(m, 0.0005, None, 10) * 0.9
+    place(out, thump, _n(0.4))
+    place(out, svf(noise(rng, _n(0.02)), 3500, 3) * env_ad(_n(0.02), 0.0003, None, 6) * 0.4, _n(0.415))
+    return norm(out, 0.7)
+
+
+def s_car_pass(rng, p):
+    """Engine + tyre roar with a Doppler drop; loudest at `peak` s after the start (aligned by its start)."""
+    d = float(_P(p, "dur", 1.8))
+    n = _n(d)
+    tt = _t(n)
+    pk = float(_P(p, "peak", min(0.45, d * 0.4)))
+    v = rng.uniform(0.9, 1.15)
+    dop = 1 + 0.11 * v * -np.tanh((tt - pk) * 3.5)
+    f0 = rng.uniform(62, 78) * dop
+    eng = tone(f0, wave_="saw") + 0.5 * tone(f0 * 2.01, wave_="saw") + 0.25 * tone(f0 * 3.02, wave_="square")
+    eng = svf(eng, 900, 0.8, "lp")
+    roar = fft_filter(noise(rng, n), lo=200, hi=2500)
+    amp = 1 / (1 + ((tt - pk) * 4.0) ** 2)
+    x = (eng * 0.6 + roar * 0.8) * amp
+    x[:_n(0.05)] *= np.linspace(0, 1, _n(0.05))
+    return norm(x * env_ad(n, 0.0, None, 0.6), 0.6)
+
+
+def s_splash(rng, p):
+    n = _n(0.9)
+    body = svf(noise(rng, n), sweep(2500, 500, n), 1.2) * env_ad(n, 0.002, 0.12) + tone(sweep(160, 60, n)) * env_ad(n, 0.002, 0.05) * 0.6
+    drops = np.zeros(n)
+    for i in rng.integers(_n(0.05), n - 2000, 26):
+        m = _n(0.025)
+        f = rng.uniform(1200, 3800)
+        place(drops, tone(sweep(f, f * 1.6, m)) * env_ad(m, 0.001, None, 3) * rng.uniform(0.15, 0.5) * (1 - i / n), int(i))
+    return norm(body + drops, 0.75)
+
+
+def s_squawk(rng, p):
+    """A gull-style call: two or three nasal, falling cries (harmonic saw through vocal-ish formants)."""
+    calls = int(_P(p, "calls", rng.integers(2, 4)))
+    out = np.zeros(_n(0.2 + calls * 0.3))
+    s = _semi(p)
+    for k in range(calls):
+        d = rng.uniform(0.17, 0.26)
+        n = _n(d)
+        u = np.linspace(0, 1, n)
+        f = (rng.uniform(820, 980) + 520 * np.sin(np.pi * np.clip(u * 1.6, 0, 1)) - 300 * u) * s
+        rough = 1 + 0.35 * np.sign(np.sin(TAU * 58 * u * d))
+        x = tone(f, wave_="saw") * rough
+        x = svf(x, 1500, 4) + 0.7 * svf(x, 2900, 5) + 0.2 * svf(x, 4200, 4)
+        place(out, x * hump(n, 0.25, 0.6), _n(k * rng.uniform(0.24, 0.32)))
+    return norm(out, 0.6)
+
+
 SOUNDS = {k[2:]: v for k, v in globals().items() if k.startswith("s_") and callable(v)}
 ALIASES = {"step": "footstep_soft", "footstep": "footstep_soft", "steps": "run_patter", "hit": "punch", "smack": "slap",
            "drop": "thud", "fall": "thud", "spring": "boing", "scratch": "record_scratch", "whistle_up": "slide_whistle_up",
@@ -580,6 +680,19 @@ ALIASES = {"step": "footstep_soft", "footstep": "footstep_soft", "steps": "run_p
            "photo": "camera_shutter", "tick": "counter_tick", "clock": "clock_tick", "room": "room_tone", "ambience": "room_tone",
            "crowd": "crowd_murmur", "swoosh": "whoosh", "swish": "swish_small", "woosh": "whoosh", "poof": "pop", "bubble": "pop"}
 BEDS = {"room_tone", "rain", "wind", "crowd_murmur", "clock_tick", "snore", "cricket"}
+ALIGN_START = BEDS | {"car_pass", "typing", "run_patter"}  # placed by their start, not their transient
+# scene3d event kinds -> sounds (window.__sfxEvents from 46*-scene3d: {t, name, gain, kind, surface?, dur?})
+KIND_MAP = {"vehicle": "car_pass", "door": "door", "splash": "splash", "water": "splash", "gull": "squawk", "squawk": "squawk"}
+
+
+def map_world(e):
+    """Name for a world event: footsteps follow the surface, kinds map to their dedicated sounds."""
+    k, nm = e.get("kind"), e.get("name", "")
+    if k == "footstep" and e.get("surface") in ("wood", "tile", "stone", "asphalt", "grass"):
+        return "footstep_" + e["surface"]
+    if k == "bird" and nm in ("swish_small", "whoosh"):
+        return "squawk"
+    return KIND_MAP.get(k, nm)
 
 
 def canon(name):
@@ -707,7 +820,9 @@ def plan_events(spec, tl, auto=None):
         for e in auto:
             if e.get("name", "").startswith("_"):
                 continue
-            evs.append({"t": float(e["t"]), "name": e["name"], "gain": float(e.get("gain", 1)), "params": {"dur": e["dur"]} if e.get("dur") else {}, "src": "auto"})
+            nm = map_world(e)
+            prm = {"dur": round(float(e["dur"]), 2)} if e.get("dur") and canon(nm) in ALIGN_START | {"typing"} else {}
+            evs.append({"t": float(e["t"]), "name": nm, "gain": float(e.get("gain", 1)) * (0.8 if nm == "squawk" else 1), "params": prm, "src": "auto", "kind": e.get("kind")})
     # top-level list (video seconds)
     top = cfg if isinstance(cfg, list) else cfg_d.get("events", [])
     for e in top or []:
@@ -774,7 +889,7 @@ def mix(events, total, bed=None, bed_gain=0.3):
     buf = np.zeros(n + _n(2), np.float64)
     for e in events:
         x = synth(e["name"], e.get("variant", 0), **e.get("params", {})).astype(np.float64)
-        i0 = int(round(e["t"] * SR)) - transient(x)
+        i0 = int(round(e["t"] * SR)) - (0 if e["name"] in ALIGN_START else transient(x))
         place(buf, x * e["gain"], i0)
     if bed:
         nm = canon(bed)

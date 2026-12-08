@@ -43,6 +43,12 @@ S.derivation = (root, v, sc, ctx) => {
     if (style === 'brace') svgEl('svg', { class: 'brace', preserveAspectRatio: 'none', viewBox: '0 0 100 10' }, el).innerHTML = '<path d="M1,1 Q1,5 12,5 L44,5 Q50,5 50,9.5 Q50,5 56,5 L88,5 Q99,5 99,1"/>';
     return { x, th, until, line, el, lab, style, terms: [] };
   });
+  // a brace/underline (and its label) hangs below its line: in a stack, reserve that room so the next line never sits under it
+  if (mode === 'stack') hls.forEach(o => {
+    const r = rows[o.line]; if (!r || (o.style !== 'brace' && !(o.style === 'underline' && o.lab))) return;
+    const pad = o.style === 'brace' ? (o.lab ? 62 : 30) : 44;
+    r.parts.concat(r.note ? [r.note] : []).forEach(p => { p.style.paddingBottom = `calc(var(--u) * ${pad})`; });
+  });
   ctx.layout(() => {
     const B = box;
     rows.forEach((r, k) => {

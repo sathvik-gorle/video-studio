@@ -32,6 +32,8 @@ A flat `"scenes": [...]` list also works; chapters are better for anything over 
 - `pause` — seconds held after the narration (quiz countdowns, "think about it").
 - `min` — minimum length in seconds. `dur` — length when there is no `say`.
 
+**Opening frame:** the first scene is fully on screen at frame 0 (its entrance is shown settled), so the thumbnail and QA frames are never blank; `"open": "fade"` fades in from the background instead.
+
 **Long-form chrome** is quiet by design: a small chapter tag top-left, a thin progress bar split into chapters at the bottom, and captions in a small dark box (`subtle`). Turn pieces off with `"chrome": {"chapter": false}`, `"progress": false` or `"captionStyle": "none"`.
 
 ## Text and math
@@ -121,7 +123,7 @@ Plot `fn` strings are math, not code: they are parsed, never evaluated as JavaSc
 | `statement` | `text` (with `==payoff==`), `sub` | one idea that should land |
 | `bullets` | `heading`, `items` [str or {`text`,`sub`,`cue`}], `numbered` | 2–5 short points |
 | `stat` | `value`, `prefix`, `suffix`, `decimals`, `label`, `ring` or `stats` [≤3] | a number worth feeling |
-| `chart` | `chart`: bar\|hbar\|line\|donut, `data` [{`label`,`value`,`highlight`}] or `series`+`labels` | data |
+| `chart` | `chart`: bar\|hbar\|line\|donut, `data` [{`label`,`value`,`highlight`}] or `series`+`labels`, `scale`: "log" (bars; tiny non-zero bars always stay visible) | data |
 | `compare` | `left`/`right` {`title`,`items`,`tone`} | A vs B |
 | `timeline` | `events` [{`date`,`title`,`text`,`cue`}] | history |
 | `flow` | `steps` [{`title`,`text`,`cue`}] | pipelines |
@@ -149,6 +151,7 @@ Everything is drawn in code each frame: wobbly ink lines that boil at 12 fps, ch
 - **Timing:** an action starts after the previous one (or right after the line it follows). `"cue": "word"` pins it to a spoken word; `"at": 2.4` to scene seconds; `"wait": 0.5` adds a beat.
 - **Writing actions:** `{"who":"pip","do":"walk_to","x":120}` or the string `"pip.walk_to(120)"`. Synonyms are accepted (`go`, `run`, `smack`, `thumbs`…); an emotion name as a verb (`"do":"shock"`) means `react`. An unknown verb plays a small hop and logs a warning: the scene still renders.
 - **Multi-voice:** give each speaker a voice with top-level `"cast": {"pip": "am_puck", "dot": "af_bella"}` and write the scene's narration as `"lines": [{"who":"pip","say":"…"}]` (same text as the `say` actions). `"turnGap"` sets the breath between speakers.
+- **Framing:** the default camera fits everyone tall in frame (vertical: feet on the line just above the captions, heads under the top UI). In vertical keep a two-shot within about ±120 (`left`/`right` are ±115 there); when the group only fits small (spread out, someone lying down) the camera cuts to whoever is talking (`"autoCut": false` turns this off). Lying characters only do arm/head gestures.
 - **`continue: true`** carries the set, cast, props and everyone's final position, posture and expression into the next scene, so a skit can be cut into beats with their own `pause`.
 
 | verb | args | notes |
@@ -199,9 +202,9 @@ A procedural low-poly world rendered with the vendored three.js: blocky jointed 
 
 - `captionStyle`: `pop` (each word pops in as spoken), `speaker` (whole line; spoken words lit in the speaker's colour), `word` (one big word). While a rig2d/chat character talks, captions take that character's colour (`"speakerCaptions": false` turns this off). `captionY` moves the caption band (fraction of the height, or px of 1080×1920).
 - `"safeZone": true | "reels" | "shorts" | "tiktok"`: preview overlay of the platform UI zones. Turn it off for the final render.
-- `"loop": true`: no fade in or out; the end dissolves into frame 0. `"end": "cut"` (default after rig2d/chat) ends on the frame.
+- `"loop": true`: no fade in or out; the end dissolves into frame 0. `"end": "cut"` (default after rig2d/chat/scene3d) ends on the frame.
 - Vertical videos never start on a blank frame: scene 1 is fully drawn at t = 0.
-- `"sfx": {"auto": true}` adds the synthesized effects bed (`engine/sfx.py`): every rig2d/chat event (steps, thuds, bonks, whooshes, blips, dings) is placed so its transient hits the frame. Add more per scene: `"sfx": [{"name": "boing", "cue": "Gerald", "gain": 0.8}]` (`cue` = spoken word or `at` seconds; optional `pitch` in semitones, `dur`). Sounds: whoosh swish_small zip footstep_soft footstep_hard run_patter jump land pop thud punch slap crash splat boing bonk record_scratch slide_whistle_up slide_whistle_down sad_trombone rimshot deep_boom glitch cricket tada blip_send blip_receive typing typing_tick notification_ding buzzer_wrong ding_right camera_shutter counter_tick room_tone rain wind clock_tick crowd_murmur snore gasp. Beds: `"sfx": {"auto": true, "bed": "room_tone", "bedGain": 0.3}`. Rules applied automatically: one sound per event, the same whoosh at most twice, a dip before the punchline (the last line, or `"punchline": "<word>"`), nothing after the cut. Run `python engine/sfx.py <project>` to render and inspect the bed on its own.
+- `"sfx": {"auto": true}` adds the synthesized effects bed (`engine/sfx.py`): every rig2d/chat/scene3d event (steps, thuds, bonks, whooshes, blips, dings; in scene3d footsteps per surface, doors, passing cars, birds, crowd and weather beds) is placed so its transient hits the frame. Add more per scene: `"sfx": [{"name": "boing", "cue": "Gerald", "gain": 0.8}]` (`cue` = spoken word or `at` seconds; optional `pitch` in semitones, `dur`). Sounds: whoosh swish_small zip footstep_soft footstep_hard run_patter jump land pop thud punch slap crash splat boing bonk record_scratch slide_whistle_up slide_whistle_down sad_trombone rimshot deep_boom glitch cricket tada blip_send blip_receive typing typing_tick notification_ding buzzer_wrong ding_right camera_shutter counter_tick room_tone rain wind clock_tick crowd_murmur snore gasp footstep_wood footstep_tile footstep_stone footstep_asphalt footstep_grass door car_pass splash squawk. Beds: `"sfx": {"auto": true, "bed": "room_tone", "bedGain": 0.3}`. Rules applied automatically: one sound per event, the same whoosh at most twice, a dip before the punchline (the last line, or `"punchline": "<word>"`), nothing after the cut. Run `python engine/sfx.py <project>` to render and inspect the bed on its own.
 
 ## Themes
 

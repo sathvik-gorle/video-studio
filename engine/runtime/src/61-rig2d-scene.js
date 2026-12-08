@@ -146,6 +146,7 @@ const R2_POS = {
 };
 const R2_CAMV = new Set(['cut', 'close', 'push_in', 'pull_out', 'pan_to', 'follow', 'whip_to', 'snap_zoom', 'zoom', 'kick', 'tilt', 'flash']);
 const R2_GEST = new Set(['point', 'wave', 'shrug', 'facepalm', 'cross_arms', 'cheer', 'cry', 'think', 'use_phone', 'type', 'stomp', 'nod', 'shake_head', 'dance', 'hold_up', 'carry', 'arms_out', 'thumbs_up', 'salute', 'clap']);
+const R2_LYING_OK = new Set(['wave', 'point', 'thumbs_up', 'shrug', 'facepalm', 'cheer', 'nod', 'shake_head', 'cry', 'salute', 'clap', 'arms_out', 'think', 'use_phone']);
 const R2_GDUR = { thumbs_up: 1.2, salute: 1.2, clap: 1.0, point: 1.4, wave: 1.4, shrug: 1.1, facepalm: 1.5, cross_arms: 1.8, cheer: 1.3, cry: 1.9, think: 1.7, use_phone: 2.2, type: 2.0, stomp: 1.0, nod: .7, shake_head: .9, dance: 2.4, arms_out: 1.2 };
 const R2_REACT = {
   shock: { pose: 'shock', hop: 14, sticker: '!', sfx: 'boing' }, panic: { pose: 'shock', hop: 10, sticker: 'sweat', shake: 1 }, angry: { pose: 'angry', sticker: 'anger', stomp: 1, sfx: 'thud' },
@@ -256,7 +257,7 @@ function r2compile(v, sc, ctx, prevD) {
       body: r2body(sty), z: c.z ?? i,
     };
     if (sty === 'object' && !c.legs) A.legs = c.legs ?? true;
-    const x0 = r2xNamed(c.x ?? c.at ?? c.pos ?? (n === 1 ? 0 : -150 + 300 * i / Math.max(1, n - 1)));
+    const x0 = r2xNamed(c.x ?? c.at ?? c.pos ?? (n === 1 ? 0 : (VERT ? -110 : -150) + (VERT ? 220 : 300) * i / Math.max(1, n - 1)));
     A.x0 = typeof x0 === 'number' ? x0 : 0;
     A.hidden0 = c.hidden === true || c.offstage === true;
     A.posture0 = c.posture || (c.sitting ? 'sit' : c.lying ? 'lie' : 'stand'); A.seat0 = 0; A.dir0 = 1;
@@ -382,7 +383,7 @@ function r2compile(v, sc, ctx, prevD) {
   const camAdd = (t, a) => D.cams.push({ t, ...a });
 
   acts.forEach((a, i) => {
-    const verb = a.do;
+    let verb = a.do;
     let t = resolveT(a);
     const A = a.who === 'camera' ? null : (pickActor(a.who) || (a.who == null && !R2_CAMV.has(verb) && verb !== 'sticker' && verb !== 'text' && verb !== 'hold' ? D.order[0] : null));
     const c = A ? cur[A.id] : null;
@@ -537,7 +538,7 @@ function r2compile(v, sc, ctx, prevD) {
         A.clips.push({ kind: 'throw', t0: t, t1: t + .75, rel: tr });
         D.props[pid].segs.push({ t: tr, mode: 'fly', who: A.id, to: B ? B.id : null, tx: B ? null : c.x + c.f * 400, t1: ta, spin: a.spin ?? 2 });
         c.holding = null; addSfx(tr - .05, 'whoosh', .6);
-        if (B) { getHit(B, ta, c.f, +a.strength || 1, 'bonk'); { const cb = cur[B.id], bx = cb.posture === 'down' ? cb.x - (cb.lieDir || 1) * cb.f * 150 : cb.x - c.f * 30; D.props[pid].segs.push({ t: ta, mode: 'bounce', x: bx, dir: -c.f }); } addSfx(ta, 'bonk', 1); D.impacts.push({ t: ta, who: B.id, k: .8, head: true }); D.stops.push({ t: ta, d: 2 / 30 }); D.kicks.push({ t: ta, k: 1 }); }
+        if (B) { getHit(B, ta, c.f, +a.strength || 1, 'bonk'); { const cb = cur[B.id], bx = cb.posture === 'down' ? cb.x - (cb.lieDir || 1) * cb.f * 150 : cb.x - c.f * 30; D.props[pid].segs.push({ t: ta, mode: 'bounce', x: bx, dir: -c.f, hitWho: B.id }); } addSfx(ta, 'bonk', 1); D.impacts.push({ t: ta, who: B.id, k: .8, head: true }); D.stops.push({ t: ta, d: 2 / 30 }); D.kicks.push({ t: ta, k: 1 }); }
         else { D.props[pid].segs.push({ t: ta, mode: 'bounce', x: c.x + c.f * 400, dir: c.f }); addSfx(ta, 'thud', .5); }
         end = t + .75; next = ta + .05;
         break;
@@ -588,9 +589,16 @@ function r2compile(v, sc, ctx, prevD) {
         break;
       }
       default: {
+        const lying = A && (c.posture === 'down' || c.posture === 'lie');
+        if (lying && R2_GEST.has(verb) && !R2_LYING_OK.has(verb)) {
+          // lying down: legs and torso stay put; whole-body gestures become a small wriggle
+          if (verb === 'cross_arms' || verb === 'hold_up' || verb === 'carry') verb = 'arms_out';
+          else { A.clips.push({ kind: 'shake', t0: t, t1: t + .4, s: .7 }); end = t + .45; next = t + .25; break; }
+        }
         if (R2_GEST.has(verb) && A) {
           const d = dur || R2_GDUR[verb] || 1.2;
           let extra = { stay: a.stay };
+          if (lying) extra.keys = ['fa', 'fb', 'ba', 'bb', 'tilt'];
           if (verb === 'point') {
             const tg = a.target ?? a.at ?? a.to;
             const B = pickActor(tg);
@@ -644,7 +652,8 @@ function r2xNamed(x) {
   if (typeof x === 'number') return x;
   if (x == null) return null;
   const s = String(x).toLowerCase().replace(/[\s-]+/g, '_');
-  const M = { left: -170, center: 0, centre: 0, middle: 0, right: 170, far_left: -270, far_right: 270, off_left: -(R2_HALFW + 200), off_right: R2_HALFW + 200, offstage_left: -(R2_HALFW + 200), offstage_right: R2_HALFW + 200, stage_left: -170, stage_right: 170, center_left: -90, center_right: 90, left_center: -90, right_center: 90 };
+  const L = VERT ? 115 : 170, FL = VERT ? 200 : 270;
+  const M = { left: -L, center: 0, centre: 0, middle: 0, right: L, far_left: -FL, far_right: FL, off_left: -(R2_HALFW + 200), off_right: R2_HALFW + 200, offstage_left: -(R2_HALFW + 200), offstage_right: R2_HALFW + 200, stage_left: -L, stage_right: L, center_left: -L / 2, center_right: L / 2, left_center: -L / 2, right_center: L / 2 };
   if (M[s] != null) return M[s];
   if (!isNaN(+s)) return +s;
   return s;  // an actor id; resolved by the caller
@@ -868,31 +877,58 @@ function r2actorTf(g, st) {
 }
 
 // ---------- camera evaluation ----------
+// framing: vertical frames get tall characters (feet on the R2_GROUNDY line, captions just below, headroom for the top UI);
+// the wide shot fits every visible body (lying ones by feet and head) so nobody gets tiny
+const R2_ZK = VERT ? 1.55 : 1;                       // close/medium/extreme zoom multiplier per format
+const R2_TOPF = VERT ? .15 : .09;                      // headroom fraction above the tallest head
+const R2_ZMAX = VERT ? 2.1 : 1.45;
+function r2fit(D, sts, on, margin) {
+  let lo = Infinity, hi = -Infinity, top = 60;
+  on.forEach(id => {
+    const s = sts[id]; if (!s) return;
+    const k = s.A.scale || 1, hw = (s.A.style === 'object' || s.A.style === 'bean' || s.A.style === 'shape' ? 85 : 48) * k;
+    if (Math.abs(s.pose.rot || 0) > 40) { const hd = r2toWorld(s, r2skeleton(s.A, s.pose).head); lo = Math.min(lo, s.x - 30, hd[0] - 60); hi = Math.max(hi, s.x + 30, hd[0] + 60); top = Math.max(top, hd[1] + 70); }
+    else { lo = Math.min(lo, s.x - hw); hi = Math.max(hi, s.x + hw); top = Math.max(top, r2headTop(s) + (s.pose.y || 0) * .5 + 10); }
+  });
+  if (lo > hi) { lo = -150; hi = 150; top = 330; }
+  const span = hi - lo + 2 * margin;
+  const zw = (W / R2_BASE) / span, zh = ((R2_GROUNDY - R2_TOPF) * H / R2_BASE) / top;
+  return { mid: (lo + hi) / 2, z: Math.min(zw, zh), top, lo, hi };
+}
 function r2shot(D, sts, kind, ids, t, a) {
   const on = (ids && ids.length ? ids : D.order.filter(A => sts[A.id] && sts[A.id].vis).map(A => A.id));
-  // lying/tumbling actors: frame both the feet and the head (head + margin), close shots go to the head
-  const xs = [], heads = {};
-  on.forEach(id => { const s = sts[id]; if (!s) return; if (!s.pose.rot) { xs.push(s.x); return; } const hd = r2toWorld(s, r2skeleton(s.A, s.pose).head); heads[id] = hd; xs.push(s.x, hd[0] + Math.sign(hd[0] - s.x) * 40); });
-  const mid = xs.length ? (Math.min(...xs) + Math.max(...xs)) / 2 : 0, span = xs.length ? Math.max(...xs) - Math.min(...xs) : 0;
-  const one = on.length === 1 && sts[on[0]] ? on[0] : null, hd1 = one && heads[one] && Math.abs(sts[one].pose.rot) > 40 ? heads[one] : null;
+  const one = on.length === 1 && sts[on[0]] ? on[0] : null;
+  const hd1 = one && Math.abs(sts[one].pose.rot || 0) > 40 ? r2toWorld(sts[one], r2skeleton(sts[one].A, sts[one].pose).head) : null;
   const top = one ? r2headTop(sts[one]) : 330;
+  const F = r2fit(D, sts, on, kind === "wide" || !kind ? 40 : 22), mid = F.mid;
   if (hd1 && (kind === 'close' || kind === 'extreme' || kind === 'medium')) {
-    const z = { close: 2.05, extreme: 3.1, medium: 1.45 }[kind], w = kind === 'medium' ? .5 : .8;
-    return { x: lerp(sts[one].x, hd1[0], w), y: hd1[1] + (kind === 'medium' ? 90 : 35), zoom: z };
+    const z = { close: 2.05, extreme: 3.1, medium: 1.45 }[kind] * Math.min(R2_ZK, 1.2), w = kind === 'medium' ? .55 : .9;
+    return { x: lerp(sts[one].x, hd1[0], w), y: hd1[1] + (kind === 'medium' ? 70 : 20), zoom: z };
   }
   switch (kind) {
-    case 'close': return { x: mid, y: Math.max(140, top - 95), zoom: 2.05 };
-    case 'extreme': return { x: mid, y: Math.max(120, top - 60), zoom: 3.1 };
-    case 'medium': return { x: mid, y: Math.max(150, top - 150), zoom: 1.45 };
-    case 'two': { const z = clamp(R2_HALFW * 2 / (span + 420), 1, 1.6); return { x: mid, y: R2_CY0 + (z - 1) * 70, zoom: z }; }
-    default: { const z = clamp(R2_HALFW * 2 / (span + 330), .6, VERT ? 1.15 : 1); return { x: clamp(mid, -400, 400), y: R2_CY0 + (z - 1) * 120, zoom: z * (a && a.amount ? a.amount : 1) }; }
+    case 'close': return { x: mid, y: Math.max(140, top - 95), zoom: 2.05 * R2_ZK };
+    case 'extreme': return { x: mid, y: Math.max(120, top - 60), zoom: 3.1 * R2_ZK };
+    case 'medium': return { x: mid, y: Math.max(150, top - 150), zoom: 1.45 * R2_ZK };
+    case 'two': { const z = clamp(F.z * 1.12, .5, R2_ZMAX * 1.15); return { x: mid, y: R2_CY0 / z, zoom: z }; }
+    default: { const z = clamp(F.z, .45, R2_ZMAX) * (a && a.amount ? a.amount : 1); return { x: clamp(mid, -600, 600), y: R2_CY0 / z, zoom: z }; }
   }
 }
 function r2headTop(st) { const B = st.A.body; return st.A.style === 'stick' || st.A.style === 'flat' ? (B.hipH + B.torso + B.neck + 2 * B.headR) * (st.A.scale || 1) : (B.hipH + B.torso + 30) * (st.A.scale || 1); }
 function r2camAt(D, t, stAt) {
   // default: wide on the cast with a slow creep-in; smoothed centroid (pure: averages past samples)
-  const smoothWide = (tt) => { let x = 0, k = 0; for (let j = 0; j < 5; j++) { const s = stAt(Math.max(0, tt - j * .2)); const c = r2shot(D, s, 'wide', null, tt); x += c.x; k++; } const c = r2shot(D, stAt(tt), 'wide', null, tt); c.x = x / k; return c; };
+  const smoothWide = (tt) => { let x = 0, z = 0, k = 0; for (let j = 0; j < 5; j++) { const s = stAt(Math.max(0, tt - j * .2)); const c = r2shot(D, s, 'wide', null, tt); x += c.x; z += c.zoom; k++; } const c = r2shot(D, stAt(tt), 'wide', null, tt); c.x = x / k; c.zoom = Math.min(c.zoom, z / k); c.y = R2_CY0 / c.zoom; const s0 = stAt(tt), F = r2fit(D, s0, D.order.filter(A => s0[A.id] && s0[A.id].vis).map(A => A.id), 10), hw = R2_HALFW / c.zoom; if (F.hi - F.lo < 2 * hw) c.x = clamp(c.x, F.hi - hw, F.lo + hw); return c; };
   let cam = smoothWide(t); cam.zoom *= 1 + .035 * clamp(t / Math.max(4, D.dur)); cam.rot = 0;
+  // vertical: when the whole group only fits small (spread out, someone lying down), cut to the speaker (shot / reverse shot)
+  if (VERT && cam.zoom < 1.3 && D.v.autoCut !== false) {
+    const L = D.allTalk.filter(l => l.t0 - .05 <= t && t <= l.t1 + .7).sort((p, q) => q.t0 - p.t0)[0];
+    if (L) {
+      const sts = stAt(L.t0), S = sts[L.who];
+      if (S && S.vis) {
+        if (Math.abs(S.pose.rot || 0) > 40) { const hd = r2toWorld(S, r2skeleton(S.A, S.pose).head), z = 1.75; cam = { x: lerp(S.x, hd[0], .62), y: R2_CY0 / z, zoom: z, rot: 0 }; }  // lying: head and chest
+        else { const F = r2fit(D, sts, [L.who], 70), z = clamp(Math.min(F.z, 1.75), cam.zoom, R2_ZMAX); cam = { x: F.mid, y: R2_CY0 / z, zoom: z, rot: 0 }; }
+      }
+    }
+  }
   let prevC = { ...cam };
   for (const c of D.cams) {
     if (c.t > t) break;
@@ -916,7 +952,7 @@ function r2camAt(D, t, stAt) {
     const p = c.d <= 0 ? 1 : (c.do === 'whip_to' || c.do === 'snap_zoom' ? E.outExpo(clamp((t - c.t) / c.d)) : E.inOutCubic(clamp((t - c.t) / c.d)));
     prevC = cam;
     cam = { x: lerp(cam.x, target.x, p), y: lerp(cam.y, target.y, p), zoom: lerp(cam.zoom, target.zoom, p), rot: lerp(cam.rot || 0, target.rot || 0, p), whip: c.do === 'whip_to' && p < 1 ? (target.x - prevC.x) * (1 - p) : 0 };
-    if (c.do === 'push_in' || c.do === 'close' || c.do === 'cut') cam.zoom *= 1 + .02 * clamp((t - c.t - c.d) / 4);
+    if ((c.do === 'push_in' || c.do === 'close' || c.do === 'cut') && (c.shot || (c.do === 'cut' ? 'wide' : 'close')) !== 'wide') cam.zoom *= 1 + .02 * clamp((t - c.t - c.d) / 4);
   }
   // kicks: 7 frames, sign flips every frame
   let sx = 0, sy = 0;
@@ -1057,7 +1093,9 @@ function r2render(g, D, lt, opts = {}) {
       if (u > .02 && u < .98) { r2camTf(g, cam, 1); g.strokeStyle = 'rgba(31,28,26,.35)'; g.lineWidth = 4; g.setLineDash([10, 14]); g.beginPath(); for (let k = 0; k <= 8; k++) { const uu = Math.max(0, u - .25) + (u - Math.max(0, u - .25)) * k / 8; const xx = lerp(from[0], to[0], uu), yy = lerp(from[1], to[1], uu) + 140 * 4 * uu * (1 - uu); k ? g.lineTo(xx, yy) : g.moveTo(xx, yy); } g.stroke(); g.setLineDash([]); }
     } else if (s.mode === 'fall' || s.mode === 'bounce') {
       const u = clamp((tc - s.t) / .7), b = Math.abs(Math.sin(Math.PI * 2.2 * u)) * (1 - u);
-      x = (s.x ?? 0) + (s.dir || 1) * 60 * E.outCubic(u); y = (s.mode === 'fall' ? 120 * (1 - u) * (1 - u) : 0) + 60 * b; rot = (s.dir || 1) * -200 * E.outCubic(u);
+      let x0 = s.x ?? 0, y0 = s.mode === 'fall' ? 120 : 0;
+      if (s.hitWho) { const hs = stAt(s.t)[s.hitWho]; if (hs) { const hp = r2toWorld(hs, [0, r2headTop(hs) / (hs.A.scale || 1) - 40]); x0 = hp[0]; y0 = hp[1]; } }  // rebound from where it hit
+      x = x0 + (s.dir || 1) * 70 * E.outCubic(u); y = y0 * (1 - u) * (1 - u) + 60 * b * (s.hitWho ? .6 : 1); rot = (s.dir || 1) * -200 * E.outCubic(u);
     } else if (s.mode === 'gone') return;
     r2camTf(g, cam, 1); g.translate(x, y); g.rotate(-rot * R2D); (R2_PROPS[p.kind] || R2_PROPS.ball)(g, { ink: D.ink, acc: p.color, text: p.text });
   });

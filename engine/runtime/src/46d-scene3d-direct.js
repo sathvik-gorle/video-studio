@@ -874,7 +874,7 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (pts.length > 1) fh = Math.max(fh, (2 * spread + 1.3) / aspect * 1.05, sh.type === 'close' ? 1.6 : 0);
   // vertical frames are narrow: chunky characters need a minimum frame WIDTH, not just height
   if (P_.mw && aspect < 1) fh = Math.max(fh, P_.mw * (persons.length ? clamp(hh / 1.87, .6, 1.3) : 1) / aspect);
-  fh /= sh.zoom || 1;
+  fh = fh / (sh.zoom || 1) * (sh._wideK || 1);   // _wideK: composition re-solve (wider)
   // people: eyes sit ~38% from the top of the frame (above the caption band); wide: look a little high so the ground does not fill the frame
   let ty = hh * P_.ty;
   if (persons.length && P_.mw && aspect < 1) ty = Math.min(hh * .9 - .12 * fh, hh * P_.ty + (fh - P_.fh) * .25);
@@ -891,7 +891,7 @@ function s3CamPose(Wd, sh, t, aspect) {
   else az = (Wd.homeYaw || 0) + sh.side * .4;
   if (sh.type === 'tracking' && main) { const q = s3PosAt(main, t); if (q.mv > .2) az = lerpA(az, q.yaw + sh.side * 62 * D2R, .8); }
   if (sh.type === 'iso') az = (Wd.room ? .62 : az);
-  az += sh._azOff || 0;
+  az += sh._azOff || 0; el += sh._elAdd || 0;
   if (sh.low) el = 2; if (sh.high) el += 22; if (sh.height != null && Number.isFinite(+sh.height)) el = +sh.height;
   // camera move over the shot
   const mv = sh.move;
@@ -932,6 +932,73 @@ function s3Collide(Wd, pos, tgt) {
   if (pos.y < .35) pos.y = .35;
 }
 
+// ---------- SFX events (same shape as rig2d's: {t (video seconds), name, gain, dur?, kind, scene}; read by engine/sfx.py) ----------
+function s3SfxEvents() {
+  const out = [];
+  if (S3.err || !window.THREE) return out;
+  const push = (t, name, gain, kind, extra = {}) => { const s = SCN.find(x => t >= x.a - 1e-6 && t < x.b + 1e-6) || SCN[SCN.length - 1]; out.push({ t: +(t + OFFSET).toFixed(4), name, gain, kind, scene: s.i, ...extra }); };
+  s3Chains().forEach(chain => {
+    let Wd; try { Wd = s3World(chain); } catch (e) { return; }
+    const A = chain.scenes[0].a, B = chain.scenes[chain.scenes.length - 1].b, inChain = t => t >= A && t < B - .05;
+    const shots = chain.scenes.flatMap(s => s.s3shots || []);
+    const shotAt = t => { let r = null; for (const sh of shots) if (t >= sh.t0 - 1e-6) r = sh; return r; };
+    const surface = (x, z) => Wd.kind !== 'town' ? (Wd.room && Wd.room.kind === 'kitchen' ? 'tile' : 'wood') : Math.abs(z) < 3.06 ? 'asphalt' : (Math.abs(z) < 5.3 || (Math.abs(x) < 7.5 && z < -5 && z > -14.8)) ? 'stone' : 'grass';
+    // beds: crowd murmur while a town has extras, rain/snow
+    if (Wd.kind === 'town' && (Wd.extras || []).length) { push(A, 'crowd_murmur', .22, 'crowd', { dur: +(B - A).toFixed(3) }); push(B - .05, '_crowd_off', 0, 'crowd_off'); }
+    if (Wd.set.weather === 'rain' || Wd.set.weather === 'snow') push(A, Wd.set.weather === 'rain' ? 'rain' : 'wind', .3, 'weather', { dur: +(B - A).toFixed(3) });
+    // the passing car
+    (Wd.vehicles || []).forEach(v => { for (let k = Math.floor((A - OFFSET) / v.P) - 1; ; k++) { const t = (.5 - v.ph + k) * v.P - .45; if (t > B) break; if (inChain(t)) push(t, 'whoosh', .3, 'vehicle', { dur: 1.6 }); } });
+    Wd.chars.forEach(c => {
+      if (c.extra) return;
+      const isSubj = t => { const sh = shotAt(t); return !!(sh && sh.subs.some(x => x.c === c)); };
+      c.moves.forEach(m => {
+        if (m.tp) return;
+        if (m.fly || c.kind === 'bird') { if (inChain(m.t0)) push(m.t0, 'swish_small', .35, 'bird', { who: c.name }); if (inChain(m.t0 + m.T)) push(m.t0 + m.T - .05, 'land', .25, 'bird', { who: c.name }); return; }
+        if (c.kind !== 'person') return;
+        // footsteps exactly where the gait plants a foot (phase crossings), only while the character is on screen as a subject
+        let prev = null;
+        for (let t = m.t0; t <= m.t0 + m.T; t += 1 / 60) {
+          const q = s3PosAt(c, t), k = Math.floor(2 * (q.d / Math.max(.1, m.C) + c.ph));
+          if (prev != null && k !== prev && inChain(t) && isSubj(t)) { const sf = surface(q.x, q.z); push(t, m.gait === 'run' || sf === 'stone' || sf === 'asphalt' || sf === 'tile' ? 'footstep_hard' : 'footstep_soft', m.gait === 'run' ? .5 : m.gait === 'sneak' ? .18 : .32, 'footstep', { surface: sf, who: c.name }); }
+          prev = k;
+        }
+        // arriving at a shop / home / hall door
+        const end = s3PosAt(c, m.t0 + m.T), pl = Wd.placeList.find(p => /shop|home|hall/.test(p.kind || '') && Math.hypot(p.p[0] - end.x, p.p[1] - end.z) < 1.2);
+        if (pl && inChain(m.t0 + m.T)) push(m.t0 + m.T + .1, 'thud', .22, 'door', { place: pl.name });
+      });
+      c.post.forEach(p => { if ((p.kind === 'fall' || p.kind === 'fallback') && inChain(p.t + p.d * .8)) push(p.t + p.d * .8, 'thud', .7, 'impact', { who: c.name }); });
+      c.layers.forEach(l => { if (l.kind === 'jump' && inChain(l.t0)) push(l.t0, 'jump', .45, 'impact', { who: c.name }); });
+      c.props.forEach(p => { if (p.item === null && p.slot === 'R' && p.t > A && inChain(p.t)) push(p.t + .25, 'thud', .3, 'impact', { who: c.name, what: 'drop' }); });
+    });
+  });
+  return out.sort((a, b) => a.t - b.t);
+}
+
+// ---------- composition check (per shot): subject inside the safe area, facing the lens, nothing covering the face ----------
+function s3Comp(Wd, sh, tt, aspect, tcam) {
+  const V = Wd.T3.Vector3, v = new V(), cp = s3CamPose(Wd, sh, tt, aspect); s3Collide(Wd, cp.pos, cp.tgt);
+  tcam.fov = cp.fov; tcam.aspect = aspect; tcam.near = .1; tcam.far = 400; tcam.position.copy(cp.pos); tcam.up.set(0, 1, 0); tcam.lookAt(cp.tgt); tcam.updateProjectionMatrix(); tcam.updateMatrixWorld();
+  const xr = aspect < 1 ? .7 : .85, right = new V().setFromMatrixColumn(tcam.matrixWorld, 0);
+  const persons = sh.subs.filter(x => x.c).map(x => x.c);
+  const noFace = sh.type === 'over_shoulder' || sh.type === 'top_down' || sh.type === 'wide' || sh.type === 'iso' || sh.type === 'insert' || (sh.ang != null && Math.abs(sh.ang) > 100);
+  let frame = 0, face = 0, occ = 0;
+  // over-the-shoulder: the near shoulder is meant to be cut; only the far subject must sit in the safe area
+  for (const c of (sh.type === 'over_shoulder' ? persons.slice(1) : persons)) {
+    const q = s3PosAt(c, tt), gy = Wd.groundY(q.x, q.z) + q.y, h = c.rig.height, hw = c.kind === 'person' ? .42 : .22;
+    for (const [l, y] of [[0, h], [0, h * .82], [0, h * .5], [hw, h * .82], [-hw, h * .82], [hw, h * .5], [-hw, h * .5]]) { v.set(q.x + right.x * l, gy + y, q.z + right.z * l).project(tcam); if (v.z > 1 || Math.abs(v.x) > xr || v.y > .94 || v.y < -.92) frame++; }
+    if (!noFace && c.kind === 'person') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - q.yaw)) * 180 / Math.PI; if (dy > 100) face += 1 + (dy - 100) / 30; }
+    const fp = new V(q.x, gy + h * .82, q.z), d = fp.clone().sub(cp.pos), L2 = d.lengthSq() || 1;
+    for (const o of Wd.chars) {
+      if (o === c || persons.includes(o) || o.walker) continue;   // walkers in the way are hidden at render
+      const p = s3PosAt(o, tt), oy = Wd.groundY(p.x, p.z) + p.y, u = ((p.x - cp.pos.x) * d.x + (oy + o.rig.height * .6 - cp.pos.y) * d.y + (p.z - cp.pos.z) * d.z) / L2;
+      if (u > .02 && u < .95) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - p.x, pz - p.z) < .45 && py < oy + o.rig.height + .05) occ += o.extra ? .5 : 2; }
+    }
+  }
+  // a named character right in front of the lens fills the frame (extras that close are hidden at render)
+  for (const o of Wd.chars) { if (o.extra || persons.includes(o)) continue; const p = s3PosAt(o, tt); if (Math.hypot(p.x - cp.pos.x, p.z - cp.pos.z) < 1.8) { v.set(p.x, p.y + o.rig.height * .6, p.z).project(tcam); if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) occ += 2; } }
+  return { frame, face, occ };
+}
+
 // segment a→b vs box: entry parameter in [0,1] or null (slab method)
 function s3SegBox(a, b, box) {
   let t0 = 0, t1 = 1;
@@ -959,38 +1026,49 @@ S.scene3d = (root, v, sc, ctx) => {
   const top = v.caption ? h('div', 's3-top', ov, `<span>${rich(v.caption)}</span>`) : null;
   const cam = new T3.PerspectiveCamera(45, W / H, .1, 400);
   const shots = s.s3shots || [];
+  S3.shotList.push(...shots.map((sh, k) => ({ scene: s.i, shot: k, t: (sh.t0 + Math.min(sh.t1, s.b) ) / 2 })));
   const stk = Wd.stickers.filter(x => x.t0 < s.b + T && x.t0 + x.dur > s.a).map(x => {
     const el = x.style === 'card' ? h('div', 's3-card', ov, `<span>${esc(x.text)}</span>`) : x.style === 'bubble' ? h('div', 's3-bub', ov, esc(x.text)) : h('div', 's3-stk' + (x.color === 'yellow' || /\?|!/.test(x.text) ? ' y' : ''), ov, esc(x.text));
     return { x, el, rot: ((s3hash(x.text + x.t0) % 13) - 6) };
   });
   const aspect = W / H, vtmp = new T3.Vector3();
   // per shot (once, so the camera never jumps mid-shot): swing the azimuth until the lens is outside buildings with a clear view
-  function pickAz(sh) {
+  // per shot (once, so the camera never jumps mid-shot): solve azimuth / height / width so the lens is outside buildings with
+  // a clear view AND the composition passes (subject in the safe area, facing the lens, face uncovered). Deterministic search order.
+  const tcam = new T3.PerspectiveCamera(45, aspect, .1, 400);
+  function pickAz(sh, k) {
     if (sh._azOff != null) return;
     const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
     const cands = (person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
-    let best = 0, bs = 1e9;
-    for (const off of cands) {
-      sh._azOff = off; let sc = Math.abs(off) * .02;
-      for (const u of [.02, .5, .97]) {
+    const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35]];
+    let best = null, bs = 1e9;
+    search: for (let vi = 0; vi < vars.length; vi++) for (const off of cands) {
+      sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0;
+      for (const u of [.04, .5, .96]) {
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         for (const b of Wd.solids) {
           const m = .3;
           if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m) sc += 6;
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
-        // named cast who are not in this shot standing between the lens and the subject
-        Wd.chars.forEach(c => { if (c.extra || sh.subs.some(x => x.c === c)) return; const q = s3PosAt(c, tt); const ax = cp.tgt.x - cp.pos.x, az_ = cp.tgt.z - cp.pos.z, L2 = ax * ax + az_ * az_ || 1, u = ((q.x - cp.pos.x) * ax + (q.z - cp.pos.z) * az_) / L2; if (u > .05 && u < .92 && Math.hypot(cp.pos.x + ax * u - q.x, cp.pos.z + az_ * u - q.z) < .75) sc += 2; });
+        const cm = s3Comp(Wd, sh, tt, aspect, tcam); F += cm.frame; Fa += cm.face; O += cm.occ;
       }
-      if (sc < bs - 1e-9) { bs = sc; best = off; }
-      if (sc < .7) break;
+      sc += F * 1.2 + Fa * 3 + O * 2;
+      if (sc < bs - 1e-9) { bs = sc; best = { off, vi, F, Fa, O, sc }; }
+      if (sc < .7 + vi * .35) break search;
     }
-    sh._azOff = best;
+    sh._azOff = best.off; sh._elAdd = vars[best.vi][0]; sh._wideK = vars[best.vi][1];
+    const rep = { scene: s.i, shot: k, type: sh.type, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'), t0: +sh.t0.toFixed(2),
+      score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
+      ok: best.F === 0 && best.Fa === 0 && best.O < 2 };
+    S3.comp.push(rep);
+    if (S3_DEBUG) { console.log('[scene3d] composition', JSON.stringify(rep)); if (!rep.ok) (window.__errors || []).push(`scene3d composition: scene ${s.i + 1} shot ${k + 1} (${rep.type} ${rep.subject}) safe-area misses ${rep.outOfSafeArea}, facing ${rep.facingAway}, occluded ${rep.occluded}`); }
   }
   function camAt(t) {
     let k = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].t0 - 1e-6) k = i;
     const sh = shots[k]; if (!sh) return { pos: new T3.Vector3(0, 6, 12), tgt: new T3.Vector3(0, 1, 0), fov: 45 };
-    pickAz(sh); if (k > 0) pickAz(shots[k - 1]);
+    pickAz(sh, k); if (k > 0) pickAz(shots[k - 1], k - 1);
     let cp = s3CamPose(Wd, sh, t, aspect);
     const prev = k > 0 ? shots[k - 1] : null;
     if (sh.glide && prev) { const g = Math.min(1.1, (sh.t1 - sh.t0) * .6), u = (t - sh.t0) / g; if (u < 1) { const pp = s3CamPose(Wd, prev, sh.t0, aspect), w = E.inOutCubic(clamp(u)); cp = { pos: pp.pos.lerp(cp.pos, w), tgt: pp.tgt.lerp(cp.tgt, w), fov: lerp(pp.fov, cp.fov, w), fh: lerp(pp.fh, cp.fh, w) }; } }
@@ -1003,6 +1081,8 @@ S.scene3d = (root, v, sc, ctx) => {
     cam.fov = cp.fov; cam.aspect = aspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.near = .1; cam.far = 400; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     Wd.chars.forEach(c => { if (c.kind === 'person') s3ApplyPerson(Wd, c, t, cam); else s3ApplyCreature(Wd, c, t); });
     Wd.anims.forEach(f => f(t));
+    // moving vehicles never pass right in front of the lens or between it and the subject
+    (Wd.movers || []).forEach(m => { const ab = cp.tgt.clone().sub(cam.position), L = ab.length() || 1, u = clamp(vtmp.copy(m.position).sub(cam.position).dot(ab) / (L * L)), px = cam.position.x + ab.x * u - m.position.x, pz = cam.position.z + ab.z * u - m.position.z; m.visible = cam.position.distanceTo(m.position) > 5 && !(u > 0 && u < .97 && Math.hypot(px, pz) < 2.2); });
     if (Wd.weather) Wd.weather(t, cp.tgt);
     // hide buildings/trees between the camera and its subjects; extras right on top of the lens
     const segs = [cp.tgt.clone()];
@@ -1011,12 +1091,12 @@ S.scene3d = (root, v, sc, ctx) => {
     if (cp.sh && cp.sh.subs.some(sb => !sb.c)) Wd.chars.forEach(c => { if (c.extra || !c.rig.root.visible) return; const r = c.rig.root.position; if (Math.hypot(r.x - cp.tgt.x, r.z - cp.tgt.z) < cp.fh) segs.push(new T3.Vector3(r.x, r.y + c.rig.height * .8, r.z)); });
     Wd.occ.forEach(o => { let hide = o.box.containsPoint(cam.position); if (!hide) for (const q of segs) { const L = q.distanceTo(cam.position); const tt = s3SegBox(cam.position, q, o.box); if (tt != null && tt * L < L - .4) { hide = true; break; } } o.obj.visible = !hide; });
     const subjC = new Set((cp.sh ? cp.sh.subs : []).filter(x => x.c).map(x => x.c));
-    Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position; const dc = Math.hypot(r.x - cam.position.x, r.z - cam.position.z); let hide = dc < 1.1; if (!hide && subjC.size) for (const q of segs) { const ab = q.clone().sub(cam.position), L = ab.length(); const u = clamp(vtmp.set(r.x, q.y, r.z).sub(cam.position).dot(ab) / (L * L)); if (u > .02 && u * L < L - (cp.sh && cp.sh.type !== 'wide' ? .55 : 1.0)) { const pt = cam.position.clone().addScaledVector(ab, u); if (Math.hypot(pt.x - r.x, pt.z - r.z) < (cp.sh && cp.sh.type !== 'wide' ? .8 : .42) && pt.y < r.y + c.rig.height + .1) { hide = true; break; } } } if (hide) c.rig.root.visible = false; });
+    Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position; const dc = Math.hypot(r.x - cam.position.x, r.z - cam.position.z); let hide = dc < (cp.sh && cp.sh.type !== 'wide' ? 2.3 : 1.1); if (!hide && subjC.size) for (const q of segs) { const ab = q.clone().sub(cam.position), L = ab.length(); const u = clamp(vtmp.set(r.x, q.y, r.z).sub(cam.position).dot(ab) / (L * L)); if (u > .02 && u * L < L - (cp.sh && cp.sh.type !== 'wide' ? .55 : 1.0)) { const pt = cam.position.clone().addScaledVector(ab, u); if (Math.hypot(pt.x - r.x, pt.z - r.z) < (cp.sh && cp.sh.type !== 'wide' ? .8 : .42) && pt.y < r.y + c.rig.height + .1) { hide = true; break; } } } if (hide) c.rig.root.visible = false; });
     // screen-space test: an extra nearer than a subject whose silhouette covers the subject's face/chest is hidden
     if (subjC.size && cp.sh.type !== 'wide') {
       const th = Math.tan(cam.fov * D2R / 2), sub = [...subjC].map(c => { const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .7, r.z).project(cam); return { x: vtmp.x * aspect, y: vtmp.y, d, rr: (c.rig.height * .3) / (d * th) }; });
       Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .55, r.z).project(cam); const ex = vtmp.x * aspect, ey = vtmp.y, er = (c.rig.height * .42) / (d * th);
-        if (sub.some(q => d < q.d - .3 && Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr)) c.rig.root.visible = false; });
+        if (sub.some(q => d < q.d - .3 && (Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr || (d < 4.5 && Math.abs(vtmp.x) > .62)))) c.rig.root.visible = false; });   // also: half-in-frame foreground clutter
     }
     // shadows follow the framing (texel-snapped so they never shimmer)
     const key = Wd.key, sr = clamp(cp.fh * 1.25 + 4, 6, 34), tg = cp.tgt;

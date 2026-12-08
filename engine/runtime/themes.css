@@ -582,6 +582,7 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .cc-n { font-family: var(--font-mono); color: var(--acc); font-size: .95em; }
 .cc-n:empty { display: none; }
 .vertical .chrome-chapter { top: calc(var(--u)*110); left: 50%; translate: -50% 0; }
+.bg-margin:not(.vertical) .chrome-chapter { left: calc(var(--u)*140); }
 .chrome-brand { position: absolute; top: calc(var(--u)*44); right: calc(var(--u)*56); z-index: 11; font: 600 calc(var(--u)*22) var(--font-ui); color: var(--muted); }
 .vertical .chrome-brand { top: calc(var(--u)*60); right: 50%; translate: 50% 0; }
 .chrome-term { position: absolute; top: calc(var(--u)*40); right: calc(var(--u)*56); z-index: 11; max-width: calc(var(--u)*540); display: flex; flex-direction: column; gap: calc(var(--u)*4); padding: calc(var(--u)*12) calc(var(--u)*20); border-left: calc(var(--u)*4) solid var(--acc); background: var(--term-bg, var(--panel)); opacity: 0; }
@@ -696,6 +697,7 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .theme-swiss .stat-num { color: var(--fg); letter-spacing: -.05em; }
 .theme-swiss .stat-num .suf, .theme-swiss .stat-num .pre { color: var(--acc); }
 .theme-swiss .bullet .b-mark:not(.num) { border-radius: 0; background: var(--acc); }
+.theme-swiss .compare { gap: calc(var(--u)*140); } /* unpadded columns: keep the vs badge clear of the text */
 
 /* 6. terminal — code-first dark, monospace everything, green prompt + amber */
 .theme-terminal {

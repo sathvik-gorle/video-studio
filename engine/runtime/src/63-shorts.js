@@ -76,7 +76,7 @@ function capDecorate(el, c, t) {
 })();
 
 // rig2d/chat shorts end on a cut (no fade-out): research 6c rule 3
-const END_CUT = SPEC.end === 'cut' || (SPEC.end !== 'fade' && ['rig2d', 'chat'].includes(((SPEC.scenes || [])[(SPEC.scenes || []).length - 1]?.visual || {}).type));
+const END_CUT = SPEC.end === 'cut' || (SPEC.end !== 'fade' && ['rig2d', 'chat', 'scene3d'].includes(((SPEC.scenes || [])[(SPEC.scenes || []).length - 1]?.visual || {}).type));
 
 // ---------- loop: the last 0.4 s cross-dissolves into frame 0 (multi-scene videos; one-scene rig2d loops blend poses) ----------
 function loopTail(t) {
