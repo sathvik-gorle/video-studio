@@ -8,11 +8,19 @@ Rules for the script:
 - 5 or 6 lines before the closer, each 4-12 words, past tense, flat and specific. Line 1 sets the scene and is said to camera
   ("speaker": true). Lines 2+ are cutaways: each names who did what, and shows it.
 - Total spoken words about 45-60, so the short runs 18-28 seconds with the slow cutscene voice.
-- Invent 3-4 friends (first names only). The protagonist ("me") stands in the home set and talks to camera.
+- Invent 3-4 friends (first names only). The protagonist ("me") stands in the home set and talks to camera. The home set
+  is one of: {home_sets}.
 - Every cutaway uses one set and only that set's places: {sets}
 - Outfits: {outfits}. Hair: {hairs}. Skin 0-5. "sex": "f" for women (optional).
 - Gestures ("do"): {dos}. "sit" needs "to": a place with seats (table, couch, chairlift, cart, desk, counter is standing).
 - Shots: wide (a place and a group), full (one person head to toe), medium (waist up). A cue is one word from the line.
+- Every cutaway is a VISUAL gag the kit can show: its subject does at least one gesture from the list above (not only sit /
+  stand / walk), timed with "cue" on the word where it lands, at a place that exists in that set. Only describe things a
+  viewer could see with these sets, places and gestures: no animals, props or events the kit cannot show (a line about a
+  cat or a hammer would cut to someone just standing there).
+- Use at least two different sets for the cutaways (the home set counts as one): e.g. the home set plus one or two away
+  sets, each away line with its own "set", "cast" and "places".
+- The closer is exactly: "You met me at a very {x} time in my life."
 - No brands, no real people, nothing about ethnicity, religion, nationality, gender, sexuality or disability.
 
 JSON shape:

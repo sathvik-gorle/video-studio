@@ -2386,7 +2386,7 @@ S.scene3d = (root, v, sc, ctx) => {
   [lbT, lbB].forEach((el, i) => { el.style.cssText = `position:absolute;left:0;width:100%;height:0;background:#000;opacity:0;${i ? 'bottom:0' : 'top:0'}`; });
   flash.style.cssText = 'position:absolute;inset:0;background:#fff;opacity:0';
   function render(t) {
-    const cp = camAt(t), tw = Wd.warp ? Wd.warp(t) : t;
+    const cp = ((S3.camAtScene && S3.camAtScene[s.i]) || camAt)(t), tw = Wd.warp ? Wd.warp(t) : t;   // (the registered lens path: what the QA reports read)
     cam.fov = cp.fov; cam.aspect = rAspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.near = .1; cam.far = 400; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
     Wd.chars.forEach(c => { if (c.kind === 'person') s3ApplyPerson(Wd, c, tw, cam); else s3ApplyCreature(Wd, c, tw); });
     Wd.anims.forEach(f => f(tw));

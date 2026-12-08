@@ -751,6 +751,56 @@ if (typeof s3Comp === 'function') {
   };
 }
 
+// ---------------- a lens that never stops (cinematic-look worlds only) ----------------
+// 46d eases every camera move in and out, so a held cutaway reads as frozen at both ends (the motion gate measures lens
+// speed / distance against 0.08 per second). In a cinematic world every shot also arcs slowly around its target, at a
+// constant 0.12 rad/s in the shot's side direction (with 46d's own sweep), centred on the shot's middle. It is laid on the
+// SOLVED lens path (46d's per-scene camAt, after the shot solver has placed the lens), which the renderer and the frame /
+// motion reports all read; the solver itself never sees it (an arc fed back into the solver made it chase its own tail).
+// Per shot the arc runs with the sweep, against it, or at half size: the first whose lens path stays out of every solid
+// (+0.45 m); none clear: no arc (the solver's own path). Shots that glide in from the last one keep 46d's path.
+if (typeof S3 === 'object' && S3) {
+  const arcAt = (cp, a) => { const dx = cp.pos.x - cp.tgt.x, dz = cp.pos.z - cp.tgt.z, c = Math.cos(a), s_ = Math.sin(a), pos = cp.pos.clone(); pos.x = cp.tgt.x + dx * c - dz * s_; pos.z = cp.tgt.z + dx * s_ + dz * c; return pos; };
+  const M = .45;   // clearance kept from every solid (46d's s3Collide lifts a lens within .35 of a box onto its top)
+  const blocked = (Wd, pos, tgt) => (Wd.solids || []).some(b => !s3dEncl(b, tgt) && b.max.y > .5 && pos.x > b.min.x - M && pos.x < b.max.x + M && pos.z > b.min.z - M && pos.z < b.max.z + M && pos.y < b.max.y + M && pos.y > b.min.y - M);
+  // indoors that lift puts the lens on top of a room wall, above the ceiling, looking at the ceiling's back (a grey frame no
+  // gate sees): bring it back down inside the room and slide it toward its target until it clears every wall
+  const unlift = (Wd, cp) => {
+    const wall = (Wd.solids || []).find(b => b.max.y >= 2.4 && b.max.y < 8 && cp.tgt.y < b.max.y && !s3dEncl(b, cp.tgt) && cp.pos.y >= b.max.y - .01 && cp.pos.y < b.max.y + 1.2
+      && cp.pos.x > b.min.x - .5 && cp.pos.x < b.max.x + .5 && cp.pos.z > b.min.z - .5 && cp.pos.z < b.max.z + .5);
+    if (!wall) return cp;
+    const pos = cp.pos.clone(); pos.y = Math.min(wall.max.y - .6, Math.max(cp.tgt.y + .25, .4));
+    const dx = cp.tgt.x - pos.x, dz = cp.tgt.z - pos.z, L = Math.hypot(dx, dz) || 1;
+    for (let i = 0; i < 60 && blocked(Wd, pos, cp.tgt) && Math.hypot(cp.tgt.x - pos.x, cp.tgt.z - pos.z) > .9; i++) { pos.x += dx / L * .05; pos.z += dz / L * .05; }
+    return { ...cp, pos };
+  };
+  const worldOf = k => { try { const ch = s3Chains().find(c => c.scenes.some(x => x.i === +k)); return ch ? s3World(ch) : null; } catch (e) { return null; } };
+  const wrap = (k, f) => {
+    if (typeof f !== 'function' || f.__arc) return f;
+    let Wd;
+    const g = t => {
+      const cp0 = f(t), sh = cp0 && cp0.sh;
+      if (!cp0 || !cp0.pos || !cp0.tgt) return cp0;
+      Wd = Wd || worldOf(k);
+      if (!Wd || !Wd.look || !Wd.look.cine) return cp0;
+      const cp = unlift(Wd, cp0);
+      if (!sh || sh.still || sh.glide || /^(iso|top_down|insert)$/.test(sh.type || '')) return cp;
+      const t0 = sh.t0 ?? t, dur = Math.max(.5, (sh.t1 ?? t) - t0), at = tt => clamp(.12 * (clamp((tt - t0) / dur, 0, 1) - .5) * dur, -.3, .3);   // rad
+      if (sh._arcK == null) {
+        const ts = [0, .06, .12, .2, .3, .4, .5, .6, .7, .8, .88, .94, 1].map(u => Math.min(t0 + u * dur, (sh.t1 ?? t) - 1e-3));
+        const base = ts.map(tt => f(tt)).map(q => q && q.sh === sh && q.pos && q.tgt ? unlift(Wd, q) : null);
+        sh._arcK = [1, -1, .5, -.5].find(kk => base.every((q, i) => !q || !blocked(Wd, arcAt(q, -(sh.side || 1) * kk * at(ts[i])), q.tgt))) || 0;
+      }
+      const a = -(sh.side || 1) * sh._arcK * at(t);   // -side: the same turn as 46d's glide / pan / orbit (az += side * ...), adding to them
+      return a ? { ...cp, pos: arcAt(cp, a) } : cp;
+    };
+    g.__arc = true;
+    return g;
+  };
+  const store = {};
+  S3.camAtScene = new Proxy(store, { set(o, k, f) { o[k] = wrap(k, f); return true; } });
+}
+
 // ---------------- per-pixel shading for cinematic-look worlds ----------------
 // 46e converts every lit material of a retro-family world to a per-vertex Lambert. In a cinematic-look world lit materials
 // become per-pixel Standard instead (rough, no metal), keeping 46e's colour post (levels, grade, grain); unlit ones go to 46e.

@@ -182,12 +182,16 @@ function s3CutShadeMat(K, tex, o = {}) {
   const T3 = K.T3, m = new T3.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: new T3.Color(o.color || '#ffffff'), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   if (o.add) m.blending = T3.AdditiveBlending; m.userData.rxTex = 'none'; m.userData.hex = o.color || '#ffffff'; return m;
 }
+// a sibling of a wall group for flat dressing (occlusion strips, glow): same transform, but not part of the wall's solid /
+// occluder box (a 0.9 m floor strip inside the wall group pushed the wall's keep-out box 0.9 m into the room)
+function s3CutDeco(K, wg) { return wg.userData.deco || (wg.userData.deco = K.grp(K.Wd.scene, wg.position.x, wg.position.y, wg.position.z, wg.rotation.y)); }
 function s3CutAO(K, sh, o = {}) {
   const dark = s3CutShadeMat(K, s3CutGrad(K, 'ao', [[0, 'rgba(0,0,0,.6)'], [.5, 'rgba(0,0,0,.18)'], [1, 'rgba(0,0,0,0)']]));
   Object.entries(sh.walls).forEach(([k, wl]) => { if (!wl) return; const len = k === 'left' || k === 'right' ? sh.d : sh.w;
-    K.mesh(wl.g, K.G.plane(), dark, len, .9, 1, 0, .045, .45, { rx: -Math.PI / 2, cast: false, recv: false });
-    K.mesh(wl.g, K.G.plane(), dark, len, .8, 1, 0, .4, .03, { rz: Math.PI, cast: false, recv: false });
-    K.mesh(wl.g, K.G.plane(), dark, len, .7, 1, 0, sh.h - .35, .03, { cast: false, recv: false }); });
+    const g = s3CutDeco(K, wl.g);
+    K.mesh(g, K.G.plane(), dark, len, .9, 1, 0, .045, .45, { rx: -Math.PI / 2, cast: false, recv: false });
+    K.mesh(g, K.G.plane(), dark, len, .8, 1, 0, .4, .03, { rz: Math.PI, cast: false, recv: false });
+    K.mesh(g, K.G.plane(), dark, len, .7, 1, 0, sh.h - .35, .03, { cast: false, recv: false }); });
 }
 function s3CutBlob(K, p, x, z, w, d, a = 1) {
   const m = s3CutShadeMat(K, s3CutGrad(K, 'blob', [[0, `rgba(0,0,0,${.55 * a})`], [.6, `rgba(0,0,0,${.3 * a})`], [1, 'rgba(0,0,0,0)']], true));
@@ -280,7 +284,7 @@ if (typeof S3SET_BUILD === 'object') {
       [-3.2, .6].forEach(x => { K.box(fwg, '#2b2630', .08, .2, .08, x, 2.6, .06); K.cone(fwg, '#f0e0c0', .11, .18, x, 2.78, .14, 8, { basic: true, cast: false }); }); }
     // light: the key comes in from the lake windows' side of the room; glow on the glass, warm pools on the floor, occlusion
     Wd.cutKeyDir = [.55, .62, .56];
-    s3CutGlow(K, bw, 0, 1.95, .1, 12.6, 3.3, 'rgba(255,236,210,.16)', null);
+    s3CutGlow(K, s3CutDeco(K, bw), 0, 1.95, .1, 12.6, 3.3, 'rgba(255,236,210,.16)', null);
     s3CutGlow(K, S, 0, 0, 0, 1, 1, 'rgba(0,0,0,0)', [[-3, B + 1.6, 2.4, 2.6], [0, B + 1.8, 2.6, 3], [3, B + 1.6, 2.4, 2.6]]);
     s3CutAO(K, sh);
     s3CutBlob(K, S, tx, tz, tw + 1.2, 2.6); s3CutBlob(K, S, 3.6, 4.0, 3.2, 1.6); s3CutBlob(K, S, 5.6, 2.4, 1.6, 2.4); s3CutBlob(K, S, 4.4, -2.4, 3.2, 1.6); s3CutBlob(K, S, 3.6, 2.5, 1.8, 1.1, .7);
@@ -495,13 +499,14 @@ if (typeof S3SET_BUILD === 'object') {
     { const lw = sh.walls.left.g; for (let i = 0; i < 5; i++) { K.box(lw, '#2b2630', .7, .5, .03, -3.2 + i * 1.6, 1.9 + (i % 2) * .2, .03); K.mesh(lw, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, i % 2 ? 'lake' : 'mountains'), basic: true }), .62, .42, 1, -3.2 + i * 1.6, 1.9 + (i % 2) * .2, .05, { cast: false }); } }
     Wd.cutKeyDir = [.4, .65, .62];
     s3CutAO(K, sh); s3CutBlob(K, S, -1.6, B + 1.6, 5.6, 1.4); tabs.forEach(([x, z]) => s3CutBlob(K, S, x, z, 1.6, 1.9, .8));
-    s3CutGlow(K, sh.walls.front.g, 0, 1.6, .1, 9, 2.2, 'rgba(255,240,215,.14)', null);
+    s3CutGlow(K, s3CutDeco(K, sh.walls.front.g), 0, 1.6, .1, 9, 2.2, 'rgba(255,240,215,.14)', null);
     sh.done();
     const ctrP = P('counter', [-1.6, B + 2.7], Math.PI, { aliases: ['barista', 'order', 'coffee', 'register', 'espresso'], view: .2, spots: { keeper: { p: [-1.6, B + .9], face: 0 }, front: { p: [-1.6, B + 2.5], face: Math.PI } } });
     stand(ctrP, [[-.8, B + 3.2, Math.PI - .3], [-.2, B + 3.8, Math.PI - .4], [.4, B + 4.4, Math.PI - .5]]);
     const tb = P('table', [1.6, 2.4], Math.PI, { aliases: ['tables', 'laptop', 'study', 'studying', 'seat', 'everyone'], r: 3, view: .3 });
     P('window', [0, F - 1.2], 0, { aliases: ['window table', 'street', 'front'], r: 3, view: .2 });
-    P('menu', [-3.4, B + 3.0], Math.PI, { aliases: ['menuboard', 'prices'] });
+    P('menu', [-3.4, B + 3.6], Math.PI - .6, { aliases: ['menuboard', 'prices'] });   // a three-quarter turn to the board: a lens fits in front
+    P('speaker spot', [-1.0, .2], .3, { aliases: ['center', 'middle', 'room', 'cafe'], r: 3 });   // the counter and menu board stack up behind him
     P('door', [R - 1.2, F - .8], 0, { aliases: ['entrance', 'arrive'] });
     stand(tb, [[0, .4, Math.PI], [3, .6, -Math.PI / 2]]);
     return { home: [0, 3.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 3], zs: [.3, .5], y: 0 } };

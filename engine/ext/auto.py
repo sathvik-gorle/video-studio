@@ -496,7 +496,8 @@ def cmd_auto(args):
     check_not_retired(args.short_style)
     if args.short_style == "met-me" and args.mode in (None, "short"):  # director/metme.py (cutscene monologue + sting)
         from director import metme
-        return metme.cmd_auto(args, say=say, fail=fail, projects=PROJECTS, llm_backend=lambda w: backend(w, None))
+        return metme.cmd_auto(args, say=say, fail=fail, projects=PROJECTS, llm_backend=lambda w: backend(w, None),
+                              project_dir=project_for(args, "short") if args.project else None, writer=story_opts(args)["writer"])
     if args.short_style in ("duo", "inkstory", "mathshort") and args.mode in (None, "short"):
         return cmd_styleshort(args)
     if args.short_style:

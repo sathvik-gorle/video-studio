@@ -74,7 +74,7 @@ class MetMe(unittest.TestCase):
         self.assertEqual(metme.make_spec(metme.DEMOS["wharton"], 7), metme.make_spec(metme.DEMOS["wharton"], 7))
 
     def test_x_content_rules(self):
-        for bad in ["Catholic", "Mexican", "gay", "woman", "autistic", "Jewish", "Google", "Goldman", "", "x" * 60, "<script>"]:
+        for bad in ["Catholic", "Mexican", "gay", "woman", "autistic", "Jewish", "Google", "Goldman", "God", "church choir", "praying", "", "x" * 60, "<script>"]:
             self.assertTrue(metme.check_x(bad), bad)
         for ok in ["Wharton", "pre-med", "marathon training", "first-year consultant", "sourdough"]:
             self.assertEqual(metme.check_x(ok), "", ok)
@@ -93,6 +93,13 @@ class MetMe(unittest.TestCase):
         for c in cases:
             with self.assertRaises(ValueError):
                 metme.make_spec(c)
+
+    def test_title_content_rules(self):
+        s = json.loads(json.dumps(metme.DEMOS["wharton"]))
+        s["title"] = "The Red Bull Coma"
+        self.assertEqual(metme.make_spec(s, 7)["title"], "You met me at a very Wharton time in my life")
+        s["title"] = "The Infinite Loop"
+        self.assertEqual(metme.make_spec(s, 7)["title"], "The Infinite Loop")
 
     def test_person_fields_sanitised(self):
         s = json.loads(json.dumps(metme.DEMOS["premed"]))
@@ -158,6 +165,226 @@ class MetMe(unittest.TestCase):
         self.assertTrue(np.array_equal(x, music_sting.synth_sting(14.0, 6.0, seed=3)))
         p = music_sting.write_wav(TMP / "s.wav", x)
         self.assertGreater(p.stat().st_size, 14 * sr * 4)
+
+
+# ------------------------------------------------------------------------------------------ writer selection, repair, failures
+def to_claude(script, x):
+    """a DEMOS-style script as the Claude writer answers it (CLAUDE_SCHEMA: people as a list, places as pairs)"""
+    s = json.loads(json.dumps(script))
+    s["people"] = [dict(v, name=k) for k, v in s["people"].items()]
+    for ln in s["lines"]:
+        if isinstance(ln.get("places"), dict):
+            ln["places"] = [{"who": k, "place": v} for k, v in ln["places"].items()]
+    s.pop("closer", None)
+    s["x"] = x
+    return s
+
+
+def one_set(script):
+    """the same script with every cutaway moved into the home set"""
+    s = json.loads(json.dumps(script))
+    for ln in s["lines"]:
+        for k in ("set", "cast", "time"):
+            ln.pop(k, None)
+        ln.pop("places", None)
+        for a in ln.get("actions") or []:
+            a.pop("to", None)
+    return s
+
+
+class FakeClaude:
+    """stands in for anthropic.Anthropic (messages.create): answers in order, or raises"""
+
+    def __init__(self, answers=(), raise_=None):
+        self.answers, self.raise_, self.requests = list(answers), raise_, []
+        self.messages = type("M", (), {"create": self.create})()
+
+    def create(self, **kw):
+        from types import SimpleNamespace as NS
+        self.requests.append(kw)
+        if self.raise_ is not None:
+            raise self.raise_
+        a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        return NS(content=[NS(type="text", text=json.dumps(a))], stop_reason="end_turn", model="claude-opus-5-5",
+                  usage=NS(input_tokens=1000, output_tokens=500, cache_creation_input_tokens=0, cache_read_input_tokens=0))
+
+
+class SeqLLM:
+    """local backend that answers a sequence and, like llm.ask_json after its repairs, returns its best answer even if check fails"""
+
+    def __init__(self, *objs):
+        self.objs, self.calls = list(objs), []
+
+    def ask_json(self, system, user, schema, role="strong", check=None, **kw):
+        self.calls.append(user)
+        return json.loads(json.dumps(self.objs.pop(0) if len(self.objs) > 1 else self.objs[0]))
+
+
+def no_local():
+    raise AssertionError("the local writer must not be built")
+
+
+class Writer(unittest.TestCase):
+    def setUp(self):
+        from director import claude_writer as CW
+        self.CW, self.logs = CW, []
+        self.ledger = CW.Ledger(TMP / f"usage-{self._testMethodName}.json")
+        self.good = json.loads(json.dumps(metme.DEMOS["wharton"]))
+
+    def writer(self, client):
+        return self.CW.ClaudeWriter(client=client, log=self.logs.append, ledger=self.ledger, prefs={}, budget_usd=40.0, run_token_cap=400_000)
+
+    def test_quality_rules(self):
+        self.assertEqual(metme.quality(self.good), [])
+        probs = metme.quality(one_set(self.good))
+        self.assertTrue(any("different sets" in p for p in probs), probs)
+        s = json.loads(json.dumps(self.good))
+        s["lines"][1]["actions"] = [{"who": "Derek", "do": "sit", "to": "table", "time": 0}]
+        probs = metme.quality(s)
+        self.assertTrue(any("line 2" in p and "no visible gag" in p for p in probs), probs)
+
+    def test_claude_writer_used_and_retried(self):
+        bad, good = to_claude(one_set(self.good), "consulting"), to_claude(self.good, "consulting")
+        fc = FakeClaude([bad, good])
+        out = metme.write_script("consulting", no_local, claude=self.writer(fc), log=self.logs.append)
+        self.assertEqual(out["closer"], "You met me at a very consulting time in my life.")
+        self.assertEqual(out["people"]["Derek"]["outfit"], "vest")                      # list -> dict
+        self.assertEqual(out["lines"][1]["places"], {"Derek": "table", "Mara": "table"})  # pairs -> dict
+        self.assertEqual(len(fc.requests), 2)
+        self.assertIn("rejected", fc.requests[1]["messages"][0]["content"])
+        self.assertIn("different sets", fc.requests[1]["messages"][0]["content"])
+        self.assertEqual(fc.requests[0]["output_config"]["format"]["type"], "json_schema")
+        metme.make_spec(out, 7)   # compiles
+        # still bad after the retry: an error, never a silent bad script
+        with self.assertRaises(ValueError):
+            metme.write_script("consulting", no_local, claude=self.writer(FakeClaude([bad])), log=self.logs.append)
+
+    def test_claude_unavailable_falls_back_to_local(self):
+        good = dict(self.good, x="consulting", closer=metme.exact_closer("consulting"))
+        llm = SeqLLM(good)
+        out = metme.write_script("consulting", lambda: llm, claude=self.writer(FakeClaude(raise_=RuntimeError("down"))), log=self.logs.append)
+        self.assertEqual(out["x"], "consulting")
+        self.assertEqual(len(llm.calls), 1)
+        notes = [m for m in self.logs if "Claude writer unavailable" in str(m)]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("using local model", notes[0])
+
+    def test_cmd_auto_writer_selection(self):
+        class A:
+            premise, topic, prompt, project, dry_run, llm, instructions, writer = "consulting", None, "", str(TMP / "pw"), True, None, "", None
+        good = dict(self.good, x="consulting", closer=metme.exact_closer("consulting"))
+        msgs = []
+        # local asked for: no Claude, the local backend writes
+        pd = metme.cmd_auto(A(), say=msgs.append, fail=lambda m: self.fail(m), llm_backend=lambda w: SeqLLM(good), writer="local")
+        self.assertTrue((Path(pd) / "video.json").exists())
+        self.assertFalse(any("Claude" in str(m) for m in msgs))
+        # a Claude writer given: used, the local backend never built
+        msgs.clear()
+        pd = metme.cmd_auto(A(), say=msgs.append, fail=lambda m: self.fail(m), llm_backend=lambda w: no_local(),
+                            claude=self.writer(FakeClaude([to_claude(self.good, "consulting")])))
+        self.assertTrue(any("[met-me] script:" in str(m) for m in msgs))
+
+    def test_local_retry_once(self):
+        bad = dict(one_set(self.good), x="consulting", closer=metme.exact_closer("consulting"))
+        good = dict(self.good, x="consulting", closer=metme.exact_closer("consulting"))
+        llm = SeqLLM(bad, good)
+        out = metme.write_script("consulting", llm, log=self.logs.append)
+        self.assertEqual(metme.quality(out), [])
+        self.assertEqual(len(llm.calls), 2)
+        self.assertIn("rejected", llm.calls[1])
+        self.assertTrue(any("retrying once" in str(m) for m in self.logs))
+        # exactly one retry: a model that keeps failing quality is used with a warning (never a third call)
+        llm = SeqLLM(bad)
+        self.logs.clear()
+        metme.write_script("consulting", llm, log=self.logs.append)
+        self.assertEqual(len(llm.calls), 2)
+        self.assertTrue(any("⚠" in str(m) for m in self.logs))
+
+
+class Make(unittest.TestCase):
+    def test_project_path(self):
+        P = TMP / "projects"
+        self.assertEqual(metme.project_path("2026-12-08-met-me-x", P), P / "2026-12-08-met-me-x")
+        self.assertEqual(metme.project_path(str(TMP / "abs"), P), (TMP / "abs").resolve())
+        self.assertEqual(metme.project_path("~/foo", P), (Path.home() / "foo").resolve())
+        self.assertIsNone(metme.project_path(None, P))
+        for bad in ("a/b", "-x", "x y", "x;rm"):
+            self.assertIs(metme.project_path(bad, P), False, bad)
+
+    def test_bare_project_name_goes_under_projects(self):
+        class A:
+            premise, topic, prompt, project, dry_run, llm, instructions = "pre-med", None, "", "2026-12-08-met-me-pre-med", True, None, ""
+        P = TMP / "projects"
+        pd = metme.cmd_auto(A(), say=lambda *a: None, fail=lambda m: self.fail(m), projects=P)
+        self.assertEqual(Path(pd), P / "2026-12-08-met-me-pre-med")
+        self.assertTrue((P / "2026-12-08-met-me-pre-med" / "video.json").exists())
+
+    def test_act_and_cutaway_timing(self):
+        self.assertEqual(metme._act({"do": "Point", "cue": "cup", "time": 1.0}, "Jo"), {"who": "Jo", "do": "point", "cue": "cup"})
+        self.assertEqual(metme._act({"do": "nod", "time": 1.0}, "Jo")["time"], 1.0)
+        acts = [{"who": "Jo", "do": "sit", "to": "table", "time": 0}, {"who": "Jo", "do": "type", "time": 0.3}]
+        metme._time_cutaway(acts, "Jo", "model", 0)
+        self.assertEqual(acts[0]["time"], 0)                                   # placement stays at the scene start
+        self.assertEqual(acts[1].get("cue"), "model")                          # the gag moves into the cutaway
+        self.assertNotIn("time", acts[1])
+        acts = [{"who": "Jo", "do": "sit", "to": "table", "time": 0}]
+        metme._time_cutaway(acts, "Jo", None, 1)
+        self.assertEqual(acts[-1], {"who": "Jo", "do": metme.LIFE[1], "time": 0.6})   # a still subject gets a little life
+        # every cutaway of the demos has a non-positional gesture of its subject
+        for k, script in metme.DEMOS.items():
+            me = script["me"]["name"]
+            for sc in metme.make_spec(script, 7)["scenes"]:
+                for sh in sc["visual"]["shots"]:
+                    if sh["subject"] != me:
+                        self.assertTrue(any(a["who"] == sh["subject"] and a["do"] not in metme.POSITIONAL for a in sc["visual"]["actions"]),
+                                        (k, sc["say"]))
+
+    def test_flagged_scenes_and_repair_order(self):
+        d = TMP / "flag"
+        (d / "qa").mkdir(parents=True, exist_ok=True)
+        (d / "qa" / "layout_issues.txt").write_text(
+            "motion: jerky or frozen in scene 3 — scene 3 shot 2 (medium): frozen for 1.6s\n"
+            "framing: problems in scene 4 — scene 4 @00:12: camera inside geometry; scene 6 @00:20: no subject visible\n"
+            "layout: something unrelated in scene 9\n")
+        f = metme.flagged_scenes(d)
+        self.assertEqual(sorted(f), [2, 3, 5])
+        self.assertTrue(f[2][0].startswith("motion:") and "camera inside geometry" in f[3][0])
+        spec = metme.make_spec(metme.DEMOS["wharton"], 7)
+        i = next(j for j, sc in enumerate(spec["scenes"]) if sc["visual"].get("set") and j and sc["visual"]["shots"][-1]["shot"] in ("full", "medium"))
+        sh = spec["scenes"][i]["visual"]["shots"][-1]
+        side0, shot0 = sh.get("side"), sh["shot"]
+        steps = [metme.repair_scene(spec, i, r) for r in range(4)]
+        self.assertTrue(steps[0].startswith("side") and sh["side"] != side0)
+        self.assertTrue(steps[1].startswith("angle"))
+        self.assertEqual(steps[2], f"shot {shot0} -> {metme.STEP[shot0]}")
+        self.assertIn("moved", steps[3])
+        # the repaired spec still passes the engine's own safety pass
+        self.assertEqual(len(V.secure_spec(json.loads(json.dumps(spec)))["scenes"]), len(spec["scenes"]))
+
+    def test_make_failure_is_one_line(self):
+        fake = TMP / "fakestudio"
+        fake.write_text("#!/bin/sh\necho \"ERROR: kokoro voice missing\"\nexit 3\n")
+        fake.chmod(0o755)
+        old = metme.studio_cmd
+        metme.studio_cmd = lambda: [str(fake)]
+        try:
+            class A:
+                premise, topic, prompt, project, dry_run, llm, instructions = "pre-med", None, "", str(TMP / "pf"), False, None, ""
+            msgs = []
+            with self.assertRaises(SystemExit):
+                metme.cmd_auto(A(), say=lambda *a: None, fail=lambda m: (msgs.append(m), (_ for _ in ()).throw(SystemExit(1))))
+            self.assertEqual(len(msgs), 1)
+            self.assertIn("studio tts failed (exit 3)", msgs[0])
+            self.assertIn("kokoro voice missing", msgs[0])
+            self.assertNotIn("\n", msgs[0])
+        finally:
+            metme.studio_cmd = old
+
+    def test_gestures_without_a_sound_are_silent(self):
+        import sfx
+        for g in ("point", "shake_head", "facepalm", "nod", "shrug", "think"):
+            self.assertEqual(sfx.map_world({"kind": "action", "name": g, "do": g}), "", g)
+        self.assertEqual(sfx.map_world({"kind": "action", "name": "type", "do": "type"}), "typing")   # a gesture with a sound keeps it
 
 
 if __name__ == "__main__":

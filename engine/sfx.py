@@ -1267,7 +1267,7 @@ def map_world(e):
         return HUD_MAP[h][0] if h in HUD_MAP else nm
     if k in ("action", "verb"):
         v = str(e.get("do") or nm)
-        return VERB_MAP[v][0] if v in VERB_MAP else nm
+        return VERB_MAP[v][0] if v in VERB_MAP else (nm if canon(nm) and nm != v else "")   # a gesture with no sound of its own (nod, point, ...) is silent
     return KIND_MAP.get(k, nm)
 
 
@@ -1533,6 +1533,8 @@ def plan_events(spec, tl, auto=None):
             if e.get("kind") in ("action", "verb"):
                 skip_verbs.add(e.get("scene"))
             nm = map_world(e)
+            if not nm:
+                continue
             prm = {"dur": round(float(e["dur"]), 2)} if e.get("dur") and canon(nm) in ALIGN_START else {}
             evs.append({"t": float(e["t"]), "name": nm, "gain": float(e.get("gain", 1)) * (0.8 if nm == "squawk" else 1), "params": prm, "src": "auto", "kind": e.get("kind")})
     # HUD items and verbs straight from the spec (when the page did not already emit them)

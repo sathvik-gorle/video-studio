@@ -48,10 +48,15 @@ SETS = {  # the cutscene sets (46i) plus the 46c sets that read well under the c
     "ski_slope": ["chairlift", "slope", "lodge", "ski rack", "trees"],
     "golf_course": ["cart", "tee", "green", "pond", "bunker", "clubhouse", "bench"],
     "frat_living": ["couch", "pong table", "kitchen", "desk", "speaker", "door"],
-    "coffee_house": ["counter", "table", "window", "menu", "door"],
+    "coffee_house": ["counter", "table", "window", "menu", "door", "speaker spot"],
     "stone_quad": ["quad", "steps", "bench", "path"],
-    "lecture": [], "trading_floor": [], "office": [],
+    "office": ["desks", "whiteboard", "meeting room", "standing desk", "ping pong", "snack wall", "elevator", "window"],
+    "lecture": ["podium", "screen", "aisle"],
+    "trading_floor": ["trading desks", "window", "ticker", "aisle", "water cooler"],
 }
+# sets the protagonist may address the lens from (the framing sweep in runtime/tests/test_cutscene.py vets his address shot
+# in each); office / lecture / trading_floor are away sets for cutaways only (desks crowd the lens in front of him there)
+HOME_SETS = ["mountain_house", "coffee_house", "frat_living", "ski_slope", "golf_course", "stone_quad"]
 OUTFITS = ["suit", "blazer", "quarterzip", "vest", "track", "ski", "polo", "oxford", "sweater", "hoodie", "tee", "dress"]
 HAIRS = ["short", "side", "slick", "messy", "buzz", "curly", "long", "bob", "ponytail", "bun", "bald"]
 SHOTS = ["wide", "full", "medium", "close", "insert", "over_shoulder", "address"]
@@ -65,7 +70,8 @@ PERSON_KEYS = {"at", "outfit", "hair", "skin", "glasses", "hat", "sex", "beard",
 # content rules (prompts/story/metme_*.txt say the same to a writer model)
 _PROTECTED = re.compile(
     r"\b(asian|black|white|brown|latin[oax]?|hispanic|arab|jewish|muslim|christian|catholic|hindu|sikh|buddhist|mormon|"
-    r"atheist|religio\w*|ethnic\w*|race|racial|immigrant|foreign\w*|nationalit\w*|american|mexican|chinese|indian|"
+    r"atheist|religio\w*|gods?|goddess\w*|jesus|christ|allah|bible|quran|koran|torah|church\w*|mosque\w*|synagogue\w*|pray\w*|"
+    r"ethnic\w*|race|racial|immigrant|foreign\w*|nationalit\w*|american|mexican|chinese|indian|"
     r"african|european|russian|korean|japanese|french|german|irish|italian|canadian|british|gay|lesbian|trans\w*|"
     r"queer|bisexual|straight|gender\w*|woman|women|female|male|girl|boy|feminine|masculine|disab\w*|autis\w*|"
     r"blind|deaf|wheelchair|retard\w*|crippl\w*|adhd|bipolar|schizo\w*|depress\w*|disorder)\b", re.I)
@@ -136,8 +142,8 @@ def validate(script):
     if me.get("name") in people:
         errs.append("me.name is also in people")
     home = S.get("home") or {}
-    if home.get("set") not in SETS:
-        errs.append(f"home.set must be one of {', '.join(SETS)}")
+    if home.get("set") not in HOME_SETS:
+        errs.append(f"home.set must be one of {', '.join(HOME_SETS)} (the others are for cutaways only)")
     lines = [ln for ln in (S.get("lines") or []) if isinstance(ln, dict) and _txt(ln.get("say"))]
     if not 3 <= len(lines) <= 9:
         errs.append("give 3-9 lines before the closer")
@@ -164,9 +170,17 @@ def validate(script):
     S["lines"], S["closer"] = lines, closer
     S["me"] = _person(me["name"], me, "hero")
     S["people"] = {nm: _person(nm, d, "support") for nm, d in people.items()}
-    S["home"] = {"set": home["set"], "at": home.get("at") or (SETS[home["set"]] or ["center"])[0],
+    # the hero addresses the lens from the set's "speaker spot" when it has one (a spot facing into the room with depth
+    # behind it): a writer's home place can face a wall or counter, which leaves no room for the lens
+    pl = SETS[home["set"]] or ["center"]
+    hat = "speaker spot" if "speaker spot" in pl else (home["at"] if home.get("at") in pl else pl[0])   # (never a place the set lacks)
+    S["home"] = {"set": home["set"], "at": hat,
                  "time": home.get("time") or "day", "cast": [n for n in (home.get("cast") or []) if n in people]}
     return S
+
+
+POSITIONAL = {"sit", "walk", "stand", "pockets", "still", "idle"}   # placement / holds, not a visible gag
+LIFE = ["nod", "shrug", "think", "react"]   # a cutaway subject with no gesture gets one of these at the cut
 
 
 def _act(a, who_default):
@@ -174,7 +188,21 @@ def _act(a, who_default):
     for k in ("to", "cue", "time", "dur", "item"):
         if a.get(k) is not None:
             o[k] = a[k]
+    if o.get("cue") not in (None, "") and "time" in o:   # the engine reads time before cue: a gag on a word keeps its word
+        o.pop("time")
     return o
+
+
+def _time_cutaway(acts, subj, cue, i):
+    """Gestures of a cutaway play inside the cutaway: after a speaker beat, a gesture timed from the scene start (it would
+    play off screen during the beat) moves to the cut's cue word; a subject with no gesture gets a small one at the cut."""
+    for a in acts:
+        if cue and a["do"] not in POSITIONAL and "time" in a:
+            a.pop("time")
+            a["cue"] = cue
+    if not any(a["who"] == subj and a["do"] not in POSITIONAL for a in acts):
+        acts.append({"who": subj, "do": LIFE[i % len(LIFE)], **({"cue": cue} if cue else {"time": 0.6})})
+    return acts
 
 
 def make_spec(script, seed=0):
@@ -234,13 +262,17 @@ def make_spec(script, seed=0):
                 shots = [{"shot": "medium", "subject": me["name"], "camera": "static", "crossers": 0, "angle": SPEAKER_ANGLE, "side": "left" if i % 2 else "right", "zoom": SPEAKER_ZOOM, "height": SPEAKER_HEIGHT}, cut]
             else:
                 shots = [cut]
+            if subj != me["name"] or not beat:
+                acts = _time_cutaway(acts, subj, cut.get("cue"), i)
         vis["shots"] = shots
         if acts:
             vis["actions"] = acts
         scenes.append({"id": f"s{i + 1}", "say": ln["say"], "visual": vis})
         prev_world = world
         prev_speaker = shots[-1]["subject"] == me["name"]
-    title = _txt(S.get("title"), 80) or f"You met me at a very {S['x']} time in my life"
+    title = _txt(S.get("title"), 80)
+    if not title or check_text(title):   # the title names the output file: same content rules as the lines (no brands, ...)
+        title = f"You met me at a very {S['x']} time in my life"
     return {
         "title": title, "mode": "short", "format": "vertical", "theme": "poster", "fps": 30,
         "voice": {"preset": VOICE_PRESET},
@@ -318,7 +350,7 @@ DEMOS = {
 # ---------- prompts for a writer model (prompts/story/metme_*.txt) ----------
 def prompt(x, notes=""):
     p = (ENGINE / "director" / "prompts" / "story" / "metme_script.txt").read_text()
-    return p.replace("{x}", _txt(x, 40)).replace("{notes}", _txt(notes, 400)).replace("{sets}", json.dumps(SETS)) \
+    return p.replace("{x}", _txt(x, 40)).replace("{notes}", _txt(notes, 400)).replace("{sets}", json.dumps(SETS)).replace("{home_sets}", ", ".join(HOME_SETS)) \
             .replace("{outfits}", ", ".join(OUTFITS)).replace("{hairs}", ", ".join(HAIRS)).replace("{dos}", ", ".join(sorted(DOS)))
 
 
@@ -333,8 +365,65 @@ def demo_for(x):
     return {"wharton": "wharton", "premed": "premed"}.get(k)
 
 
-def write_script(x, llm, notes="", role="strong"):
-    """A writer model fills the script; validate() is the repair check (content rules included)."""
+def quality(script):
+    """Problems a valid script can still have for this format: '' list when it is good enough to make.
+    Every cutaway line needs a visible gag (a gesture that is not just sitting / standing / walking), and when there are two
+    or more cutaways they must not all happen in one set (the kit has several; one room for every gag reads flat)."""
+    S = validate(script)
+    probs, cut_sets, cuts = [], set(), 0
+    for i, ln in enumerate(S["lines"]):
+        if ln.get("speaker") or i == 0:
+            continue
+        cuts += 1
+        cut_sets.add(ln.get("set") or S["home"]["set"])
+        if not any(str(a.get("do", "")).lower() not in POSITIONAL for a in (ln.get("actions") or []) if isinstance(a, dict)):
+            probs.append(f"line {i + 1} ({ln['say'][:40]!r}) has no visible gag: give its subject a gesture from the list that shows it")
+    if cuts >= 2 and len(cut_sets) < 2:
+        probs.append(f"every cutaway happens in {next(iter(cut_sets))}: put at least two cutaways in different sets (a line with its own \"set\" and \"cast\")")
+    return probs
+
+
+def exact_closer(x):
+    return f"You met me at a very {_txt(x, 40)} time in my life."
+
+
+# Claude structured outputs need every object spelled out (additionalProperties false): people as a list, places as pairs
+_PERSON = {"type": "object", "required": ["name", "outfit", "hair", "skin"], "properties": {
+    "name": {"type": "string"}, "outfit": {"type": "string", "enum": OUTFITS}, "hair": {"type": "string", "enum": HAIRS},
+    "skin": {"type": "integer"}, "sex": {"type": "string", "enum": ["f", "m"]}, "glasses": {"type": "boolean"}, "at": {"type": "string"}}}
+CLAUDE_SCHEMA = {"type": "object", "required": ["title", "me", "people", "home", "lines"], "properties": {
+    "title": {"type": "string"}, "me": _PERSON, "people": {"type": "array", "items": _PERSON},
+    "home": {"type": "object", "required": ["set", "time", "cast"], "properties": {
+        "set": {"type": "string", "enum": HOME_SETS}, "at": {"type": "string"}, "time": {"type": "string", "enum": ["day", "dusk", "night"]},
+        "cast": {"type": "array", "items": {"type": "string"}}}},
+    "lines": {"type": "array", "items": {"type": "object", "required": ["say"], "properties": {
+        "say": {"type": "string"}, "speaker": {"type": "boolean"}, "set": {"type": "string", "enum": list(SETS)},
+        "time": {"type": "string", "enum": ["day", "dusk", "night"]}, "cast": {"type": "array", "items": {"type": "string"}},
+        "places": {"type": "array", "items": {"type": "object", "required": ["who", "place"], "properties": {"who": {"type": "string"}, "place": {"type": "string"}}}},
+        "shot": {"type": "string", "enum": ["wide", "full", "medium", "close"]}, "subject": {"type": "string"}, "cue": {"type": "string"},
+        "actions": {"type": "array", "items": {"type": "object", "required": ["who", "do"], "properties": {
+            "who": {"type": "string"}, "do": {"type": "string", "enum": sorted(DOS)}, "to": {"type": "string"}, "cue": {"type": "string"},
+            "time": {"type": "number"}}}}}}}}}
+
+
+def from_claude(obj, x):
+    """CLAUDE_SCHEMA answer -> the script dict validate() reads."""
+    o = json.loads(json.dumps(obj or {}))
+    people = {}
+    for p in o.get("people") or []:
+        if isinstance(p, dict) and p.get("name"):
+            people[p["name"]] = {k: v for k, v in p.items() if k != "name"}
+    for ln in o.get("lines") or []:
+        if isinstance(ln, dict) and isinstance(ln.get("places"), list):
+            ln["places"] = {d["who"]: d["place"] for d in ln["places"] if isinstance(d, dict) and d.get("who") and d.get("place")}
+    o["people"], o["x"], o["closer"] = people, _txt(x, 40), exact_closer(x)
+    return o
+
+
+def write_script(x, llm, notes="", role="strong", claude=None, log=print):
+    """The writer fills the script: the Claude writer when one is given (director/claude_writer.py), else / after it falls over
+    the local model (`llm`: a backend, or a zero-argument callable that makes one). validate() and quality() are the checks;
+    a script that still fails them gets one fresh retry with the problems spelled out."""
     why = check_x(x)
     if why:
         raise ValueError(why)
@@ -342,18 +431,65 @@ def write_script(x, llm, notes="", role="strong"):
 
     def check(obj):
         try:
-            validate(obj)
-            return []
+            return quality(dict(obj, x=_txt(x, 40), closer=exact_closer(x)))
         except ValueError as e:
             return str(e).split("; ")
-    obj = llm.ask_json(system, prompt(x, notes), SCRIPT_SCHEMA, role=role, check=check, temperature=0.6, tag="metme")
-    obj["x"] = _txt(x, 40)
+
+    if claude is not None:
+        from . import claude_writer as CW
+        user, last = prompt(x, notes), None
+        for attempt in range(2):
+            try:
+                obj = from_claude(claude.ask("draft", [(system, True)], user, CLAUDE_SCHEMA, max_tokens=6000), x)
+            except CW.Unavailable as e:
+                log(f"Claude writer unavailable ({e.reason}), using local model")
+                break
+            last = check(obj)
+            log(f"[met-me] Claude script attempt {attempt + 1}: " + ("ok" if not last else "; ".join(last[:3])))
+            if not last:
+                return obj
+            user = prompt(x, notes) + "\n\nYour previous script was rejected for: " + "; ".join(last[:8]) + ". Write a new one that fixes this."
+        else:
+            raise ValueError("; ".join(last or ["the Claude writer gave no usable script"]))
+    llm = llm() if callable(llm) and not hasattr(llm, "ask_json") else llm
+    if llm is None:
+        raise ValueError("no writer model available")
+    obj, probs = None, None
+    for attempt in range(2):
+        user = prompt(x, notes) if attempt == 0 else (prompt(x, notes) + "\n\nA previous script was rejected for: " + "; ".join(probs[:8])
+                                                     + ". Write a NEW script (new gags, cutaways in at least two different sets).")
+        obj = llm.ask_json(system, user, SCRIPT_SCHEMA, role=role, check=check, temperature=0.6 if attempt == 0 else 0.8, tag="metme")
+        obj = dict(obj, x=_txt(x, 40), closer=exact_closer(x))
+        probs = check(obj)
+        if not probs:
+            return obj
+        log(f"[met-me] local script rejected ({'; '.join(probs[:3])})" + ("; retrying once" if attempt == 0 else ""))
+    validate(obj)   # still invalid after the retry: ValueError with the reasons
+    log("[met-me] ⚠ using the retried local script although it still has: " + "; ".join(probs[:3]))
     return obj
 
 
-def cmd_auto(args, say=print, fail=None, projects=None, llm_backend=None):
+def project_path(p, projects):
+    """--project as every other style reads it (ext/auto.py project_for): a path (absolute, ./, ../ or ~) is used as is, a
+    bare name is a folder under projects/. None when not given, False for a bad bare name."""
+    if not p:
+        return None
+    if Path(p).expanduser().is_absolute() or str(p).startswith(("./", "../", "~")):
+        return Path(p).expanduser().resolve()
+    if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._\-]{0,80}$", str(p)):
+        return False
+    return Path(projects) / str(p)
+
+
+class MakeError(Exception):
+    """studio tts / preview / make failed: one printable line."""
+
+
+def cmd_auto(args, say=print, fail=None, projects=None, llm_backend=None, project_dir=None, claude=None, writer=None):
     """`studio auto --style met-me "<X>"` (ext/auto.py hook): the X from --premise / --topic / the prompt; a built-in demo
-    script when the X has one, else the writer model; then project dir, tts, sting, make (or stop at video.json on --dry-run)."""
+    script when the X has one, else the writer (Claude when a key works, else the local model, as the other comedy styles);
+    then the project dir (project_dir: --project resolved by the caller exactly as every other style), tts, sting, preview
+    repair rounds and make (or stop at video.json on --dry-run). Ends with a [[done]] line; every failure goes through fail()."""
     import time
     fail = fail or (lambda m: (_ for _ in ()).throw(SystemExit(m)))
     x = _txt(getattr(args, "premise", None) or ((getattr(args, "topic", None) or [None])[0]) or getattr(args, "prompt", ""), 40)
@@ -366,24 +502,44 @@ def cmd_auto(args, say=print, fail=None, projects=None, llm_backend=None):
         script = DEMOS[dk]
         say(f"[met-me] using the built-in '{dk}' script")
     else:
-        if llm_backend is None:
+        if claude is None:
+            from . import claude_writer as CW
+            claude, note = CW.for_story("met-me", writer or getattr(args, "writer", None), log=say)
+            if note:
+                say(note)
+        if claude is None and llm_backend is None:
             fail("met-me: no writer model available for a new X (built-in scripts: wharton, pre-med)")
         try:
-            script = write_script(x, llm_backend(getattr(args, "llm", None) or "local"), getattr(args, "instructions", "") or "")
+            script = write_script(x, (lambda: llm_backend(getattr(args, "llm", None) or "local")) if llm_backend else None,
+                                  getattr(args, "instructions", "") or "", claude=claude, log=say)
+        except SystemExit:
+            raise
         except Exception as e:
             fail(f"met-me: the writer could not produce a valid script: {e}")
+        say("[met-me] script: " + " / ".join(ln["say"] for ln in script["lines"]) + " / " + script["closer"])
     try:
         spec = make_spec(script, 7)
     except ValueError as e:
         fail(f"met-me: script rejected: {e}")
     projects = Path(projects or (Path.home() / "VideoStudio" / "projects"))
     slug = re.sub(r"[^a-z0-9]+", "-", x.lower()).strip("-") or "x"
-    pd = Path(args.project).expanduser() if getattr(args, "project", None) else projects / (time.strftime("%Y-%m-%d-") + "met-me-" + slug)
+    pp = None if project_dir else project_path(getattr(args, "project", None), projects)
+    if pp is False:
+        fail(f"met-me: bad project name: {args.project!r}")
+    pd = Path(project_dir) if project_dir else (pp or projects / (time.strftime("%Y-%m-%d-") + "met-me-" + slug))
     write_project(spec, pd)
     say(f"[met-me] wrote {pd / 'video.json'} ({len(spec['scenes'])} scenes)")
     if getattr(args, "dry_run", False):
+        say("[[done]] " + json.dumps({"project": str(pd), "video": None, "spec": str(pd / "video.json")}))
         return pd
-    make(pd, log=say)
+    try:
+        res = make(pd, log=say, progress=True)
+    except MakeError as e:
+        fail(f"met-me: {e}")
+    if res["failed"]:
+        say(f"[met-me] ⚠ the video was made ({res['video']}) but {len(res['failed'])} QA gate(s) failed: "
+            + " | ".join(res["failed"][:3]) + f" — see {pd / 'qa' / 'report.md'}")
+    say("[[done]] " + json.dumps({"project": str(pd), "video": res["video"], "spec": str(pd / "video.json"), "qa_ok": not res["failed"]}))
     return pd
 
 
@@ -398,17 +554,150 @@ def studio_cmd():
     return [str(Path.home() / "VideoStudio" / "bin" / "studio")]
 
 
-def make(d, log=print):
-    """tts → sting from the real closing-line time → full make (the rest of make reuses the tts cache)."""
+def _run(cmd, d, log, progress, env):
+    """Run one studio command; its output streams through (minus its own [[done]] line). -> (returncode, last lines)."""
+    full = studio_cmd() + [cmd, str(d)] + (["--progress-json"] if progress else [])
+    try:
+        p = subprocess.Popen(full, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    except OSError as e:
+        raise MakeError(f"cannot run studio {cmd}: {e}")
+    tail = []
+    for line in p.stdout:
+        line = line.rstrip("\n")
+        tail = (tail + [line])[-20:]
+        if not line.startswith("[[done]]"):
+            log(line)
+    p.stdout.close()
+    p.wait()
+    return p.returncode, tail
+
+
+def _why(tail):
+    for line in reversed(tail):
+        if "ERROR" in line or "error" in line.lower():
+            return line.strip()[:240]
+    return (tail[-1].strip()[:240] if tail else "no output")
+
+
+def gate_lines(d):
+    """failed QA lines of qa/report.md ('- [ ] ...')"""
+    f = Path(d) / "qa" / "report.md"
+    if not f.exists():
+        return []
+    return [ln[6:].strip() for ln in f.read_text().splitlines() if ln.startswith("- [ ] ")]
+
+
+def flagged_scenes(d):
+    """{scene index (0-based): [reasons]} for the per-shot scene3d gates (motion / framing) in qa/layout_issues.txt."""
+    f = Path(d) / "qa" / "layout_issues.txt"
+    out = {}
+    if not f.exists():
+        return out
+    for line in f.read_text().splitlines():
+        m = re.match(r"(motion|framing): .*? — (.*)$", line)
+        if not m:
+            continue
+        for part in m.group(2).split("; "):
+            n = re.match(r"scene (\d+)", part.strip())
+            if n:
+                out.setdefault(int(n.group(1)) - 1, []).append(f"{m.group(1)}: {part.strip()[:160]}")
+    return out
+
+
+STEP = {"medium": "full", "close": "medium", "full": "wide", "wide": "full", "address": "address"}
+
+
+def repair_scene(spec, i, rnd):
+    """One alternative for scene i's flagged shot (the cutaway, or the speaker shot of a speaker line), in this order by
+    round: other side, a different angle, a step wider / closer shot type, the subject at a different place of the set.
+    -> one-line description, or None when nothing is left to try."""
+    sc = spec["scenes"][i]
+    v = sc["visual"]
+    sh = v["shots"][-1]
+    if rnd == 0:
+        sh["side"] = "left" if sh.get("side") != "left" else "right"
+        return f"side {sh['side']}"
+    if rnd == 1:
+        old = sh.get("angle")
+        sh["angle"] = 0 if old not in (None, 0) else 55
+        if sh.get("camera") == "static":
+            sh["camera"] = "glide"
+        return f"angle {old if old is not None else 'auto'} -> {sh['angle']}"
+    # find the world this scene plays in (the last scene at or before i that set up a cast)
+    w = next((j for j in range(i, -1, -1) if spec["scenes"][j]["visual"].get("cast")), None)
+    kind = (spec["scenes"][w]["visual"].get("set") or {}).get("kind") if w is not None else None
+    if rnd == 2 and sh["shot"] != "address":
+        old = sh["shot"]
+        sh["shot"] = STEP.get(old, "full")
+        sh.pop("zoom", None)
+        sh.pop("angle", None)
+        if sh["shot"] == "wide":
+            sh["height"] = WIDE_HEIGHT
+        else:
+            sh.pop("height", None)
+        return f"shot {old} -> {sh['shot']}"
+    if w is not None and kind in SETS:
+        who = sh.get("subject")
+        cast = spec["scenes"][w]["visual"]["cast"]
+        c = next((c for c in cast if c.get("name") == who), None)
+        used = {x.get("at") for x in cast}
+        alt = [p for p in SETS[kind] if p not in used and p != "speaker spot"]
+        if c is not None and alt and w == i:
+            old = c.get("at")
+            c["at"] = alt[(rnd + i) % len(alt)]
+            for a in v.get("actions") or []:   # a seat / walk target at the old place follows the person
+                if a.get("who") == who and a.get("to") == old:
+                    a["to"] = c["at"]
+            return f"{who} moved {old} -> {c['at']}"
+    return None
+
+
+def make(d, log=print, progress=False, rounds=3):
+    """tts → sting from the real closing-line time → preview (cheap) with up to `rounds` automatic repair rounds for any shot the
+    motion / framing gates flag → full make (the rest of make reuses the tts cache).
+    -> {"video": path, "failed": [failed QA lines]}; MakeError when a step fails outright."""
     import os
+    d = Path(d)
     env = dict(os.environ, STUDIO_AGENT="1")
-    subprocess.run(studio_cmd() + ["tts", str(d)], check=True, env=env)
+    rc, tail = _run("tts", d, log, progress, env)
+    if rc != 0:
+        raise MakeError(f"studio tts failed (exit {rc}): {_why(tail)}")
     sys.path.insert(0, str(ENGINE))
     import music_sting
     st, total = music_sting.closing_start(d)
     music_sting.write_wav(d / STING_FILE, music_sting.synth_sting(total, st))
     log(f"[met-me] sting at {st:.2f}s of {total:.2f}s")
-    subprocess.run(studio_cmd() + ["make", str(d)], check=True, env=env)
+    tries = {}
+    for rnd in range(rounds + 1):
+        rc, tail = _run("preview", d, lambda m: None, False, env)
+        if rc not in (0, 2):
+            raise MakeError(f"studio preview failed (exit {rc}): {_why(tail)}")
+        bad = flagged_scenes(d)
+        if not bad:
+            if rnd:
+                log(f"[met-me] preview clean after {rnd} repair round(s)")
+            break
+        if rnd == rounds:
+            log(f"[met-me] ⚠ {len(bad)} scene(s) still flagged after {rounds} repair rounds: " + "; ".join(r[0] for r in bad.values())[:300])
+            break
+        spec = json.loads((d / "video.json").read_text())
+        for i, why in sorted(bad.items()):
+            if i >= len(spec["scenes"]):
+                continue
+            k = tries.get(i, 0)
+            what = None
+            while what is None and k < 5:
+                what = repair_scene(spec, i, k)
+                k += 1
+            tries[i] = k
+            log(f"[met-me] repair round {rnd + 1}: scene {i + 1} ({why[0]}) -> " + (what or "no alternative left"))
+        (d / "video.json").write_text(json.dumps(spec, indent=2))
+    rc, tail = _run("make", d, log, progress, env)
+    outs = sorted((d / "out").glob("*.mp4"), key=lambda f: f.stat().st_mtime)
+    video = str(outs[-1]) if outs else None
+    if rc not in (0, 2) or not video:
+        raise MakeError(f"studio make failed (exit {rc}): {_why(tail)}" + ("" if video else " (no video was written)"))
+    return {"video": video, "failed": gate_lines(d) if rc == 2 or gate_lines(d) else []}
 
 
 def main(argv=None):
@@ -440,7 +729,14 @@ def main(argv=None):
     d = write_project(spec, a.out)
     print(f"wrote {d / 'video.json'} ({len(spec['scenes'])} scenes)")
     if a.make:
-        make(d)
+        try:
+            res = make(d)
+        except MakeError as e:
+            print(f"met-me: {e}", file=sys.stderr)
+            return 1
+        if res["failed"]:
+            print(f"met-me: video made ({res['video']}) but QA gates failed: " + " | ".join(res["failed"][:3]) + f" — see {d / 'qa' / 'report.md'}", file=sys.stderr)
+            return 2
     return 0
 
 

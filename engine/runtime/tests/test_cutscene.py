@@ -3,7 +3,9 @@
     (no T-pose), the face decals exist, skinned knees/elbows follow the bones,
   * every cutscene set (and two older sets under the cinematic look) loads with no page errors and a non-blank picture,
   * every gesture the met-me director may ask for runs on the rig with finite transforms and no errors,
-  * letterbox math (pure function) and the rendered band: black above and below, picture inside, captions under it.
+  * letterbox math (pure function) and the rendered band: black above and below, picture inside, captions under it,
+  * framing sweep: every met-me set x place x day/night, the speaker shot and every cutaway shot type the director emits,
+    with no camera inside geometry, no empty frame and no head cut by the frame edge (the framing QA gate's flags).
 Run: ~/VideoStudio/.venv/bin/python engine/runtime/tests/test_cutscene.py"""
 import json, math, sys, tempfile
 from pathlib import Path
@@ -33,6 +35,29 @@ RIG_INFO = """()=>{const W=window.__s3.chains[0].W, T=window.THREE; return W.cha
   const sh=shp.map(v=>v.y), hd=hdp.map(v=>v.y), tpose=[0,1].every(k=>Math.abs(hdp[k].y-shp[k].y)<.15&&Math.hypot(hdp[k].x-shp[k].x,hdp[k].z-shp[k].z)>.45);
   let skin=0; R.root.traverse(o=>{if(o.userData&&o.userData.s3skin) skin++;});
   return {name:c.name, tpose, style:R.style, cut:R.cut, h:R.height, heads:R.headsTall, fin, sh, hd, face:!!(R.face&&R.face.dec), fing:!!R.fing, skin};});}"""
+
+
+LENS_ON_WALL_JS = """(() => { const S3 = window.__s3, out = [];
+  (S3.chains || []).forEach(ch => { const W = ch.W; if (!W) return; ch.scenes.forEach(s => { const f = S3.camAtScene && S3.camAtScene[s.i]; if (!f) return;
+    for (let k = 0; k <= 12; k++) { const t = s.a + (s.b - s.a) * k / 12.5, cp = f(t); if (!cp || !cp.pos) continue;
+      const w = (W.solids || []).find(b => b.max.y >= 2.4 && b.max.y < 8 && cp.tgt.y < b.max.y && cp.pos.y >= b.max.y - .01 && cp.pos.y < b.max.y + 1.2
+        && cp.pos.x > b.min.x - .5 && cp.pos.x < b.max.x + .5 && cp.pos.z > b.min.z - .5 && cp.pos.z < b.max.z + .5);
+      if (w) out.push([s.i + 1, +t.toFixed(2), +cp.pos.y.toFixed(2)]); } }); });
+  return out; })()"""
+
+
+def sweep_script(kind, place, time_="day"):
+    """a met-me script that puts one person at `place` and cuts to every shot type metme emits (each on both sides, one
+    with a speaker beat first); the hero stands where metme puts him, the closer pushes in. A set the hero may not address
+    from (not in metme.HOME_SETS) is an away set: the hero talks from mountain_house and the cutaways cut away to it."""
+    away = kind not in metme.HOME_SETS
+    lines = [{"say": "One two three four five six.", "speaker": True}]
+    for k, shot in enumerate(["medium", "close", "full", "wide", "medium", "close", "full", "wide"]):
+        lines.append({"say": "One two three four five six seven.", "shot": shot, "subject": "Kip", "beat": k == 4,
+                      **({"places": {"Kip": place}} if k == 0 else {}), **({"set": kind, "cast": ["Kip"]} if away and k == 0 else {})})
+    return {"x": "testing", "me": {"name": "Finn", "outfit": "hoodie", "hair": "messy"},
+            "people": {"Kip": {"outfit": "tee", "hair": "short", "at": place}},
+            "home": {"set": "mountain_house" if away else kind, "time": time_, "cast": [] if away else ["Kip"]}, "lines": lines}
 
 
 def main():
@@ -156,6 +181,31 @@ def main():
             pg.evaluate(f"async()=>{{await window.seek({tt})}}")
         check(not perr and not pg.evaluate("window.__errors"), f"met-me demo: errors {perr} {pg.evaluate('window.__errors')}")
         check(pg.evaluate("document.getElementById('stage').classList.contains('cut-caps')"), "cutscene caption look not applied")
+
+        # 6. framing sweep: for every met-me set, place and time of day, every shot metme emits (speaker address / beat with its
+        #    angle, height and zoom; medium / close / full / wide cutaways with theirs; both sides) solves with the lens outside
+        #    every solid, the subject in the picture and the subject's head not cut by the frame edge
+        for kind, places in metme.SETS.items():
+            for place in places:
+                for tm in ("day", "night"):
+                    spec = metme.make_spec(sweep_script(kind, place, tm), 7)
+                    spec.update({"_w": 540, "_h": 960, "_fps": 30})
+                    scs, t = [], 0.0
+                    for s in spec["scenes"]:
+                        scs.append({"id": s["id"], "start": t, "dur": 2.6, "phrases": [], "cues": {}}); t += 2.6
+                    perr.clear()
+                    pg.goto(page(d, spec, {"total": t, "fps": 30, "scenes": scs, "captions": []}))
+                    pg.wait_for_function("window.__ready===true", timeout=90000)
+                    fr = pg.evaluate("window.__s3FrameReport()")
+                    for sh in fr["shots"]:
+                        subs = [x for x in (sh.get("subjects") or [sh.get("subject")]) if x]
+                        bad = [x for x in sh.get("problems", []) if "inside geometry" in x or "no subject" in x or any(f"head of {s} cut" in x for s in subs)]
+                        check(not bad, f"framing {kind}/{place}/{tm} scene {sh.get('scene', 0) + 1} {sh.get('type')}: {bad}")
+                    # the rendered lens path never sits on top of a room wall looking down through the ceiling (a grey frame the
+                    # frame report does not see): sampled on the registered path the renderer and both reports read
+                    up = pg.evaluate(LENS_ON_WALL_JS)
+                    check(not up, f"framing {kind}/{place}/{tm}: lens above a room wall at {up[:3]}")
+                    check(not perr, f"framing {kind}/{place}/{tm}: page errors {perr}")
         b.close()
     print(f"{checks - fails}/{checks} checks passed")
     sys.exit(1 if fails else 0)
