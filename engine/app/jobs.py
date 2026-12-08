@@ -21,6 +21,7 @@ LOG_STAGES = [
 PROJ_RE = re.compile(r"project:\s+(/.+?)(?:\s{2,}\w+:.*)?$")
 PROG_RE = re.compile(r"^\[\[progress\]\]\s*(\{.*\})\s*$")
 DONE_RE = re.compile(r"^\[\[done\]\]\s*(\{.*\})\s*$")
+ITEM_RE = re.compile(r"^\[\[app\]\] item (\d+) (start|exit)(?: (-?\d+))?(?: ([0-9.]+))?\s*$")
 
 
 class Jobs:
@@ -50,11 +51,17 @@ class Jobs:
                 self._refresh_status(j)
 
     # -------------------------------------------------------------- public API
-    def create(self, kind, argv, title, mode=None, project=None, meta=None, front=False):
+    def create(self, kind, argv, title, mode=None, project=None, meta=None, front=False, items=None):
         jid = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         j = {"id": jid, "kind": kind, "argv": [str(a) for a in argv], "title": title, "mode": mode,
              "project": project, "meta": meta or {}, "status": "queued", "created": time.time(),
              "started": None, "ended": None, "pid": None, "exit": None, "cwd": str(core.HOME), "attempt": 1}
+        if items:  # batch: one job, items run back to back by the runner
+            j["items"] = [{"i": int(it["i"]), "argv": [str(a) for a in it["argv"]] if it.get("argv") else None,
+                           "premise": it.get("premise"), "project": it.get("project")} for it in items]
+            if all(it["argv"] is None for it in j["items"]):  # the engine makes all of them in one run
+                j.pop("items")
+                j["meta"]["engine_items"] = [{"i": it["i"], "premise": it.get("premise")} for it in items]
         self._dir(jid).mkdir(parents=True, exist_ok=True)
         (self._dir(jid) / "log.txt").touch()
         with self.lock:
@@ -85,6 +92,12 @@ class Jobs:
                       "result": st["result"] or j.get("result"), "project": j.get("project")})
             v["error"] = st["error"] if j["status"] in ("failed", "interrupted") else None
             v["stage_list"] = self.stage_list(j, st)
+            if j.get("items") or j["meta"].get("engine_items"):
+                v["items"] = self._items_view(j, st)
+                n = len(v["items"])
+                if n and j["status"] != "done":
+                    v["pct"] = round(sum(100 if it["status"] == "done" else it["pct"] for it in v["items"]) / n, 1)
+                v["meta"] = {k: j["meta"].get(k) for k in ("style", "series", "look", "count", "retries", "director", "batch_mode")}
         if log:
             v["log"], v["log_offset"] = self.tail(jid, since)
         return v
@@ -144,8 +157,12 @@ class Jobs:
                 return None
             argv = list(j["argv"])
             st = self._parse(j)
+            if j.get("items"):  # batch: re-run only the items that didn't finish
+                done = {it["i"] for it in st["items"].values() if it["status"] == "done"}
+                for it in j["items"]:
+                    it["skip"] = it["i"] in done
             proj = j.get("project") or (st["result"] or {}).get("project")
-            if j["kind"] == "auto" and proj and "--project" not in argv and "--project" in core.flags("auto")["flags"]:
+            if j["kind"] == "auto" and not j.get("items") and proj and "--project" not in argv and "--project" in core.flags("auto")["flags"]:
                 argv += ["--project", proj]
             j.update({"argv": argv, "status": "queued", "exit": None, "ended": None, "pid": None,
                       "attempt": j.get("attempt", 1) + 1, "cancel_requested": False})
@@ -210,8 +227,8 @@ class Jobs:
         f = self._dir(jid) / "log.txt"
         off, st, rest = self._parse_cache.get(jid, (0, None, b""))
         if st is None:
-            st = {"stage": "queued" if j["status"] == "queued" else "starting", "pct": 0, "msg": "", "stages": [],
-                  "result": None, "error": "", "structured": False, "frames": 0}
+            st = {"stage": "queued" if j["status"] == "queued" else "starting", "pct": 0, "msg": "", "stages": [], "engine_batch": bool(j["meta"].get("engine_items")),
+                  "result": None, "error": "", "structured": False, "frames": 0, "items": {}, "cur": None}
         try:
             size = f.stat().st_size
         except OSError:
@@ -233,9 +250,68 @@ class Jobs:
             out["pct"], out["stage"] = 100, "done"
         return out
 
+    def _item(self, st, i):
+        it = st["items"].get(i)
+        if it is None:
+            it = st["items"][i] = {"i": i, "status": "queued", "stage": "queued", "pct": 0, "msg": "", "project": None,
+                                   "result": None, "error": "", "started": None, "ended": None, "exit": None, "stage_t": {}}
+        return it
+
     def _line(self, st, line):
         line = _clean(line)
+        im = ITEM_RE.match(line)
+        if im:
+            it = self._item(st, int(im.group(1)))
+            t = float(im.group(4)) if im.group(4) else time.time()
+            if im.group(2) == "start":
+                st["cur"] = it["i"]
+                it.update(status="running", stage="starting", pct=0, started=t, ended=None, exit=None, error="", stage_t={})
+            else:
+                code = int(im.group(3) or 1)
+                it.update(status="done" if code == 0 else "failed", exit=code, ended=t)
+                if code == 0:
+                    it["pct"] = 100
+            return
         m = PROG_RE.match(line)
+        cur = st["items"].get(st["cur"]) if st.get("cur") is not None else None
+        if m and cur is not None or (m and st.get("engine_batch")):
+            try:
+                d = json.loads(m.group(1))
+            except Exception:
+                return
+            k = next((x for x in ("short", "item", "index") if isinstance(d.get(x), int)), None)
+            if k and st.get("engine_batch"):
+                idx = d[k] - 1 if any(isinstance(d.get(x), int) for x in ("of", "total", "count", "n")) else d[k]
+                cur = self._item(st, max(0, idx))
+                if cur["status"] == "queued":
+                    cur.update(status="running", started=time.time())
+                st["cur"] = cur["i"]
+            if cur is not None:
+                stage = str(d.get("stage") or cur["stage"])
+                if stage != cur["stage"]:
+                    cur["stage_t"][stage] = time.time()
+                cur["stage"] = stage
+                if isinstance(d.get("pct"), (int, float)):
+                    cur["pct"] = max(0, min(100, float(d["pct"])))
+                cur["msg"] = str(d.get("msg") or "")[:300]
+        dm = DONE_RE.match(line)
+        if dm and (cur is not None or st.get("engine_batch")):
+            try:
+                res = json.loads(dm.group(1))
+            except Exception:
+                res = {}
+            if cur is None or cur["status"] == "done":
+                nxt = 0 if st.get("cur") is None else st["cur"] + 1
+                cur = self._item(st, nxt)
+                st["cur"] = nxt
+            cur["result"] = res
+            if res.get("project"):
+                cur["project"] = Path(str(res["project"])).name
+            cur.update(stage="done", pct=100)
+            if st.get("engine_batch"):
+                cur.update(status="done", ended=time.time())
+        if cur is not None and ("ERROR" in line or line.startswith("Traceback") or "Error:" in line):
+            cur["error"] = (cur["error"] + "\n" + line).strip()[-800:]
         if m:
             try:
                 d = json.loads(m.group(1))
@@ -277,13 +353,48 @@ class Jobs:
                     st["frames"] = int(mm.group(1)); st["msg"] = f"Rendering {st['frames']} frames"
                 break
 
+    def _items_view(self, j, st):
+        """Per-short state for a batch job, plus an ETA from measured stage times of recent shorts."""
+        defs = j.get("items") or j["meta"].get("engine_items") or []
+        med = (j["meta"].get("medians") or {})
+        order = self.stage_list(j, st)
+        total = med.get("total") or sum(v for k, v in med.items() if k != "total") or None
+        out, remaining_after = [], 0
+        for d in defs:
+            it = dict(st["items"].get(d["i"]) or {"i": d["i"], "status": "queued", "stage": "queued", "pct": 0, "msg": "",
+                                                   "project": None, "result": None, "error": "", "started": None, "ended": None, "exit": None, "stage_t": {}})
+            it["premise"] = d.get("premise")
+            it["project"] = it.get("project") or d.get("project")
+            if d.get("skip") and it["status"] != "done":
+                it["status"] = "done"
+            if it["status"] in ("queued", "running") and j["status"] not in ("running", "queued"):
+                it["status"] = "cancelled" if j["status"] == "cancelled" else ("not run" if it["status"] == "queued" else "interrupted")
+            it["eta"] = None
+            if it["status"] == "running" and med:
+                now = time.time()
+                cur = it["stage"]
+                after = order[order.index(cur) + 1:] if cur in order else order
+                in_stage = now - it["stage_t"].get(cur, it.get("started") or now)
+                it["eta"] = round(max(0.0, med.get(cur, 0) - in_stage) + sum(med.get(s, 0) for s in after))
+            if it["status"] == "queued" and total:
+                remaining_after += total
+            it.pop("stage_t", None)
+            it["error"] = it["error"] if it["status"] in ("failed", "interrupted") else ""
+            out.append(it)
+        if total is not None:
+            run = next((x for x in out if x["status"] == "running"), None)
+            batch_eta = ((run["eta"] or 0) if run else 0) + remaining_after
+            for x in out:
+                x["batch_eta"] = round(batch_eta) if j["status"] in ("running", "queued") else None
+        return out
+
     MAKE_STAGES = ["tts", "build", "preview", "render", "music", "mix", "qa"]
 
     def stage_list(self, j, st):
         """The stages to show: `studio auto`'s own pipeline (from its --from choices) or make's, plus any seen."""
         base = list(self.MAKE_STAGES)
-        if st.get("structured") or j["kind"] in ("auto",):
-            m = re.search(r"--from \{([a-z,_\-]+)\}", core.flags("auto")["help"]) if j["kind"] == "auto" else None
+        if st.get("structured") or j["kind"] in ("auto", "batch"):
+            m = re.search(r"--from \{([a-z,_\-]+)\}", core.flags("auto")["help"]) if j["kind"] in ("auto", "batch") else None
             base = ["pack" if x == "ingest" else x for x in m.group(1).split(",")] if m else []
         for s in st["stages"]:
             if s not in base and s not in ("done", "starting", "queued"):

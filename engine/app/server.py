@@ -19,9 +19,9 @@ import hmac, http.server, json, mimetypes, os, re, secrets, shutil, socket, subp
 import urllib.parse
 from pathlib import Path
 
-from . import core, library
+from . import core, library, shorts
 from .jobs import Jobs
-from .samples import ThemeFrames, Voices
+from .samples import StyleFrames, ThemeFrames, Voices, style_spec
 
 STATIC = Path(__file__).resolve().parent / "static"
 MAX_JSON = 2 * 1024 * 1024
@@ -61,13 +61,20 @@ class App:
         self.jobs = Jobs(on_project=lambda j: library.set_meta(j["project"], mode=j.get("mode"), created_by_app=True))
         self.frames = ThemeFrames()
         self.voices = Voices()
+        self.styleframes = StyleFrames(busy=lambda: any(j["status"] == "running" for j in self.jobs.jobs.values()))
         self.drafts = {}         # draft id -> ingest state
         self.doctor = {"status": "idle", "output": "", "t": 0}
         self.lock = threading.Lock()
 
     # ------------------------------------------------------------------ helpers
     def running_projects(self):
-        return {j["project"] for j in self.jobs.list() if j["status"] in ("running", "queued") and j.get("project")}
+        out = set()
+        for j in self.jobs.list():
+            if j["status"] in ("running", "queued"):
+                if j.get("project"):
+                    out.add(j["project"])
+                out |= {it["project"] for it in j.get("items") or [] if it.get("project") and it["status"] in ("running", "queued")}
+        return out
 
     def state(self):
         cmds = core.commands()
@@ -454,8 +461,96 @@ def r_command_help(h, q, cmd):
     return {"installed": True, "flags": f["flags"]}
 
 
+# ---------------------------------------------------------------------- Shorts Factory (GET)
+def r_shorts_state(h, q):
+    d = core.directors()
+    p = core.load_prefs()
+    return {"caps": shorts.caps(), "styles": shorts.styles(), "looks": shorts.looks(), "series": [
+        {k: x[k] for k in ("name", "title", "style", "look")} | {"episodes": len(x["episodes"])} for x in shorts.list_series()],
+        "directors": {"local": d["local"], "claude": d["claude"]}, "fast": bool((p.get("defaults") or {}).get("shorts_fast")),
+        "fb_tags": shorts.FB_TAGS, "max_count": shorts.MAX_COUNT, "max_premise": shorts.MAX_PREMISE}
+
+
+def _batch_projects(h, jid):
+    j = h.app.jobs.view(jid, log=False)
+    if not j:
+        raise HTTPError(404, "no such job")
+    return [it["project"] for it in (j.get("items") or []) if it.get("project")] or ([j["project"]] if j.get("project") else [])
+
+
+def r_shorts_results(h, q):
+    running = h.app.running_projects()
+    try:
+        limit = max(1, min(60, int(q.get("limit") or 24)))
+    except ValueError:
+        raise HTTPError(400, "bad limit")
+    if q.get("batch"):
+        if not re.match(r"^[A-Za-z0-9\-]{1,40}$", q["batch"]):
+            raise HTTPError(400, "bad job id")
+        out = []
+        for slug in _batch_projects(h, q["batch"]):
+            try:
+                pd = core.project_path(slug)
+            except core.PathError:
+                continue
+            if (pd / "video.json").exists():
+                out.append(shorts.project_card(pd, running))
+        return {"results": out}
+    return {"results": [p for p in shorts.short_projects(limit=limit, running=running)]}
+
+
+def r_shorts_preview(h, q):
+    sid = q.get("style", "")
+    st = shorts.style_by_id(sid) if shorts.STYLE_RE.match(sid) else None
+    if not st:
+        raise HTTPError(400, "unknown style")
+    look = q.get("look") or st.get("look_id") or None
+    if look and look not in shorts.looks():
+        raise HTTPError(400, "unknown look")
+    ex = next((p for p in shorts.short_projects(limit=80) if p.get("style") == sid and p.get("video")), None)
+    res = {"style": sid, "example": {k: ex.get(k) for k in ("slug", "title", "video", "thumb")} if ex else None}
+    render = q.get("render") != "0"
+    if st["scene3d"]:
+        res.update(h.app.styleframes.get(style_spec(st, look), enqueue=render))
+    else:
+        theme = st.get("theme") if st.get("theme") in core.theme_names() else "poster"
+        f = h.app.frames.get({"theme": theme, "format": "vertical"}, enqueue=render)
+        res.update({k: f[k] for k in ("key", "frames", "status", "stale", "error")})
+        res["frames"] = res["frames"][:1]
+    return res
+
+
+def r_cache_style(h, q, key, name):
+    if not re.match(r"^[0-9a-f]{10}$", key) or not re.match(r"^frame\d{2}\.jpg$", name):
+        raise HTTPError(404, "not found")
+    h.send_file(core.inside(core.CACHE / "styles", f"{key}/{name}"), cache=True)
+
+
+def r_series_list(h, q):
+    return {"series": shorts.list_series(), "supported": shorts.caps()["series"], "dir": str(shorts.SERIES)}
+
+
+def r_series(h, q, name):
+    return shorts.series_summary(shorts._series_file(name))
+
+
+def r_shorts_speed(h, q):
+    sp = shorts.speed()
+    c = shorts.caps()
+    sp["fast_flag"] = c["fast"]
+    sp["fast"] = bool((core.load_prefs().get("defaults") or {}).get("shorts_fast"))
+    return sp
+
+
 GET_ROUTES = [
     (re.compile(r"^/(?:index\.html)?$"), r_index),
+    (re.compile(r"^/cache/styles/([^/]+)/([^/]+)$"), r_cache_style),
+    (re.compile(r"^/api/shorts/state$"), r_shorts_state),
+    (re.compile(r"^/api/shorts/results$"), r_shorts_results),
+    (re.compile(r"^/api/shorts/preview$"), r_shorts_preview),
+    (re.compile(r"^/api/shorts/speed$"), r_shorts_speed),
+    (re.compile(r"^/api/series$"), r_series_list),
+    (re.compile(r"^/api/series/([^/]+)$"), r_series),
     (re.compile(r"^/static/([A-Za-z0-9_\-./]+)$"), r_static),
     (re.compile(r"^/files/p/([^/]+)/(.+)$"), r_project_file),
     (re.compile(r"^/cache/themes/([^/]+)/([^/]+)$"), r_cache_theme),
@@ -720,6 +815,7 @@ TAG_LESSONS = {
     "too long": "the video ran too long for its content; trim to the essentials",
     "too short": "the video felt rushed; give each section more room",
     "great": "this style worked well; keep it for this type",
+    **shorts.FB_TAG_LESSONS,
 }
 
 
@@ -1057,7 +1153,99 @@ def p_refresh(h, q):
     return h.app.state()
 
 
+# ---------------------------------------------------------------------- Shorts Factory (POST)
+def _known_voices(h):
+    return [v["id"] for v in h.app.voices.kokoro_voices()]
+
+
+def _plan(h, d, dry):
+    try:
+        return shorts.plan(d, voices_known=_known_voices(h), directors=core.directors(), dry=dry)
+    except shorts.Bad as e:
+        raise HTTPError(400, str(e))
+
+
+def p_shorts_plan(h, q):
+    try:  # validation problems are part of the preview, not an HTTP error
+        pl = shorts.plan(h._json_body(), voices_known=_known_voices(h), directors=core.directors(), dry=True)
+    except shorts.Bad as e:
+        return {"error": str(e), "commands": [], "notes": []}
+    return {"mode": pl["mode"], "count": pl["count"], "commands": pl["display"], "notes": pl["notes"],
+            "premises": [it.get("premise") for it in pl["items"]]}
+
+
+def p_shorts_batch(h, q):
+    d = h._json_body()
+    if "auto" not in core.commands(refresh=True):
+        raise HTTPError(409, "studio auto is not installed yet")
+    pl = _plan(h, d, dry=False)
+    st = pl["style"]
+    n = pl["count"]
+    first = next((it.get("premise") for it in pl["items"] if it.get("premise")), None)
+    title = f"{n} × {st['name']}" if n > 1 else (first or st["name"])
+    title = title if len(title) <= 72 else title[:72].rsplit(" ", 1)[0] + "\u2026"
+    for it in pl["items"]:
+        if it.get("project"):
+            library.set_meta(it["project"], mode="short", created_by_app=True, style=st["id"], series=pl["series"],
+                             look=pl["look"], premise=it.get("premise"), batch=True)
+    med = shorts.speed(limit=10)["medians"]
+    meta = {"style": st["id"], "series": pl["series"], "look": pl["look"], "count": n, "director": d.get("director") or "local",
+            "batch_mode": pl["mode"], "medians": med, "template": pl.get("template"), "retries": {}}
+    if pl["mode"] == "engine":
+        return h.app.jobs.create("batch", core.studio_argv(*pl["argvs"][0]), title, mode="short", meta=meta,
+                                 items=[{"i": it["i"], "premise": it.get("premise"), "argv": None} for it in pl["items"]])
+    items = [{"i": it["i"], "premise": it.get("premise"), "project": it.get("project"), "argv": core.studio_argv(*it["argv"])}
+             for it in pl["items"]]
+    return h.app.jobs.create("batch", items[0]["argv"], title, mode="short", meta=meta, items=items)
+
+
+def p_item_retry(h, q, jid, idx):
+    J = h.app.jobs
+    with J.lock:
+        j = J.jobs.get(jid)
+        if not j or j["kind"] != "batch":
+            raise HTTPError(404, "no such batch")
+        i = int(idx)
+        items = {it["i"]: it for it in j.get("items") or []}
+        view = J.view(jid, log=False)
+        cur = next((it for it in view.get("items") or [] if it["i"] == i), None)
+        if cur is None:
+            raise HTTPError(404, "no such short in this batch")
+        if cur["status"] in ("running", "queued"):
+            raise HTTPError(409, "that short is still queued or running")
+        if i in items and items[i].get("argv"):
+            argv = list(items[i]["argv"])
+        elif j["meta"].get("template"):
+            argv = core.studio_argv(*j["meta"]["template"])
+            if cur.get("project") and "--project" in core.flags("auto")["flags"]:
+                core.project_path(cur["project"])
+                argv += ["--project", cur["project"]]
+        else:
+            raise HTTPError(409, "nothing to retry")
+    proj = cur.get("project")
+    if proj and J.running_for(proj):
+        raise HTTPError(409, "a job for this short is already running")
+    nj = J.create("auto", argv, f"Retry · {cur.get('premise') or j['title']}"[:90], mode="short", project=proj,
+                  meta={"retry_of": jid, "item": i})
+    with J.lock:
+        j["meta"].setdefault("retries", {})[str(i)] = nj["id"]
+        J._save(j)
+    return nj
+
+
+def p_shorts_prefs(h, q):
+    d = h._json_body()
+    if not isinstance(d.get("fast"), bool):
+        raise HTTPError(400, "expected {fast: true|false}")
+    core.save_prefs({"defaults": {"shorts_fast": d["fast"]}})
+    return {"fast": d["fast"]}
+
+
 POST_ROUTES = [
+    (re.compile(r"^/api/shorts/plan$"), p_shorts_plan),
+    (re.compile(r"^/api/shorts/batch$"), p_shorts_batch),
+    (re.compile(r"^/api/shorts/prefs$"), p_shorts_prefs),
+    (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/items/([0-9]{1,2})/retry$"), p_item_retry),
     (re.compile(r"^/api/prefs$"), p_prefs),
     (re.compile(r"^/api/jobs$"), p_new_job),
     (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/(cancel|resume|delete)$"), p_job_action),

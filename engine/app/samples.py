@@ -1,6 +1,6 @@
 """Real samples from the engine: theme frames rendered through `studio tts` + `studio preview`, and voice clips
 synthesized with the engine's own TTS class. Both are cached under ~/VideoStudio/app/cache."""
-import hashlib, json, queue, shutil, sys, threading, time
+import hashlib, json, queue, re, shutil, sys, threading, time
 from pathlib import Path
 
 from . import core
@@ -186,3 +186,126 @@ def _studio_module():
             import importlib
             _studio = importlib.import_module("studio")
     return _studio
+
+
+# ----------------------------------------------------------------------------- short-style samples (Shorts Factory)
+STYLE_DIR = core.CACHE / "styles"
+
+
+def _style_set(style):
+    if isinstance(style.get("sample_set"), dict):
+        ok = {k: v for k, v in style["sample_set"].items() if k in ("kind", "room", "time", "world", "shops", "diorama", "weather")}
+        if ok.get("kind") in ("town", "room"):
+            return ok
+    k = (style["id"] + " " + style["name"]).lower()
+    if any(w in k for w in ("hustle", "mission", "office", "grind", "ceo")):
+        return {"kind": "room", "room": "office", "time": "night"}
+    if any(w in k for w in ("diorama", "cozy", "loop")):
+        return {"kind": "room", "room": "bedroom", "diorama": True, "time": "dusk"}
+    if "toy" in k or "story" in k:
+        return {"kind": "town", "time": "morning", "world": "meadow"}
+    return {"kind": "town", "time": "golden", "world": "seaside"}
+
+
+def style_spec(style, look=None):
+    """A two-scene vertical sample in the style's own world: real engine output, not a mock."""
+    line = (style.get("seeds") or [style["name"]])[0]
+    words = re.sub(r"\s+", " ", line).split()[:14]
+    say = " ".join(words).rstrip(".!?") + "."
+    if style.get("scene3d"):
+        v1 = {"type": "scene3d", "set": _style_set(style),
+              "cast": [{"name": "Rook", "role": "hero", "hair": "spiky", "top": "#d4572a", "accessory": ["sunglasses"]},
+                       {"name": "Moss", "body": "round", "hat": "cap", "top": "#3c8db3"}],
+              "crowd": {"count": 10} if _style_set(style)["kind"] == "town" else None,
+              "shots": [{"shot": "full", "subject": "Rook", "camera": "push", "actions": [{"who": "Rook", "do": "point", "to": "Moss"}]}],
+              "stickers": [{"text": style["name"].split("(")[0].strip().upper()[:22], "style": "pop"}]}
+        v2 = {"type": "scene3d", "shots": [{"shot": "close", "subject": "Moss", "camera": "snap", "actions": [{"who": "Moss", "do": "react"}]}],
+              "stickers": ["!"]}
+        for v in (v1, v2):
+            if look:
+                v["look"] = look
+            if v.get("crowd") is None:
+                v.pop("crowd", None)
+        scenes = [{"say": say, "visual": v1}, {"say": "Nobody else thought that was strange.", "visual": v2}]
+        theme = style.get("theme") or "poster"
+    else:
+        scenes = [{"say": say, "visual": {"type": "title", "kicker": style["family_label"], "title": style["name"], "subtitle": say}}]
+        theme = style.get("theme") or "poster"
+    return {"title": "Style sample", "format": "vertical", "theme": {"name": theme}, "fps": 30,
+            "voice": {"voice": style.get("voice") or "am_puck", "speed": 1.1}, "music": {"mood": "none"},
+            "captions": True, "captionStyle": "pop", "progress": False, "scenes": scenes}
+
+
+class StyleFrames:
+    """Lazily renders a vertical still pair per short style through `studio tts` + `studio preview`.
+    Waits while a real job is running so previews never slow down the shorts being made."""
+
+    def __init__(self, busy=lambda: False):
+        self.q = queue.Queue()
+        self.state = {}
+        self.lock = threading.Lock()
+        self.busy = busy
+        threading.Thread(target=self._loop, daemon=True, name="style-frames").start()
+
+    @staticmethod
+    def key(spec):
+        return hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:10]
+
+    def get(self, spec, enqueue=True):
+        key = self.key(spec)
+        d = STYLE_DIR / key
+        meta = core.read_json(d / "meta.json") or {}
+        frames = sorted(p.name for p in d.glob("frame*.jpg")) if d.exists() else []
+        rh = core.runtime_hash()
+        stale = bool(frames) and meta.get("runtime") != rh
+        with self.lock:
+            st = self.state.get(key, {})
+            pending = st.get("status") in ("queued", "rendering")
+            if enqueue and (not frames or stale) and not pending and st.get("error_at_runtime") != rh:
+                self.state[key] = {"status": "queued"}
+                self.q.put((key, spec))
+                pending = True
+            st = self.state.get(key, {})
+        return {"key": key, "frames": [f"/cache/styles/{key}/{f}" for f in frames],
+                "status": st.get("status") if pending else ("ready" if frames else st.get("status", "missing")),
+                "stale": stale, "error": st.get("error")}
+
+    def _loop(self):
+        while True:
+            key, spec = self.q.get()
+            while self.busy():
+                time.sleep(3)
+            with self.lock:
+                self.state[key] = {"status": "rendering"}
+            try:
+                self._render(key, spec)
+                with self.lock:
+                    self.state[key] = {"status": "ready"}
+            except Exception as e:
+                with self.lock:
+                    self.state[key] = {"status": "error", "error": str(e)[-600:], "error_at_runtime": core.runtime_hash()}
+
+    def _render(self, key, spec):
+        from PIL import Image
+        d = STYLE_DIR / key
+        work = d / "project"
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "video.json").write_text(json.dumps(spec, indent=1))
+        rh = core.runtime_hash()
+        t0 = time.time()
+        for args, to in ((("tts", str(work)), 180), (("preview", str(work)), 300)):
+            code, out, err = core.run_studio(*args, timeout=to)
+            if code != 0:
+                raise RuntimeError(f"studio {args[0]} failed: {(err or out)[-500:]}")
+        shots = sorted((work / "qa").glob("scene*.png"))
+        if not shots:
+            raise RuntimeError("preview produced no stills")
+        for old in d.glob("frame*.jpg"):
+            old.unlink()
+        for i, s in enumerate(shots[:3], 1):
+            im = Image.open(s).convert("RGB")
+            im = im.resize((360, int(im.height * 360 / im.width)), Image.LANCZOS)
+            im.save(d / f"frame{i:02d}.jpg", quality=84)
+        core.write_json(d / "meta.json", {"runtime": rh, "seconds": round(time.time() - t0, 1)})
+        for sub in ("audio", "render", "qa"):
+            shutil.rmtree(work / sub, ignore_errors=True)

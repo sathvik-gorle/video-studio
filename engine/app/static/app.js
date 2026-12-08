@@ -119,7 +119,7 @@ function confirmDlg({ title, body, ok = "Confirm", danger = false, typeToConfirm
 }
 function showHelp() {
   const d = $("#dlg");
-  const keys = [["N L D V P K S", "Go to New, Library, Designs, Voices, Presets, Learned, System"], ["/", "Search the library"], ["⌘ Enter", "Start the video (New video)"],
+  const keys = [["F E", "Go to Shorts factory, Series"], ["N L D V P K S", "Go to New, Library, Designs, Voices, Presets, Learned, System"], ["/", "Search the library"], ["⌘ Enter", "Start the video (New video)"],
     ["J / K", "Move through the library"], ["Enter", "Open the focused item"], ["M", "Add a feedback note at the current time (player)"], ["← / →", "Seek 5 s (player)"],
     ["Space", "Play / pause (player)"], ["T", "Switch light / dark"], ["?", "This help"], ["Esc", "Close dialogs, leave a field"]];
   put(d, h("h2", null, "Keyboard"), h("dl", { class: "keys" }, keys.map(([k, v]) => [h("dt", null, h("kbd", null, k)), h("dd", null, v)])),
@@ -130,13 +130,13 @@ function showHelp() {
 /* ------------------------------------------------------------------ router */
 let cleanups = [];
 function onLeave(fn) { cleanups.push(fn); }
-const ROUTES = { new: pageNew, job: pageJob, library: pageLibrary, p: pageProject, designs: pageDesigns, voices: pageVoices, presets: pagePresets, learned: pageLearned, system: pageSystem };
+const ROUTES = { shorts: pageShorts, series: pageSeries, batch: pageBatch, new: pageNew, job: pageJob, library: pageLibrary, p: pageProject, designs: pageDesigns, voices: pageVoices, presets: pagePresets, learned: pageLearned, system: pageSystem };
 async function route() {
   cleanups.forEach((f) => { try { f(); } catch (e) { /* */ } });
   cleanups = [];
-  const parts = (location.hash.replace(/^#\/?/, "") || "new").split("/").map(decodeURIComponent);
-  const name = ROUTES[parts[0]] ? parts[0] : "new";
-  $$("#nav a").forEach((a) => a.toggleAttribute("aria-current", a.dataset.route === name || (name === "p" && a.dataset.route === "library") || (name === "job" && a.dataset.route === "library")));
+  const parts = (location.hash.replace(/^#\/?/, "") || "shorts").split("/").map(decodeURIComponent);
+  const name = ROUTES[parts[0]] ? parts[0] : "shorts";
+  $$("#nav a").forEach((a) => a.toggleAttribute("aria-current", a.dataset.route === name || (name === "p" && a.dataset.route === "library") || (name === "job" && a.dataset.route === "library") || (name === "batch" && a.dataset.route === "shorts")));
   $$("#nav a").forEach((a) => { if (a.hasAttribute("aria-current")) a.setAttribute("aria-current", "page"); });
   const main = $("#main");
   try {
@@ -253,7 +253,7 @@ async function pageNew() {
   const F = loadDraft();
   const page = h("div", { class: "page", "data-title": "New video" });
   const auto = has("auto");
-  page.append(pageHead("01 — New video", "What are we making?", "Pick a type, hand over the material, and the studio does the rest. Settings start from your saved preset for the type."));
+  page.append(pageHead("03 — New video", "What are we making?", "Pick a type, hand over the material, and the studio does the rest. Settings start from your saved preset for the type."));
   if (!auto) page.append(h("div", { class: "note", style: { marginBottom: "22px" } },
     h("b", null, "studio auto is not installed yet. "), "The one-shot pipeline (local or Claude director) is still being built. You can set everything up here and save it as a preset; ",
     h("a", { href: "#/library" }, "existing projects"), " can already be re-rendered from the Library."));
@@ -600,7 +600,7 @@ async function pageJob(id) {
 async function pageLibrary() {
   const [{ projects }, { jobs }] = await Promise.all([api("/api/projects"), api("/api/jobs")]);
   const page = h("div", { class: "page", "data-title": "Library" });
-  page.append(pageHead("02 — Library", "Library", `${projects.length} project${projects.length === 1 ? "" : "s"} in ~/VideoStudio/projects`));
+  page.append(pageHead("04 — Library", "Library", `${projects.length} project${projects.length === 1 ? "" : "s"} in ~/VideoStudio/projects`));
   const live = jobs.filter((j) => ["running", "queued", "interrupted", "failed"].includes(j.status)).slice(0, 6);
   if (live.length) page.append(h("section", { class: "inprog" }, h("h3", null, "Jobs"), live.map((j) => h("a", { class: "jobrow", href: "#/job/" + j.id },
     h("span", { class: "t" }, j.title), h("span", { class: "small muted" }, j.status === "running" ? STAGE_NAMES[j.stage] || j.stage : j.status),
@@ -784,7 +784,7 @@ async function pageDesigns() {
   const page = h("div", { class: "page", "data-title": "Designs" });
   const themes = S.catalog.themes;
   const st = { format: "landscape", sel: null, opts: { accent: "", bg: "", font: "", captionStyle: "" } };
-  page.append(pageHead("03 — Designs", "Designs", "Every frame here was rendered by the engine from a sample lesson — what you see is what renders.",
+  page.append(pageHead("05 — Designs", "Designs", "Every frame here was rendered by the engine from a sample lesson — what you see is what renders.",
     seg([["landscape", "Landscape"], ["vertical", "Vertical"]], st.format, (v) => { st.format = v; refreshAll(); }, "Format")));
   if (S.catalog.source !== "catalog.json") page.append(h("p", { class: "small muted", style: { marginTop: "-14px" } }, "Theme list from spec.md — the engine catalog will replace it when it's installed."));
   const detail = h("div"), grid = h("div", { class: "tgrid" });
@@ -862,7 +862,7 @@ async function pageVoices() {
   await ensureVoices();
   const V = S.voices;
   const page = h("div", { class: "page", "data-title": "Voices" });
-  page.append(pageHead("04 — Voices", "Voices", "Every Kokoro voice, running locally. Press play to hear it say your sentence — samples are synthesized once by the engine and cached."));
+  page.append(pageHead("06 — Voices", "Voices", "Every Kokoro voice, running locally. Press play to hear it say your sentence — samples are synthesized once by the engine and cached."));
   if (!V.kokoro_installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, "The Kokoro model isn't installed in ~/VideoStudio/models — run the installer (engine/bootstrap.sh)."));
   const st = { text: "", speed: 1.0 };
   const defaults = new Set(Object.values((S.prefs && S.prefs.presets) || {}).map((p) => p.voice));
@@ -934,7 +934,7 @@ async function pagePresets(mode) {
   await Promise.all([ensureVoices().catch(() => {}), ensureStyles().catch(() => { S.styles = { short: [], longform: {} }; })]);
   mode = MODE_LABEL[mode] ? mode : "lecture";
   const page = h("div", { class: "page", "data-title": "Presets" });
-  page.append(pageHead("05 — Presets", "Presets", "Starting points for each type of video, saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
+  page.append(pageHead("07 — Presets", "Presets", "Starting points for each type of video, saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
   page.append(h("div", { style: { marginBottom: "22px" } }, seg(MODES.map((m) => [m.id, m.label]), mode, (v) => (location.hash = "#/presets/" + v), "Video type")));
   const P = JSON.parse(JSON.stringify(S.prefs.presets[mode] || {}));
   P.theme = themeName(P.theme) || (mode === "short" ? "poster" : "lecture"); P.pacing = legacy(P.pacing, "steady"); P.density = legacy(P.density, "medium");
@@ -977,7 +977,7 @@ async function pagePresets(mode) {
 /* ================================================================== 06 LEARNED */
 async function pageLearned() {
   const page = h("div", { class: "page", "data-title": "What the studio has learned" });
-  page.append(pageHead("06 — Learned", "What the studio has learned", "Every lesson here is read by the local model and by Claude before each video. Edit anything that's wrong; delete what no longer applies."));
+  page.append(pageHead("08 — Learned", "What the studio has learned", "Every lesson here is read by the local model and by Claude before each video. Edit anything that's wrong; delete what no longer applies."));
   const body = h("div");
   page.append(body);
   async function draw(data) {
@@ -1028,11 +1028,13 @@ async function pageLearned() {
 /* ================================================================== 07 SYSTEM */
 async function pageSystem() {
   const page = h("div", { class: "page", "data-title": "System" });
-  page.append(pageHead("07 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
+  page.append(pageHead("09 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
     h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/refresh", { body: {} }).then((d) => (S.state = d)).catch(fail); route(); } }, "Re-check")));
   const body = h("div");
   page.append(body);
   let timer;
+  const speedSlot = h("div");
+  shortsState().catch(() => null).then(() => speedPanel()).then((el) => put(speedSlot, el));
   async function draw() {
     const d = await api("/api/system");
     const key = ["auto", "ingest", "feedback", "revise", "learn", "make", "app"];
@@ -1061,6 +1063,7 @@ async function pageSystem() {
         h("p", { class: "small muted", style: { marginBottom: 0 } }, "Commands still being built show as not installed; the matching parts of the app light up as soon as they land.")),
       h("section", { class: "panel" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Doctor"), h("span", { class: "muted small" }, doc.t ? "last run " + ago(doc.t) : ""), h("span", { style: { marginLeft: "auto" } }, docBtn)),
         h("pre", { class: "doctor" }, doc.output || (doc.status === "running" ? "Checking ffmpeg, the browser renderer, voice models…" : "Not run yet."))),
+      speedSlot,
       h("section", { class: "panel" }, h("h2", null, "Directors and local models"),
         h("div", { class: "row", style: { marginBottom: "12px" } },
           h("span", { class: "badge " + (d.directors.local.ok ? "ok" : "warn") }, "Local model — " + d.directors.local.note),
@@ -1102,7 +1105,7 @@ function isTyping(e) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) { document.activeElement.blur(); return; }
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-  const nav = { n: "new", l: "library", d: "designs", v: "voices", p: "presets", k: "learned", s: "system" };
+  const nav = { f: "shorts", e: "series", n: "new", l: "library", d: "designs", v: "voices", p: "presets", k: "learned", s: "system" };
   if (location.hash.startsWith("#/library") && (e.key === "j" || e.key === "k")) return; // library navigation
   if (nav[e.key]) { e.preventDefault(); location.hash = "#/" + nav[e.key]; }
   else if (e.key === "?") { e.preventDefault(); showHelp(); }
