@@ -590,7 +590,11 @@ def tts_plan(spec, quiet=True):
     """Phrases per scene with their cache keys (cheap: no synthesis). Cache keys are per phrase and include the
     voice settings, so default-voice phrases keep their keys and each cast voice caches separately."""
     base = voice_cfg(spec)
-    tts = TTS(base, quiet=quiet)
+    tts = TTS(base, quiet=True) if _vglue().is_silent(base) else TTS(base, quiet=quiet)
+    if _vglue().is_silent(base):  # "voice": "none": no narration; scenes use their own timing / reading time
+        tts.engine = "none"
+        if not quiet:
+            log("voice: none (silent; scene timing from the spec or reading time)")
     keys = {}
 
     def vkey(cfg):
@@ -600,10 +604,13 @@ def tts_plan(spec, quiet=True):
         return keys[j]
     pron = spec.get("pronounce", {})
     vg = _vglue()
-    per = []
+    per, silent = [], []
     for sc in spec["scenes"]:
         ph = []
         for li, (who, text, cfg) in enumerate(scene_lines(spec, sc, base)):
+            if vg.is_silent(cfg):  # silent voice: nothing to synthesise (cmd_tts gives the scene reading time)
+                silent.append([len(per), vg.reading_secs(text)])
+                continue
             if vg.use_v2(cfg):  # v2: the whole line is one synthesis job; its caption phrases are cut from it
                 from voice.normalize import markup
                 phr = split_phrases(markup(text)[0])
@@ -613,6 +620,9 @@ def tts_plan(spec, quiet=True):
                 continue
             ph += [(t, e, who, li if sc.get("lines") else None, cfg, None, 0) for t, e in split_phrases(text)]
         per.append(ph)
+    if silent:  # reading times decide silent scenes' durations, so they belong in the timeline key
+        k0 = tts.key
+        tts.key = lambda: json.dumps([k0(), silent])
     flat = [p for ph in per for p in ph]
     plan, k = [], 0
     for ph in per:
@@ -861,7 +871,8 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
             cur = cur - gap + last_tail - (idx[plan[si][-1]["h"]][3] if len(idx[plan[si][-1]["h"]]) > 4 else 0.0)
         dur = max(cur, float(sc.get("min", 0)), float(sc.get("dur", 0)) if not plan[si] else 0) + float(sc.get("pause", 0)) + float(sc.get("hold", 0))
         if not plan[si] and not sc.get("dur"):
-            dur = 3.0
+            rd = sum(_vglue().reading_secs(t) for _, t, c in scene_lines(spec, sc, tts.cfg) if _vglue().is_silent(c))
+            dur = max(rd, float(sc.get("min", 0))) + float(sc.get("pause", 0)) + float(sc.get("hold", 0)) if rd else 3.0
         # per-word local times: whisper-aligned where available, else spread by word length
         for p in ptl:
             words = p["text"].split()

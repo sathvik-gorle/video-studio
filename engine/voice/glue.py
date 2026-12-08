@@ -29,6 +29,25 @@ def over(cfg, v):
     return dict(cfg, **{k: v[k] for k in keep if k in v})
 
 
+SILENT = ("none", "off", "silent", "mute", "no", "")
+
+
+def is_silent(cfg):
+    """A voice config that means "no narration": voice none/off/silent/"" or engine none/silent. Such lines are
+    not synthesised; their scenes take the spec's own timing or a reading-time estimate (reading_secs)."""
+    cfg = cfg or {}
+    if str(cfg.get("engine") or "").lower() in ("none", "silent", "off"):
+        return True
+    return "voice" in cfg and (cfg["voice"] is None or cfg["voice"] is False or str(cfg["voice"]).strip().lower() in SILENT)
+
+
+def reading_secs(text):
+    """How long on-screen text needs without narration: ~3.5 words/s (210 wpm skim) plus 1 s to notice it."""
+    from .normalize import markup
+    n = len(markup(text or "")[0].split())
+    return round(1.0 + n / 3.5, 2) if n else 0.0
+
+
 def base_cfg(spec):
     v = spec.get("voice", {})
     return over({}, v) if v else {}

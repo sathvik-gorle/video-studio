@@ -264,6 +264,31 @@ else:
     check(len(render.fit_items([["ab", ""], ["cdef", "."]], 4)) == 4 and len(render.fit_items([["a", ""], ["b", ""], ["c", "."]], 1)) == 1,
           "fit_items forces any phoneme list to the word count")
 
+# ----------------------------------------------------------------------------- silent mode ("voice": "none")
+check(all(glue.is_silent({"voice": v}) for v in ("none", "off", "silent", "", None, "NONE")) and glue.is_silent({"engine": "none"})
+      and not glue.is_silent({}) and not glue.is_silent({"voice": "af_heart"}), "voice none/off/silent/'' is silent mode")
+import studio
+sp = tmp / "silent"; sp.mkdir()
+spec_s = {"title": "t", "format": "vertical", "voice": "none", "music": "none", "scenes": [
+    {"say": "Mom: did you take the last slice of pizza", "visual": {"type": "title", "title": "x"}},
+    {"dur": 2.5, "visual": {"type": "title", "title": "y"}},
+    {"say": "Plot twist.", "min": 4.0, "visual": {"type": "title", "title": "z"}}]}
+(sp / "video.json").write_text(json.dumps(spec_s))
+tls = studio.cmd_tts(sp)
+ds = [s_["dur"] for s_ in tls["scenes"]]
+check(tls["tts"] == "none" and not tls["captions"] and all(not s_["phrases"] for s_ in tls["scenes"])
+      and abs(ds[0] - glue.reading_secs(spec_s["scenes"][0]["say"])) < 0.05 and abs(ds[1] - 2.5) < 0.05 and abs(ds[2] - 4.0) < 0.05
+      and (sp / "audio" / "voice.wav").exists() and not list((sp / "audio" / "cache").glob("*.wav")),
+      f"silent voice: no synthesis, no caption words, scene durations from spec / reading time {ds}")
+spec_s["scenes"][0]["say"] += " and the garlic bread and the cake"
+(sp / "video.json").write_text(json.dumps(spec_s))
+tls2 = studio.load_timeline(sp, studio.resolve_spec(sp))
+check(tls2["scenes"][0]["dur"] > ds[0] + 1, "silent voice: editing the text re-times the scene (reading time is in the timeline key)")
+spec_m = {"title": "t", "format": "vertical", "music": "none", "cast": {"a": "duo-host", "b": "none"},
+          "scenes": [{"lines": [{"who": "a", "say": "Hello there."}, {"who": "b", "say": "silent reply text"}], "visual": {"type": "title", "title": "x"}}]}
+_, plan_m = studio.tts_plan(spec_m)
+check(len(plan_m[0]) == 1 and plan_m[0][0]["text"] == "Hello there.", "a silent cast member is skipped; the voiced one still speaks")
+
 shutil.rmtree(tmp, ignore_errors=True)
 print("ALL PASS" if ok else "SOME FAILED")
 sys.exit(0 if ok else 1)
