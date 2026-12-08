@@ -114,6 +114,9 @@ function tex(src, display = false) {
   return out;
 }
 
+// arrowheads (SVG markers) are switched on only once their line has drawn
+function headOn(path, on, url) { const want = on ? url : ''; if (path.__mk !== want) { path.__mk = want; if (on) path.setAttribute('marker-end', url); else path.removeAttribute('marker-end'); } }
+
 // ---------- rich text ----------
 // **accent**  ==highlighter==  __underline__  `code`  $inline math$  $$display math$$  \( math \)
 const MATH_RE = /\$\$([\s\S]+?)\$\$|\\\(([\s\S]+?)\\\)|\$(?=\S)((?:\\\$|[^$\n])+?)(?<=[^\s\\])\$(?!\d)/g;
@@ -122,7 +125,8 @@ function markup(s) {
     .replace(/`([^`]+)`/g, '<code class="ic">$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<span class="acc">$1</span>')
     .replace(/==(.+?)==/g, '<span class="mark">$1</span>')
-    .replace(/__(.+?)__/g, '<span class="ul">$1</span>');
+    .replace(/__(.+?)__/g, '<span class="ul">$1</span>')
+    .replace(/\r?\n/g, '<br>');   // a newline in a text field is a line break
 }
 function rich(s) {
   s = String(s ?? '');
@@ -141,13 +145,15 @@ function wordSpans(parent, s) {
   const out = [], maths = [];
   const prot = String(s ?? '').replace(MATH_RE, m => { maths.push(m); return '\u0000' + (maths.length - 1) + '\u0000'; });
   const re = /\*\*.+?\*\*|==.+?==|[^\s=*]+(?:[=*](?![=*])[^\s=*]*)*|\S+/g, toks = [], glue = [];
-  let m; while ((m = re.exec(prot))) { glue.push(m.index > 0 && !/\s/.test(prot[m.index - 1])); toks.push(m[0]); }
+  const brk = []; let end = 0;
+  let m; while ((m = re.exec(prot))) { glue.push(m.index > 0 && !/\s/.test(prot[m.index - 1])); brk.push(/\n/.test(prot.slice(end, m.index))); end = m.index + m[0].length; toks.push(m[0]); }
   toks.forEach((tok, i) => {
     const raw = tok.replace(/\u0000(\d+)\u0000/g, (_, k) => maths[+k]);
     let cls = 'w', inner = raw;
     if (/^==.+==$/.test(raw)) { cls += ' hl'; inner = raw.slice(2, -2); }
     out.push(h('span', cls, parent, rich(inner)));
-    if (i < toks.length - 1 && !glue[i + 1]) parent.appendChild(document.createTextNode(' '));
+    if (i < toks.length - 1 && brk[i + 1]) parent.appendChild(document.createElement('br'));
+    else if (i < toks.length - 1 && !glue[i + 1]) parent.appendChild(document.createTextNode(' '));
   });
   return out;
 }
@@ -228,16 +234,58 @@ function revealTimes(items, sc, opts = {}) {
 function curIndex(times, lt) { let k = -1; for (let i = 0; i < times.length; i++) if (step(lt, times[i])) k = i; return k; }
 
 // ---------- shared pieces ----------
+// BUILD = the ctx of the scene being built (set by build() in 90-engine.js). BUILD.cont is true when the previous scene
+// shows the same visual type with the same heading/question/code: the shared parts are then drawn settled from the
+// first frame, so the cross-fade between the two scenes only moves the body (the heading stays put).
+let BUILD = null;
+const contIn = () => !!(BUILD && BUILD.cont);
 // header: kicker + heading. Returns an updater.
 function header(root, v, cls = '') {
   if (!v.heading && !v.kicker) return () => { };
   const box = h('div', 'hdr ' + cls, root);
   const k = v.kicker ? h('div', 'kicker', box, rich(v.kicker)) : null;
   const hd = v.heading ? h('h2', 'heading', box, rich(v.heading)) : null;
+  if (contIn()) return () => { if (k) inUp(k, 1); if (hd) inUp(hd, 1); };
   return lt => {
     if (k) inUp(k, E.outCubic(P(lt, 0, .45)), 14);
     if (hd) inUp(hd, E.outCubic(P(lt, .06, .5)), 20);
   };
+}
+// Progressive lists (bullets, recap, compare, table rows, cards, checklist): an item not revealed yet is shown as a
+// faint placeholder (GHOST opacity) from the scene's start, so the frame shows the whole structure instead of a heading
+// over empty space; on its cue it brightens and settles. "ghost": false (visual or video) restores fully hidden items.
+const GHOST = .16;
+function ghostOf(v) { const g = v.ghost ?? SPEC.ghost; return g === false ? 0 : typeof g === 'number' ? clamp(g, 0, .6) : GHOST; }
+function ghostUp(el, lt, t0, i, g, dist = 14, dir = 'y') {
+  const p = E.outCubic(P(lt, t0, .45));
+  if (!g) { (dir === 'x' ? inLeft : inUp)(el, p, dist); return; }
+  const base = g * E.outCubic(P(lt, Math.min(t0, .15 + i * .05), .5));
+  setOp(el, Math.max(base, lerp(g, 1, p) * (p > 0 ? 1 : 0)));
+  const off = (1 - p) * dist * .35;
+  setTf(el, p >= 1 || p <= 0 ? 'none' : (dir === 'x' ? `translateX(calc(var(--u) * ${(-off).toFixed(2)}))` : `translateY(calc(var(--u) * ${off.toFixed(2)}))`));
+}
+// Grow pass for visuals whose content is much smaller than the frame (short code, small traces/tables): scale the
+// scene's unit up (at most maxK) while the measured parts stay inside the scene box. Runs after the shrink pass.
+function growFit(inner, parts, maxK = 1.5) {
+  if (inner.classList.contains('fitted') || maxK <= 1) return 1;
+  const kids = [...inner.children];
+  const R = inner.getBoundingClientRect();
+  const ok = () => {
+    for (const e of parts) { const r = e.getBoundingClientRect(); if (r.right > R.right + 1 || r.left < R.left - 1 || r.bottom > R.bottom + 1 || r.top < R.top - 1) return false; }
+    let t0 = 1e9, b0 = -1e9;
+    for (const c of kids) { const r = c.getBoundingClientRect(); if (!r.width && !r.height) continue; t0 = Math.min(t0, r.top); b0 = Math.max(b0, r.bottom); }
+    if (b0 - t0 > R.height + 1.5) return false;
+    for (const e of inner.querySelectorAll('.fitbox')) if (e.scrollHeight > e.clientHeight + 1.5 || e.scrollWidth > e.clientWidth + 1.5) return false;
+    for (const c of kids) if (c.scrollWidth > c.clientWidth + 2 && getComputedStyle(c).overflowX === 'visible') return false;
+    return true;
+  };
+  // headings keep their normal size so titles match across scenes; only the content grows
+  const set = k => kids.forEach(c => { if (!c.classList.contains('hdr')) c.style.setProperty('--u', (UNIT * k) + 'px'); });
+  set(maxK); if (ok()) return maxK;
+  let lo = 1, hi = maxK;
+  for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; set(m); if (ok()) lo = m; else hi = m; }
+  set(lo);
+  return lo;
 }
 function footnote(root, v) {
   if (!v.source && !v.credit) return;
@@ -256,7 +304,10 @@ function inkRect(el, ref) {
   const b = ref.getBoundingClientRect(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   const add = r => { if (r.width < .5 || r.height < .5) return; x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom); };
   const kx = el.querySelectorAll ? el.querySelectorAll('.katex-html *:not(.strut):not(.pstrut):not(.vlist-s):not(.vlist-r):not(.vlist-t):not(.vlist)') : [];
-  if (kx.length) kx.forEach(e => { if (!e.children.length || e.tagName === 'svg' || e.classList.contains('mord')) add(e.getBoundingClientRect()); });
+  // KaTeX draws \sqrt, wide accents and stretchy arrows as 400em-wide SVGs clipped by an overflow:hidden parent
+  // (.hide-tail): measure those through their clipping box, or boxes/braces run off the frame
+  const clipped = e => { const c = e.closest('.hide-tail, .svg-align, .stretchy'); if (!c || c === e) return e.getBoundingClientRect(); const r = e.getBoundingClientRect(), q = c.getBoundingClientRect(); const l = Math.max(r.left, q.left), rt = Math.min(r.right, q.right); return { left: l, right: Math.max(l, rt), top: r.top, bottom: r.bottom, width: Math.max(0, rt - l), height: r.height }; };
+  if (kx.length) kx.forEach(e => { if (!e.children.length || e.tagName === 'svg' || e.classList.contains('mord')) add(e.tagName === 'svg' || e.tagName === 'path' ? clipped(e) : e.getBoundingClientRect()); });
   if (x1 < x0) add(el.getBoundingClientRect());
   if (x1 < x0) return relRect(el, ref);
   return { x: x0 - b.left, y: y0 - b.top, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2 - b.left, cy: (y0 + y1) / 2 - b.top };
@@ -316,11 +367,11 @@ S.bullets = (root, v, sc) => {
     if (it && typeof it === 'object' && it.sub) h('div', 'b-sub', body, rich(it.sub));
     return row;
   });
-  const times = revealTimes(items, sc);
+  const times = revealTimes(items, sc), g = ghostOf(v);
   return lt => {
     hd(lt);
     els.forEach((e, i) => {
-      inLeft(e, E.outCubic(P(lt, times[i], .5)), 30);
+      ghostUp(e, lt, times[i], i, g, 30, 'x');
       const later = v.focus !== false && times[i + 1] != null && step(lt, times[i + 1] + .2);
       e.classList.toggle('dim', later);
     });
@@ -456,12 +507,12 @@ S.compare = (root, v, sc) => {
   const vs = v.vs === false ? null : h('div', 'vs', row, esc(v.vs ?? 'vs'));
   const n = Math.max(cols[0].items.length, cols[1].items.length);
   const seq = []; for (let i = 0; i < n; i++) { if (cols[0].items[i]) seq.push([0, i]); if (cols[1].items[i]) seq.push([1, i]); }
-  const times = revealTimes(seq.map(([k, i]) => cols[k].raw[i]), sc, { lead: 1.0 });
+  const times = revealTimes(seq.map(([k, i]) => cols[k].raw[i]), sc, { lead: 1.0 }), g = ghostOf(v);
   return lt => {
     hd(lt);
     cols.forEach((o, k) => { const p = E.outCubic(P(lt, .15 + k * .15, .6)); setOp(o.c, p); setTf(o.c, p >= 1 ? 'none' : `translateX(calc(var(--u) * ${((1 - p) * (k ? 50 : -50)).toFixed(2)}))`); });
     if (vs) inScale(vs, E.outBack(P(lt, .55, .5)), .4);
-    seq.forEach(([k, i], j) => inUp(cols[k].items[i], E.outCubic(P(lt, times[j], .45)), 14));
+    seq.forEach(([k, i], j) => ghostUp(cols[k].items[i], lt, times[j], j, g, 14));
   };
 };
 
@@ -534,7 +585,7 @@ S.diagram = (root, v, sc, ctx) => {
   svg.innerHTML = '<defs><marker id="ah' + ctx.id + '" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>';
   const nodes = v.nodes || [], edges = v.edges || [];
   const map = {};
-  const ntimes = revealTimes(nodes, sc, { lead: .3, endFrac: .6 });
+  const ntimes = revealTimes(nodes, sc, { lead: .3, endFrac: .6 }), dg = ghostOf(v);   // later nodes wait as placeholders
   nodes.forEach((n, i) => {
     const el = h('div', 'dg-node' + (n.style ? ' ' + n.style : ''), area, (n.icon ? `<div class="dg-icon">${esc(n.icon)}</div>` : '') + `<div class="dg-label">${rich(n.label)}</div>` + (n.sub ? `<div class="dg-sub">${rich(n.sub)}</div>` : ''));
     el.style.left = n.x + '%'; el.style.top = n.y + '%';
@@ -564,11 +615,12 @@ S.diagram = (root, v, sc, ctx) => {
   });
   return lt => {
     hd(lt);
-    Object.values(map).forEach(o => { const p = E.outCubic(P(lt, o.t, .45)); setOp(o.el, p); setTf(o.el, `translate(-50%,-50%) scale(${lerp(.9, 1, p).toFixed(4)})`); });
+    Object.values(map).forEach((o, i) => { const p = E.outCubic(P(lt, o.t, .45)); setOp(o.el, Math.max(p, dg * E.outCubic(P(lt, Math.min(o.t, .2 + i * .05), .5)))); setTf(o.el, `translate(-50%,-50%) scale(${lerp(.9, 1, p).toFixed(4)})`); });
     eparts.forEach(o => {
       if (!o.ready) return;
       const p = E.inOutCubic(P(lt, o.t, .6));
       if (o.e.dashed) setOp(o.p, p); else { o.p.style.strokeDashoffset = (o.L * (1 - p)).toFixed(2); setOp(o.p, p > 0 ? 1 : 0); }
+      headOn(o.p, o.e.dashed || p > .97, `url(#ah${ctx.id})`);   // the arrowhead arrives with the line's end, never before it
       if (o.lb) setOp(o.lb, P(lt, o.t + .4, .3));
     });
   };
@@ -625,9 +677,12 @@ S.code = (root, v, sc, ctx) => {
   const hls = (v.highlight || []).map(x => typeof x === 'number' ? { line: x } : x);
   const htimes = revealTimes(hls, sc, { lead: .5 + typeDur });
   if (lines.length > 14) win.classList.add('small');
+  // a short block is set large (it is the whole frame's subject); long blocks keep the base size or shrink to fit
+  if (v.grow !== false) ctx.layout(() => growFit(root, [win], v.grow ?? (lines.length <= 6 ? 1.55 : lines.length <= 10 ? 1.35 : lines.length <= 14 ? 1.15 : 1)));
+  const cont = contIn();
   return lt => {
     hd(lt);
-    setOp(win, E.outCubic(P(lt, .1, .4)));
+    setOp(win, cont ? 1 : E.outCubic(P(lt, .1, .4)));
     let n = typing ? Math.floor(total * P(lt, .4, typeDur)) : total;
     lineEls.forEach(o => {
       const take = Math.max(0, Math.min(o.len, n)); n -= o.len + 1;
@@ -657,10 +712,10 @@ S.cards = (root, v, sc) => {
     if (it.text) h('div', 'card-text', c, rich(it.text));
     return c;
   });
-  const times = revealTimes(items, sc, { lead: .4 });
+  const times = revealTimes(items, sc, { lead: .4 }), g = ghostOf(v);
   return lt => {
     hd(lt);
-    els.forEach((e, i) => { inUp(e, E.outCubic(P(lt, times[i], .5)), 20); e.classList.toggle('active', step(lt, times[i]) && !(times[i + 1] != null && step(lt, times[i + 1]))); });
+    els.forEach((e, i) => { ghostUp(e, lt, times[i], i, g, 20); e.classList.toggle('active', step(lt, times[i]) && !(times[i + 1] != null && step(lt, times[i + 1]))); });
   };
 };
 
@@ -669,10 +724,10 @@ S.checklist = (root, v, sc) => {
   const list = h('div', 'checklist', root);
   const items = v.items || [];
   const els = items.map(it => { const r = h('div', 'ck', list); const b = h('div', 'ck-box', r, '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'); h('div', 'ck-text', r, rich(txt(it))); return { r, path: b.querySelector('path') }; });
-  const times = revealTimes(items, sc);
+  const times = revealTimes(items, sc), g = ghostOf(v);
   return lt => {
     hd(lt);
-    els.forEach((o, i) => { inUp(o.r, E.outCubic(P(lt, times[i], .4)), 12); o.path.style.strokeDashoffset = (30 * (1 - E.outCubic(P(lt, times[i] + .25, .35)))).toFixed(2); });
+    els.forEach((o, i) => { ghostUp(o.r, lt, times[i], i, g, 12); o.path.style.strokeDashoffset = (30 * (1 - E.outCubic(P(lt, times[i] + .25, .35)))).toFixed(2); });
   };
 };
 
@@ -751,7 +806,18 @@ S.derivation = (root, v, sc, ctx) => {
   const hd = header(root, v);
   const lines = (v.lines || v.steps || []).map(l => typeof l === 'string' ? { tex: l } : l);
   const mode = v.mode === 'replace' ? 'replace' : 'stack';
-  const aligned = mode === 'stack' && lines.some(l => String(l.tex || '').includes('&'));
+  // the alignment point is the first top-level '&': not escaped (\&), not inside {…} or \begin{…}…\end{…} (matrices, cases)
+  const ampAt = src => {
+    let depth = 0, env = 0;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\\') { const m = /^\\(begin|end)\b/.exec(src.slice(i)); if (m) env += m[1] === 'begin' ? 1 : -1; i++; continue; }
+      if (c === '{') depth++; else if (c === '}') depth--;
+      else if (c === '&' && depth === 0 && env <= 0) return i;
+    }
+    return -1;
+  };
+  const aligned = mode === 'stack' && lines.some(l => ampAt(String(l.tex || '')) >= 0);
   const hasNotes = lines.some(l => l.note || l.why);
   const box = h('div', `deriv ${mode}${aligned ? ' aligned' : ''}${hasNotes ? ' notes' : ''}${lines.length > 5 ? ' dense' : ''}`, root);
   const grid = h('div', 'dv-grid', box);
@@ -761,7 +827,7 @@ S.derivation = (root, v, sc, ctx) => {
     const src = String(l.tex || '');
     const parts = [];
     if (aligned) {
-      const i = src.indexOf('&');
+      const i = ampAt(src);
       parts.push(h('div', 'dv-l dv-m', grid, i >= 0 ? D(src.slice(0, i)) : ''));
       parts.push(h('div', 'dv-r dv-m', grid, D(i >= 0 ? src.slice(i + 1) : src)));
     } else parts.push(h('div', 'dv-c dv-m', grid, D(src)));
@@ -814,8 +880,9 @@ S.derivation = (root, v, sc, ctx) => {
     rows.forEach(r => {
       if (!r.boxEl) return;
       const ps = r.parts.filter(p => p.querySelector('.katex')); if (!ps.length) return;
-      // box the right-hand side only when aligned ("= n^2"), the whole line otherwise
-      const q = inkRect(ps[ps.length - 1], B), pad = UNIT * 16;
+      // box the whole line (both sides of an aligned line: boxing only "= …" clipped the left-hand side)
+      const qs = ps.map(p => inkRect(p, B)), x0 = Math.min(...qs.map(r => r.x)), y0 = Math.min(...qs.map(r => r.y));
+      const q = { x: x0, y: y0, w: Math.max(...qs.map(r => r.x + r.w)) - x0, h: Math.max(...qs.map(r => r.y + r.h)) - y0 }, pad = UNIT * 16;
       Object.assign(r.boxEl.style, { left: (q.x - pad) + 'px', top: (q.y - pad * .8) + 'px', width: (q.w + 2 * pad) + 'px', height: (q.h + 1.6 * pad) + 'px' });
     });
     hls.forEach(o => {
@@ -828,6 +895,11 @@ S.derivation = (root, v, sc, ctx) => {
       if (x1 < x0) { o.el.style.display = 'none'; return; }
       const pad = o.style === 'box' ? UNIT * 10 : 0;
       Object.assign(o.el.style, { left: (x0 - pad) + 'px', top: (y0 - pad) + 'px', width: (x1 - x0 + 2 * pad) + 'px', height: (y1 - y0 + 2 * pad) + 'px' });
+      if (o.lab) {   // a label wider than its term may not leave the frame: slide it back inside the stage's safe area
+        const r = o.lab.getBoundingClientRect(), st = stage.getBoundingClientRect(), m = 60 * UNIT;
+        let sh = 0; if (r.right > st.right - m) sh = st.right - m - r.right; if (r.left + sh < st.left + m) sh = st.left + m - r.left;
+        if (sh) o.lab.style.marginLeft = sh + 'px';
+      }
     });
   });
   const dimTo = v.dim ?? .42;
@@ -973,20 +1045,23 @@ S.quiz = (root, v, sc) => {
     h('span', 'qz-mark', e, i === answer ? '✓' : '');
     return e;
   });
-  const ctimes = revealTimes(choices, sc, { lead: .9, endFrac: .4 });
+  // choices are on screen from the start (a quick stagger; an explicit at/cue on a choice still wins): only the
+  // answer is timed. In a continuing scene (same question as the scene before) question and choices are settled.
+  const cont = contIn();
+  const ctimes = choices.map((c, i) => cont ? -1 : cueAt(sc, c && typeof c === 'object' ? (c.at ?? c.cue) : undefined, .55 + i * .12));
   const N = v.countdown ?? 5;
   const tAsk = cueAt(sc, v.ask, (ctimes[ctimes.length - 1] ?? .8) + .7);
   const tRev = cueAt(sc, v.reveal, cueAt(sc, v.reveal_at, tAsk + N));
   const cd = N > 0 ? h('div', 'qz-cd', root) : null;
   let cdNum = null, cdBar = null;
-  if (cd) { h('span', 'qz-cdl', cd, 'Pause and think'); const tr = h('div', 'qz-track', cd); cdBar = h('div', 'qz-fill', tr); cdNum = h('span', 'qz-num', cd, ''); }
+  if (cd) { h('span', 'qz-cdl', cd, 'Pause and think'); const tr = h('div', 'qz-track', cd); cdBar = h('div', 'qz-fill', tr); cdNum = h('span', 'qz-num', cd, String(N)); }   // measured with its digit: the layout never moves when the count starts
   const open = !choices.length && v.answer != null;
   const ansEl = open ? h('div', 'qz-open', root, `<span class="ex-alabel">Answer</span> ${rich(txt(v.answer))}`) : null;
   const exp = v.explain ? h('div', 'qz-exp', root, rich(v.explain)) : null;
   return lt => {
     hd(lt);
-    inUp(q, E.outCubic(P(lt, .1, .5)), 14);
-    els.forEach((e, i) => inUp(e, E.outCubic(P(lt, ctimes[i], .45)), 12));
+    inUp(q, cont ? 1 : E.outCubic(P(lt, .1, .5)), 14);
+    els.forEach((e, i) => inUp(e, ctimes[i] < 0 ? 1 : E.outCubic(P(lt, ctimes[i], .45)), 12));
     const rp = E.outCubic(P(lt, tRev, .5));
     const revealed = step(lt, tRev);
     els.forEach((e, i) => { e.classList.toggle('right', revealed && i === answer); e.classList.toggle('wrong', revealed && i !== answer); });
@@ -1017,8 +1092,8 @@ S.recap = (root, v, sc) => {
     if (typeof it === 'object' && it.title && it.text) h('div', 'rc-text', b, rich(it.text));
     return e;
   });
-  const times = revealTimes(items, sc, { lead: .5 });
-  return lt => { hd(lt); els.forEach((e, i) => inUp(e, E.outCubic(P(lt, times[i], .45)), 12)); };
+  const times = revealTimes(items, sc, { lead: .5 }), g = ghostOf(v);
+  return lt => { hd(lt); els.forEach((e, i) => ghostUp(e, lt, times[i], i, g, 12)); };
 };
 
 // Chapter title card with number and progress through the video.
@@ -1084,7 +1159,8 @@ S.agenda = (root, v, sc, ctx) => {
 S.table = (root, v, sc, ctx) => {
   const hd = header(root, v);
   const wrap = h('div', 'tb-wrap fitbox', root);
-  const tbl = h('table', 'tb' + ((v.rows || []).length > 7 ? ' dense' : ''), wrap);
+  const ncol = Math.max((v.columns || []).length, ...(v.rows || []).map(r => (Array.isArray(r) ? r : r.cells || []).length), 0);
+  const tbl = h('table', 'tb' + ((v.rows || []).length > 7 ? ' dense' : '') + (ncol >= 4 ? ' wide' : ''), wrap);
   const cols = v.columns || [];
   const isNum = s => /^[\s$€£+\-−]*[\d.,]+\s*[%kKmMbB]?$/.test(String(s));
   if (cols.length) { const tr = h('tr', 'tb-head', h('thead', null, tbl)); cols.forEach((c, j) => h('th', isNum(c) ? 'num' : '', tr, rich(c))); }
@@ -1098,13 +1174,15 @@ S.table = (root, v, sc, ctx) => {
     });
     return tr;
   });
-  const reveal = v.reveal || 'all';
+  const reveal = v.reveal || 'all', tg = ghostOf(v);
   const rtimes = reveal === 'rows' ? revealTimes(rows, sc, { lead: .6 }) : rows.map(r => cueAt(sc, r.cue ?? r.at, .45));
   const hls = (v.highlights || []).map(x => {
-    const el = h('div', 'tb-hl ' + (x.cell ? 'cell' : x.col != null && x.row == null ? 'col' : 'row') + (x.style ? ' ' + x.style : ''), wrap);
+    const el = h('div', 'tb-hl ' + (x.cell ? 'cell' : x.col != null && x.row == null ? 'col' : 'row') + (x.style ? ' ' + x.style : '') + ((x.color || '') === 'muted' || (x.color || '') === 'gray' ? ' muted' : ''), wrap);
     el.style.setProperty('--hc', `var(--m-${x.color || 'yellow'})`);
     return { x, el, t: cueAt(sc, x.cue ?? x.at, 1), until: x.until != null ? cueAt(sc, x.until, Infinity) : Infinity };
   });
+  // small tables are set larger (readable from across the room); big ones keep the base size or shrink to fit
+  if (v.grow !== false) ctx.layout(() => growFit(root, [wrap], v.grow ?? 1.3));
   hls.forEach((o, i) => { if (o.until === Infinity && o.x.keep !== true) { const nx = hls.slice(i + 1).find(q => q.t > o.t); if (nx) o.until = nx.t; } });
   ctx.layout(() => {
     hls.forEach(o => {
@@ -1122,7 +1200,7 @@ S.table = (root, v, sc, ctx) => {
   return lt => {
     hd(lt);
     setOp(wrap, E.outCubic(P(lt, .15, .45)));
-    rowEls.forEach((tr, i) => inUp(tr, E.outCubic(P(lt, rtimes[i], .45)), 8));
+    rowEls.forEach((tr, i) => ghostUp(tr, lt, rtimes[i], i, reveal === 'rows' || rows.some(r => r.cue != null || r.at != null) ? tg : 0, 8));
     hls.forEach(o => { const p = E.outCubic(P(lt, o.t, .35)) * (1 - (o.until === Infinity ? 0 : P(lt, o.until, .3))); setOp(o.el, p); });
   };
 };
@@ -1354,10 +1432,20 @@ S.plot = (root, v, sc, ctx, hdO, cont) => {
       if (o.lb) { const xm = (a.from + a.to) / 2; o.lb.style.left = sx(xm) + 'px'; o.lb.style.top = sy(Math.max(Y[0], 0) + (evalC(cv, xm, paramsAt(sc.dur)) - Math.max(Y[0], 0)) * .45) + 'px'; }
     } else if (a.type === 'vline' || a.type === 'hline') {
       o.line = svgEl('line', { class: 'pl-ref', stroke: colVar(a.color || 'muted') }, els.annLayer);
-      if (a.type === 'vline') Object.entries({ x1: sx(a.x), x2: sx(a.x), y1: sy(Y[0]), y2: sy(Y[1]) }).forEach(([k, val]) => o.line.setAttribute(k, val));
-      else Object.entries({ x1: sx(X[0]), x2: sx(X[1]), y1: sy(a.y), y2: sy(a.y) }).forEach(([k, val]) => o.line.setAttribute(k, val));
-      o.lb = a.label ? h('div', 'pl-plab ' + (a.type === 'vline' ? 'top' : 'right'), lab, rich(a.label)) : null;
-      if (o.lb) { o.lb.style.left = (a.type === 'vline' ? sx(a.x) : sx(X[1])) + 'px'; o.lb.style.top = (a.type === 'vline' ? sy(Y[1]) : sy(a.y)) + 'px'; }
+      // x (vline) / y (hline) may be a range [from, to]: the line slides across it, starting on its cue
+      const key = a.type === 'vline' ? 'x' : 'y';
+      o.range = Array.isArray(a[key]) ? a[key].map(Number) : null;
+      o.place = val => {
+        if (a.type === 'vline') Object.entries({ x1: sx(val), x2: sx(val), y1: sy(Y[0]), y2: sy(Y[1]) }).forEach(([k, q]) => o.line.setAttribute(k, (+q).toFixed(2)));
+        else Object.entries({ x1: sx(X[0]), x2: sx(X[1]), y1: sy(val), y2: sy(val) }).forEach(([k, q]) => o.line.setAttribute(k, (+q).toFixed(2)));
+        if (o.lb) {
+          const s = String(a.label).replace(/\{(x|y|value)\}/g, fmtNum(val, a.decimals ?? 0));
+          if (o.lb.__s !== s) { o.lb.__s = s; o.lb.innerHTML = rich(s); }
+          o.lb.style.left = (a.type === 'vline' ? sx(val) : sx(X[1])) + 'px'; o.lb.style.top = (a.type === 'vline' ? sy(Y[1]) : sy(val)) + 'px';
+        }
+      };
+      o.lb = a.label ? h('div', 'pl-plab ' + (a.type === 'vline' ? 'top' : 'right'), lab, '') : null;
+      o.place(o.range ? o.range[0] : Number(a[key]));
     } else if (a.type === 'label') {
       o.lb = h('div', 'pl-plab ' + (a.pos || 'c'), lab, rich(a.text || a.label || ''));
       o.lb.style.left = sx(a.x) + 'px'; o.lb.style.top = sy(a.y) + 'px'; if (a.color) o.lb.style.color = colVar(a.color);
@@ -1442,6 +1530,7 @@ S.plot = (root, v, sc, ctx, hdO, cont) => {
         if (o.path.__d !== d) { o.path.__d = d; o.path.setAttribute('d', d); }
         if (o.lb) setOp(o.lb, p);
       } else {
+        if (o.range) o.place(lerp(o.range[0], o.range[1], E.inOutCubic(P(lt, o.t + .4, adur(a, o.i, 2.5, .4)))));
         if (o.line) setOp(o.line, p);
         if (o.lb) setOp(o.lb, p);
       }
@@ -1891,10 +1980,30 @@ S.trace = (root, v, sc, ctx) => {
   }
   const outEl = snaps.some(s => s.out) ? h('div', 'tr-out', panel, '<div class="tr-h">Output</div>') : null;
   const outSw = outEl ? swapText(h('pre', 'tr-outb', outEl), ['', ...snaps.map(s => esc(s.out))]) : null;
+  // a tall heap (many objects) wraps into two columns instead of running into the captions
+  if (memory) { const colH = panel.querySelector('.tr-heap'), RR = root.getBoundingClientRect(); if (colH && colH.querySelectorAll('.tr-obj').length >= 3 && colH.getBoundingClientRect().bottom > RR.bottom) panel.querySelector('.tr-memory').classList.add('heap2'); }
   const svg = svgEl('svg', { class: 'tr-svg' }, panel);
   svg.innerHTML = `<defs><marker id="ta${ctx.id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="tr-ah"/></marker></defs>`;
   const times = revealTimes(steps, sc, { lead: .8, endFrac: .85 });
   let geo = null; const arrows = {};
+  // use the frame: code and memory grow together (centred below the heading, above the captions)
+  const parts = [win, ...[...panel.children].filter(e => e !== svg)];
+  ctx.layout(() => {
+    // continuing the previous scene's trace (same code): keep its scale and the code window's position, so the
+    // cross-fade only changes the memory diagram; fall back to a fresh fit if that would overflow
+    const pg = ctx.prev && ctx.prev.inner && ctx.prev.inner.__trGeo;
+    if (pg && !root.classList.contains('fitted')) {
+      [...root.children].forEach(c => { if (!c.classList.contains('hdr')) c.style.setProperty('--u', (UNIT * pg.k) + 'px'); });
+      grid.style.alignContent = 'start'; grid.style.paddingTop = pg.off + 'px';
+      const R = root.getBoundingClientRect();
+      if (parts.every(e => { const r = e.getBoundingClientRect(); return r.bottom <= R.bottom + 1 && r.right <= R.right + 1; })) { root.__trGeo = pg; return; }
+      grid.style.alignContent = ''; grid.style.paddingTop = '';
+      [...root.children].forEach(c => c.style.removeProperty('--u'));
+    }
+    growFit(root, parts, v.grow ?? 1.45);
+    root.__trGeo = { k: (parseFloat(grid.style.getPropertyValue('--u')) || UNIT) / UNIT, off: win.getBoundingClientRect().top - grid.getBoundingClientRect().top };
+  });
+  const cont = contIn();
   ctx.layout(() => {
     const u = localU(body);
     const B = body.getBoundingClientRect();
@@ -1916,7 +2025,7 @@ S.trace = (root, v, sc, ctx) => {
   });
   return lt => {
     hd(lt);
-    setOp(grid, E.outCubic(P(lt, .1, .45)));
+    setOp(grid, cont ? 1 : E.outCubic(P(lt, .1, .45)));
     const k = curIndex(times, lt);
     // moving line band
     const p = k >= 0 ? E.inOutCubic(P(lt, times[k], .35)) : 0;
@@ -2042,27 +2151,65 @@ function netBlocks(root, v, sc, ctx) {
     return { e, p, lb, L: 1, t: cueAt(sc, e.cue ?? e.at, A && B ? Math.max(A.t, B.t) + .2 : 1) };
   });
   const flows = (v.flows || []).map((f, i) => ({ f, t: cueAt(sc, f.cue ?? f.at, (times[times.length - 1] ?? 1) + 1 + i * 2), d: f.dur ?? 2.2, dot: h('div', 'nb-dot', box) }));
+  // blocks near the edge of the area (x: 4, x: 97 …) are slid inside it, so one stray block never shrinks the scene
+  const clampBlocks = () => {
+    const R = box.getBoundingClientRect(); if (!R.width) return;
+    Object.values(map).forEach(({ el, b }) => {
+      el.style.left = b.x + '%'; el.style.top = b.y + '%';
+      const r = el.getBoundingClientRect();
+      const dx = r.left < R.left ? R.left - r.left : r.right > R.right ? R.right - r.right : 0;
+      const dy = r.top < R.top ? R.top - r.top : r.bottom > R.bottom ? R.bottom - r.bottom : 0;
+      if (dx) el.style.left = `calc(${b.x}% + ${dx.toFixed(1)}px)`;
+      if (dy) el.style.top = `calc(${b.y}% + ${dy.toFixed(1)}px)`;
+    });
+  };
+  clampBlocks();
   let ready = false;
   ctx.layout(() => {
+    clampBlocks();
     const R = box.getBoundingClientRect(), u = localU(box);
     svg.setAttribute('viewBox', `0 0 ${R.width} ${R.height}`);
+    // edge direction: blocks that overlap horizontally connect top/bottom, blocks that overlap vertically connect
+    // side to side; for diagonal pairs follow the diagram's main flow (v.flow, else the majority of clear pairs)
+    const rects = {}; Object.keys(map).forEach(id => { rects[id] = relRect(map[id].el, box); });
+    const ovX = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0, ovY = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0;
+    let nv = 0, nh = 0;
+    edges.forEach(o => { const a = rects[o.e.from], b = rects[o.e.to]; if (!a || !b) return; if (ovX(a, b) && !ovY(a, b)) nv++; else if (ovY(a, b) && !ovX(a, b)) nh++; });
+    const flowV = v.flow ? /^(down|up|v)/.test(v.flow) : nv > nh ? true : nh > nv ? false : null;
     edges.forEach(o => {
       const A = map[o.e.from], B = map[o.e.to]; if (!A || !B) return;
       const a = relRect(A.el, box), b = relRect(B.el, box);
       let x1, y1, x2, y2, d;
-      const vert = Math.abs(b.cy - a.cy) > Math.abs(b.cx - a.cx);
+      const gx = Math.abs(b.cx - a.cx) - (a.w + b.w) / 2, gy = Math.abs(b.cy - a.cy) - (a.h + b.h) / 2;
+      const vert = o.e.route === 'v' || o.e.route === 'vertical' ? true : o.e.route === 'h' || o.e.route === 'horizontal' ? false
+        : ovX(a, b) && !ovY(a, b) ? true : ovY(a, b) && !ovX(a, b) ? false : flowV ?? gy > gx;
       if (vert) { const dn = b.cy > a.cy; x1 = a.cx; y1 = dn ? a.y + a.h : a.y; x2 = b.cx; y2 = dn ? b.y : b.y + b.h; const m = (y1 + y2) / 2; d = `M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}`; }
       else { const rt = b.cx > a.cx; x1 = rt ? a.x + a.w : a.x; y1 = a.cy; x2 = rt ? b.x : b.x + b.w; y2 = b.cy; const m = (x1 + x2) / 2; d = `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; }
       if (o.e.route === 'skip') { const off = (o.e.offset ?? 70) * u; d = vert ? `M${a.x + a.w},${a.cy} C${a.x + a.w + off},${a.cy} ${b.x + b.w + off},${b.cy} ${b.x + b.w},${b.cy}` : `M${a.cx},${a.y} C${a.cx},${a.y - off} ${b.cx},${b.y - off} ${b.cx},${b.y}`; }
       o.p.setAttribute('d', d); o.L = o.p.getTotalLength() || 1; o.p.style.strokeDasharray = o.e.dashed ? '' : `${o.L} ${o.L}`;
       if (o.lb) { const m = o.p.getPointAtLength(o.L / 2); o.lb.style.left = m.x + 'px'; o.lb.style.top = m.y + 'px'; }
     });
+    // sample every edge so group labels can be put where no line runs
+    const epts = []; edges.forEach(o => { if (!o.L || !o.p.getAttribute('d')) return; for (let k = 0; k <= 40; k++) { const q = o.p.getPointAtLength(o.L * k / 40); epts.push([q.x, q.y]); } });
+    const brs = Object.values(rects);
     groups.forEach(o => {
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       (o.g.ids || []).forEach(id => { const m = map[id]; if (!m) return; const r = relRect(m.el, box); x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
       const pad = (o.g.pad ?? 26) * u;
       Object.assign(o.el.style, { left: (x0 - pad) + 'px', top: (y0 - pad) + 'px', width: (x1 - x0 + 2 * pad) + 'px', height: (y1 - y0 + 2 * pad) + 'px' });
       o.t = Math.min(...(o.g.ids || []).map(id => map[id]?.t ?? 0));
+      const lab = o.el.querySelector('.nb-glab');
+      if (lab) {
+        const lw = lab.offsetWidth, lh = lab.offsetHeight, gx0 = x0 - pad, gy0 = y0 - pad, gx1 = x1 + pad, gy1 = y1 + pad, gap = 14 * u;
+        // candidates (box coords of the label's top-left): right-middle, left-middle, top-right corner, bottom-right corner, top-left, bottom-left
+        const cands = [[gx1 + gap, (gy0 + gy1) / 2 - lh / 2], [gx0 - gap - lw, (gy0 + gy1) / 2 - lh / 2], [gx1 - lw, gy0 - lh - gap * .4], [gx1 - lw, gy1 + gap * .4], [gx0, gy0 - lh - gap * .4], [gx0, gy1 + gap * .4]];
+        const m2 = 6 * u;
+        const ok = ([x, y]) => x >= 0 && y >= 0 && x + lw <= R.width && y + lh <= R.height
+          && !epts.some(([px, py]) => px > x - m2 && px < x + lw + m2 && py > y - m2 && py < y + lh + m2)
+          && !brs.some(r => x < r.x + r.w && x + lw > r.x && y < r.y + r.h && y + lh > r.y);
+        const best = cands.find(ok) || cands[0];
+        Object.assign(lab.style, { left: (best[0] - gx0) + 'px', top: (best[1] - gy0) + 'px', right: 'auto', transform: 'none' });
+      }
     });
     flows.forEach(fl => { fl.segs = []; const pth = fl.f.path || []; for (let i = 1; i < pth.length; i++) { const e = edges.find(o => o.e.from === pth[i - 1] && o.e.to === pth[i]); if (e) fl.segs.push(e); } });
     ready = true;
@@ -2075,6 +2222,7 @@ function netBlocks(root, v, sc, ctx) {
     edges.forEach(o => {
       const p = E.inOutCubic(P(lt, o.t, .55));
       if (o.e.dashed) setOp(o.p, p); else { o.p.style.strokeDashoffset = (o.L * (1 - p)).toFixed(2); setOp(o.p, p > 0 ? 1 : 0); }
+      headOn(o.p, o.e.dashed || p > .97, `url(#na${ctx.id})`);
       if (o.lb) setOp(o.lb, E.outCubic(P(lt, o.t + .35, .35)));
       o.p.classList.remove('hot');
     });
@@ -2278,7 +2426,7 @@ S.figure = (root, v, sc, ctx) => {
   const legend = calls.some(c => c.text);
   const row = h('div', 'fg-row' + (legend ? ' has-legend' : ''), root);
   const z = zoomStage(row, v, sc, ctx, safeSrc(v.src, 'figure'), { cls: 'figure', firstAt: 1.5 });
-  const lg = legend ? h('div', 'fg-legend', row) : null;
+  const lg = legend ? h('div', 'fg-legend' + (calls.filter(c => c.text).length > 5 ? ' dense' : ''), row) : null;
   const times = revealTimes(calls, sc, { lead: 1.0 });
   const cs = calls.map((c, i) => {
     const mk = h('div', 'fg-mark', z.over, esc(c.n ?? String(i + 1)));
@@ -2296,7 +2444,7 @@ S.figure = (root, v, sc, ctx) => {
     cs.forEach((o, i) => {
       const p = E.outBack(P(lt, o.t, .45));
       let vis = 1;
-      if (z.geom) { const [x, y] = z.project(c, o.c.x, o.c.y); vis = z.inside(x, y, 12 * UNIT) ? 1 : 0; o.mk.style.left = x.toFixed(1) + 'px'; o.mk.style.top = y.toFixed(1) + 'px'; }
+      if (z.geom) { const [x, y] = z.project(c, o.c.x, o.c.y); vis = z.inside(x, y, 28 * UNIT) ? 1 : 0; o.mk.style.left = x.toFixed(1) + 'px'; o.mk.style.top = y.toFixed(1) + 'px'; o.mk.style.display = vis ? '' : 'none'; }
       setOp(o.mk, clamp(p * 1.5) * vis); setTf(o.mk, `translate(-50%,-50%) scale(${lerp(.4, 1, clamp(p)).toFixed(4)})`);
       o.mk.classList.toggle('cur', i === k);
       if (o.ring) setOp(o.ring, E.outCubic(P(lt, o.t, .4)));
@@ -6703,6 +6851,7 @@ THEME = THEME_ALIASES[THEME] || THEME;
 if (!THEME_META[THEME]) { (window.__errors || []).push('unknown theme ' + themeSpec.name + ' — using slate'); THEME = 'slate'; }
 [...stage.classList].filter(c => c.startsWith('theme-')).forEach(c => stage.classList.remove(c));
 stage.classList.add('theme-' + THEME);
+stage.classList.add((THEME_META[THEME] || {}).mode === 'light' ? 'mode-light' : 'mode-dark');
 [['accent', '--acc'], ['accent2', '--acc2'], ['bgColor', '--bg'], ['fg', '--fg'], ['font', '--font-display'], ['bodyFont', '--font-body']].forEach(([k, n]) => { if (themeSpec[k]) stage.style.setProperty(n, themeSpec[k]); });
 const BG = BG_ALIASES[themeSpec.bg] || themeSpec.bg || THEME_META[THEME].bg || 'flat';
 if (SPEC.density) stage.classList.add('density-' + SPEC.density);
@@ -6878,23 +7027,49 @@ function fitScene(inner) {
   set(lo);
   inner.classList.add('fitted');
 }
+// two consecutive scenes "continue" when they show the same visual type with the same heading (quiz: question;
+// trace/code: the same code); "continue": false on the later visual opts out
+function contKey(v) {
+  if (!v || !v.type) return '';
+  const k = v.type === 'quiz' ? v.question : (v.type === 'trace' || v.type === 'code') ? (v.code ? v.code + '|' + (v.heading || '') : '') : v.heading;
+  return k ? v.type + '\u0000' + String(k) + '\u0000' + String(v.kicker || '') : '';
+}
 function build(s) {
   const v = s.spec.visual || { type: 'statement', text: s.spec.say || '' };
   const type = S[v.type] ? v.type : 'statement';
-  const el = h('div', 'scene type-' + type + (v.align ? ' align-' + v.align : '') + (v.density ? ' density-' + v.density : ''), layer);
+  const hasTerm = CH.term !== false && !!(s.spec.term || v.term);
+  const el = h('div', 'scene type-' + type + (v.align ? ' align-' + v.align : '') + (v.density ? ' density-' + v.density : '') + (hasTerm ? ' has-term' : ''), layer);
   const inner = h('div', 'scene-inner', el);
   el.style.display = 'block';
-  const ctx = { id: s.i, t0: s.a + OFFSET, layouts: [], imgs: [], layout(f) { this.layouts.push(f); }, img(e) { this.imgs.push(e); } };
+  const prevV = s.i > 0 ? (SCN[s.i - 1].spec.visual || {}) : null;
+  const cont = !!(prevV && v.continue !== false && contKey(prevV) && contKey(prevV) === contKey(v));
+  // a continuing scene may copy the previous scene's measured geometry (deterministic: built from its own spec)
+  if (cont && !SCN[s.i - 1].built) build(SCN[s.i - 1]);
+  const ctx = { id: s.i, t0: s.a + OFFSET, layouts: [], imgs: [], layout(f) { this.layouts.push(f); }, img(e) { this.imgs.push(e); },
+    cont, prev: cont ? SCN[s.i - 1].built : null };
   let upd;
   const rec = REC, off = REC_OFF; REC = null; REC_OFF = 0;   // building is not part of the frame
+  BUILD = ctx;
   try {
     upd = S[type](inner, v.type === type ? v : { type: 'statement', text: v.text || s.spec.say || '' }, s.sc, ctx);
     fitScene(inner);
+    // continuing scene: pin the shared top part (heading / question) where the previous scene had it, so content
+    // that differs below it (countdown vs explanation, other rows) can't shift it during the cross-fade
+    const top0 = e => e ? e.getBoundingClientRect().top - inner.getBoundingClientRect().top : 0;
+    const pt = ctx.prev && ctx.prev.inner && ctx.prev.inner.__top0;
+    if (pt != null && inner.firstElementChild && Math.abs(top0(inner.firstElementChild) - pt) > .5 && !inner.classList.contains('full')) {
+      const keep = [inner.style.justifyContent, inner.style.paddingTop];
+      inner.style.justifyContent = 'flex-start'; inner.style.paddingTop = Math.max(0, pt) + 'px';
+      const R = inner.getBoundingClientRect(), last = inner.lastElementChild.getBoundingClientRect();
+      if (last.bottom > R.bottom + 1) { inner.style.justifyContent = keep[0]; inner.style.paddingTop = keep[1]; }
+    }
     ctx.layouts.forEach(f => f());
+    inner.__top0 = top0(inner.firstElementChild);
   } catch (e) {
     inner.innerHTML = `<div class="err">Scene ${s.i + 1} (${esc(v.type)}) failed: ${esc(e.message)}</div>`; upd = () => { };
     console.error(e); (window.__errors || []).push(`scene ${s.i + 1} (${v.type}): ${e.message}`);
   }
+  BUILD = null;
   REC = rec; REC_OFF = off;
   el.style.display = 'none';
   s.built = { el, inner, upd, imgs: ctx.imgs, shown: false };

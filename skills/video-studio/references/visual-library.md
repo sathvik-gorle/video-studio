@@ -20,7 +20,7 @@ The goal is a lesson a good YouTube channel would publish: one idea at a time, b
 | shows a physical object, mechanism or assembly | `model3d`: spin meshing parts, `explode` an assembly on the word "apart", `section` to show the inside, `label` each part as it is named |
 | needs motion the templates can't do | `clip` from manim, or an `html` scene |
 | compares | `table` (many attributes), `compare` (two sides), `chart` (numbers) |
-| checks understanding | `quiz` with `countdown` and `pause` |
+| checks understanding | `quiz` with `countdown` and `pause`; the narration says the answer after the pause (or a second scene with the same `question` says it, and continues seamlessly) |
 | wraps a chapter | `recap`, then `agenda` pointing at the next chapter |
 
 ## Compose like 3Blue1Brown
@@ -40,6 +40,9 @@ Typical sequences:
 ## Design rules
 - **One focal point per frame.** If two things compete, split the scene.
 - **Text budget:** headings ≤ 7 words, items ≤ 12 words, no paragraphs; the narration carries the detail.
+- **No empty openings.** Cue the first item to the first sentence; unrevealed list items show as dim placeholders, but a scene that stays half-empty for 10 s still reads as stalled. `studio preview` stills are late-scene, so check an early frame for entrance timing.
+- **Fit the frame.** Tables: ≤ 4 columns, ≤ 8 rows, short cells. A scene with a `term` card reserves the top band; pair it with a short visual. Use `\n` in a heading to break it where you want.
+- **Continuing builds.** Consecutive scenes with the same type and heading keep the heading and layout still and only animate what is new: split long traces, tables or quizzes across scenes this way.
 - **Variety:** avoid 3 of the same type in a row unless it is one continuing build (e.g. three `plot` scenes on the same curve).
 - **Vertical:** ≤ 3 bullets, ≤ 4 cards, short TeX lines; keep the bottom 30% for captions.
 - **Transitions:** `fade` by default, `cut` between scenes of the same object (so it doesn't flicker), `zoom` into a chapter card.

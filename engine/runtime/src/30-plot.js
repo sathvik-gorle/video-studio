@@ -225,10 +225,20 @@ S.plot = (root, v, sc, ctx, hdO, cont) => {
       if (o.lb) { const xm = (a.from + a.to) / 2; o.lb.style.left = sx(xm) + 'px'; o.lb.style.top = sy(Math.max(Y[0], 0) + (evalC(cv, xm, paramsAt(sc.dur)) - Math.max(Y[0], 0)) * .45) + 'px'; }
     } else if (a.type === 'vline' || a.type === 'hline') {
       o.line = svgEl('line', { class: 'pl-ref', stroke: colVar(a.color || 'muted') }, els.annLayer);
-      if (a.type === 'vline') Object.entries({ x1: sx(a.x), x2: sx(a.x), y1: sy(Y[0]), y2: sy(Y[1]) }).forEach(([k, val]) => o.line.setAttribute(k, val));
-      else Object.entries({ x1: sx(X[0]), x2: sx(X[1]), y1: sy(a.y), y2: sy(a.y) }).forEach(([k, val]) => o.line.setAttribute(k, val));
-      o.lb = a.label ? h('div', 'pl-plab ' + (a.type === 'vline' ? 'top' : 'right'), lab, rich(a.label)) : null;
-      if (o.lb) { o.lb.style.left = (a.type === 'vline' ? sx(a.x) : sx(X[1])) + 'px'; o.lb.style.top = (a.type === 'vline' ? sy(Y[1]) : sy(a.y)) + 'px'; }
+      // x (vline) / y (hline) may be a range [from, to]: the line slides across it, starting on its cue
+      const key = a.type === 'vline' ? 'x' : 'y';
+      o.range = Array.isArray(a[key]) ? a[key].map(Number) : null;
+      o.place = val => {
+        if (a.type === 'vline') Object.entries({ x1: sx(val), x2: sx(val), y1: sy(Y[0]), y2: sy(Y[1]) }).forEach(([k, q]) => o.line.setAttribute(k, (+q).toFixed(2)));
+        else Object.entries({ x1: sx(X[0]), x2: sx(X[1]), y1: sy(val), y2: sy(val) }).forEach(([k, q]) => o.line.setAttribute(k, (+q).toFixed(2)));
+        if (o.lb) {
+          const s = String(a.label).replace(/\{(x|y|value)\}/g, fmtNum(val, a.decimals ?? 0));
+          if (o.lb.__s !== s) { o.lb.__s = s; o.lb.innerHTML = rich(s); }
+          o.lb.style.left = (a.type === 'vline' ? sx(val) : sx(X[1])) + 'px'; o.lb.style.top = (a.type === 'vline' ? sy(Y[1]) : sy(val)) + 'px';
+        }
+      };
+      o.lb = a.label ? h('div', 'pl-plab ' + (a.type === 'vline' ? 'top' : 'right'), lab, '') : null;
+      o.place(o.range ? o.range[0] : Number(a[key]));
     } else if (a.type === 'label') {
       o.lb = h('div', 'pl-plab ' + (a.pos || 'c'), lab, rich(a.text || a.label || ''));
       o.lb.style.left = sx(a.x) + 'px'; o.lb.style.top = sy(a.y) + 'px'; if (a.color) o.lb.style.color = colVar(a.color);
@@ -313,6 +323,7 @@ S.plot = (root, v, sc, ctx, hdO, cont) => {
         if (o.path.__d !== d) { o.path.__d = d; o.path.setAttribute('d', d); }
         if (o.lb) setOp(o.lb, p);
       } else {
+        if (o.range) o.place(lerp(o.range[0], o.range[1], E.inOutCubic(P(lt, o.t + .4, adur(a, o.i, 2.5, .4)))));
         if (o.line) setOp(o.line, p);
         if (o.lb) setOp(o.lb, p);
       }

@@ -126,6 +126,7 @@ def prebuild(spec, project_dir, render_dir):
     found = []
     for i, sc in enumerate(scenes):
         _walk(sc.get("visual"), found, i)
+    _author_clips(scenes, pd, rd)
     if not found:
         _sweep_static(scenes, pd, rd)
         return spec
@@ -233,20 +234,23 @@ def _do_figure(v, pd, rd, pack, fps):
         return
     _refuse_remote(rel, "figure")
     if str(rel).startswith("assets/"):
-        if not _ASSET_RE.match(str(rel)):
-            raise ValueError(f"figure path leaves the render assets: {str(rel)[:80]!r}")
-        return
-    # spec-named or pack.json path: project-relative only (pack.json sits in the project and may be edited too)
-    src = project_file(pd, rel, ("sources", ""))
-    if src is None:
-        raise FileNotFoundError(f"figure file missing: {rel}")
-    if src.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"):
-        raise ValueError(f"unsupported figure format {src.suffix}")
-    dst = rd / "assets" / "figures" / src.name
-    _link(src, dst)
-    v["src"] = f"assets/figures/{src.name}"
+        src = _project_asset(rel, pd, rd, "figure")
+        v.pop("path", None)
+        v["src"] = str(rel)
+        if src is None:
+            return
+    else:
+        # spec-named or pack.json path: project-relative only (pack.json sits in the project and may be edited too)
+        src = project_file(pd, rel, ("sources", ""))
+        if src is None:
+            raise FileNotFoundError(f"figure file missing: {rel}")
+        if src.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"):
+            raise ValueError(f"unsupported figure format {src.suffix}")
+        dst = rd / "assets" / "figures" / src.name
+        _link(src, dst)
+        v["src"] = f"assets/figures/{src.name}"
     if cap and not v.get("caption") and v.get("caption") != "":
-        v["caption"] = cap
+        v["caption"] = _short_caption(cap)
     try:
         from PIL import Image
         with Image.open(src) as im:
@@ -256,6 +260,68 @@ def _do_figure(v, pd, rd, pack, fps):
 
 
 _ASSET_RE = re.compile(r"^assets/(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_./-]{0,200}$")
+
+
+def _short_caption(cap, limit=110):
+    """Pack captions are whole paragraphs ("Figure 1: The Transformer - model architecture. …"); the figure shows one
+    line under the image, so keep the first sentence, without the "Figure N:" prefix, cut at a word."""
+    c = re.sub(r"\s+", " ", str(cap)).strip()
+    c = re.sub(r"^(fig(ure)?|table|tab)\.?\s*[0-9A-Za-z.]*\s*[:.\-–—]\s*", "", c, flags=re.I)
+    m = re.match(r"(.+?[.!?])(\s|$)", c)
+    if m and len(m.group(1)) >= 12:
+        c = m.group(1)
+    if len(c) > limit:
+        c = c[:limit].rsplit(" ", 1)[0].rstrip(",;:-–— ") + "…"
+    return c
+
+
+def _project_asset(rel, pd, rd, what):
+    """A spec src "assets/<file>" names the project's own assets/ folder (where `studio images` and authors put
+    files): copy it to the same path under render/ so the runtime's assets/… rule finds it. Same rules as every other
+    spec path: must match _ASSET_RE (no '..'), resolves inside the project (symlinks followed), image formats only.
+    Returns the source file, or None when the file is already only in render/assets (an earlier prebuild's output)."""
+    rel = str(rel)
+    if not _ASSET_RE.match(rel):
+        raise ValueError(f"{what} path leaves the render assets: {rel[:80]!r}")
+    src = project_file(pd, rel, ("",))
+    dst = (Path(rd) / rel)
+    if not dst.resolve().is_relative_to(Path(rd).resolve()):
+        raise ValueError(f"{what} path leaves the render dir: {rel[:80]!r}")
+    if src is None:
+        if dst.is_file():
+            return None
+        raise FileNotFoundError(f"{what} file missing: {rel[:80]} (put it in the project's assets/ folder)")
+    if src.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"):
+        raise ValueError(f"unsupported {what} format {src.suffix}")
+    if src.resolve() != dst.resolve():
+        _link(src, dst)
+    return src
+_CLIP_RE = re.compile(r"^assets/clips/([A-Za-z0-9_-]{1,64})/%0\dd\.(?:jpg|jpeg|png)$")
+
+def _author_clips(scenes, pd, rd):
+    """A `clip` the author wrote by hand points at frames in the project's own assets/clips/<name>/ folder: link
+    that folder into render/ (manim clips are linked by _do_manim). Only a plain folder name is accepted, the folder
+    must resolve inside the project, and only image files are linked."""
+    def walk(x):
+        if isinstance(x, dict):
+            m = _CLIP_RE.match(str(x.get("frames") or "")) if x.get("type") == "clip" else None
+            if m:
+                src = (Path(pd) / "assets" / "clips" / m.group(1))
+                dst = Path(rd) / "assets" / "clips" / m.group(1)
+                if src.is_dir() and src.resolve().is_relative_to(Path(pd).resolve()) and not dst.exists():
+                    dst.mkdir(parents=True, exist_ok=True)
+                    for f in sorted(src.iterdir()):
+                        if f.is_file() and not f.is_symlink() and f.suffix.lower() in (".jpg", ".jpeg", ".png"):
+                            _link(f, dst / f.name)
+            for y in list(x.values()):
+                walk(y)
+        elif isinstance(x, list):
+            for y in x:
+                walk(y)
+    for sc in scenes:
+        walk(sc.get("visual"))
+
+
 _SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:|^//")
 _STATIC = ("figure", "page", "image")
 
@@ -275,8 +341,9 @@ def _do_image(v, pd, rd):
     if not rel:
         raise FileNotFoundError("image visual has no src")
     if str(rel).startswith("assets/"):
-        if not _ASSET_RE.match(str(rel)):
-            raise ValueError(f"image path leaves the render assets: {str(rel)[:80]!r}")
+        _project_asset(rel, pd, rd, "image")
+        v.pop("path", None)
+        v["src"] = str(rel)
         return
     _refuse_remote(rel, "image")
     src = project_file(pd, rel, ("", "sources", "assets"))
@@ -333,10 +400,26 @@ def _sweep_static(scenes, pd, rd):
 
 
 # ---------------------------------------------------------------------------------------------- manim
+def _font_stack(theme):
+    """The theme's --font-body CSS stack from the runtime's themes.css (aliases from catalog.json), or ""."""
+    rt = Path(__file__).resolve().parent / "runtime"
+    try:
+        theme = json.loads((rt / "catalog.json").read_text()).get("theme_aliases", {}).get(theme, theme)
+        css = (rt / "src" / "themes.css").read_text()
+    except Exception:
+        return ""
+    m = re.search(r"\.theme-" + re.escape(str(theme)) + r"\s*\{([^}]*)\}", css)
+    f = re.search(r"--font-body\s*:\s*([^;]+);", m.group(1)) if m else None
+    return f.group(1).strip()[:300] if f else ""
+
+
 def _do_manim(jobs, spec, pd, rd, w, h, fps):
     import manim_clip as mc
     name, over = _theme(spec)
     base_pal = mc.theme_palette(name, over)
+    stack = _font_stack(name)
+    if stack:   # manim_lib.resolve_font walks the theme's CSS stack (KaTeX_Main for slate/midnight, like the page)
+        base_pal["font_stack"] = stack
     cache_root = pd / "cache" / "manim"
     logs = pd / "logs" / "manim"
     workers = max(1, min(len(jobs), int(os.environ.get("STUDIO_MANIM_WORKERS", max(1, min(6, (os.cpu_count() or 4) // 2))))))
@@ -349,7 +432,7 @@ def _do_manim(jobs, spec, pd, rd, w, h, fps):
         cues = st.get("cues") or {}
         phrases = st.get("phrases") or []
         try:
-            pal = mc.theme_palette(name, {**over, **dict(v.get("palette") or {})}) if v.get("palette") else base_pal
+            pal = {**mc.theme_palette(name, {**over, **dict(v.get("palette") or {})}), **({"font_stack": stack} if stack else {})} if v.get("palette") else base_pal
             # raw `code` is arbitrary Python: only with the spec's top-level "allowScripts": true (like html `js`);
             # render_clip validates before anything runs, and renders in a sandbox either way
             res = mc.render_clip(v, cache_root, w, h, fps, dur, cues, pal, phrases,

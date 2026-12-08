@@ -23,6 +23,9 @@ html, body { background: #000; overflow: hidden; }
 .landscape :is(.type-bullets, .type-checklist, .type-proof, .type-example, .type-agenda, .type-quiz, .type-definition, .type-theorem, .type-lemma, .type-recap) > .scene-inner:not(.full) { left: max(calc(var(--u)*150), calc(50% - var(--u)*660)); right: max(calc(var(--u)*150), calc(50% - var(--u)*660)); }
 .scene-inner.center { align-items: center; text-align: center; }
 .scene-inner.full { inset: 0; }
+/* a scene with a key-term card keeps the card's corner clear: content starts below it */
+.landscape .scene.has-term > .scene-inner:not(.full), .square .scene.has-term > .scene-inner:not(.full) { top: calc(var(--u)*190); }
+.vertical .scene.has-term > .scene-inner:not(.full) { top: calc(var(--u)*300); }
 .center-text { text-align: center; align-items: center; }
 .font-probe { position: absolute; left: -9999px; top: 0; opacity: 0; }
 .err { color: #ff6b6b; font: 600 32px monospace; }
@@ -386,14 +389,21 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .tb-wrap { position: relative; align-self: center; max-width: 100%; }
 .tb { border-collapse: collapse; font-size: calc(var(--u)*34); position: relative; z-index: 1; }
 .tb.dense { font-size: calc(var(--u)*28); }
+/* 4+ columns: long cells wrap (instead of widening the table until the fit pass shrinks every cell) */
+.tb.wide td { max-width: 13em; overflow-wrap: anywhere; }
+.tb.wide td, .tb.wide th { padding-left: calc(var(--u)*22); padding-right: calc(var(--u)*22); }
 .tb th { font: 600 calc(var(--u)*22) var(--font-ui); text-transform: uppercase; letter-spacing: .1em; color: var(--muted); text-align: left; padding: calc(var(--u)*14) calc(var(--u)*30); border-bottom: calc(var(--u)*2.5) solid var(--fg); }
 .tb td { padding: calc(var(--u)*16) calc(var(--u)*30); border-bottom: calc(var(--u)*1.5) solid var(--line); line-height: 1.25; }
 .tb.dense td { padding: calc(var(--u)*10) calc(var(--u)*26); }
 .tb .num, .tb .al-right { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--font-num); }
 .tb .al-center { text-align: center; }
 .tb td.rh { font-weight: var(--strong-weight, 600); }
-.tb-hl { position: absolute; z-index: 0; background: color-mix(in srgb, var(--hc) 22%, transparent); opacity: 0; pointer-events: none; }
-.tb-hl.cell, .tb-hl.box { background: transparent; border: calc(var(--u)*3) solid var(--hc); z-index: 2; }
+/* left/top 0: before layout places them, highlights must sit inside the wrap (else the fit pass sees overflow and shrinks the table) */
+.tb-hl { position: absolute; left: 0; top: 0; width: 0; height: 0; box-sizing: border-box; z-index: 0; background: color-mix(in srgb, var(--hc) 24%, transparent); box-shadow: inset calc(var(--u)*5) 0 0 var(--hc); opacity: 0; pointer-events: none; }
+.tb-hl.col { box-shadow: inset 0 calc(var(--u)*5) 0 var(--hc); }
+.tb-hl.muted { background: color-mix(in srgb, var(--fg) 13%, transparent); box-shadow: inset calc(var(--u)*5) 0 0 var(--muted); }
+.tb-hl.col.muted { box-shadow: inset 0 calc(var(--u)*5) 0 var(--muted); }
+.tb-hl.cell, .tb-hl.box { background: transparent; box-shadow: none; border: calc(var(--u)*3) solid var(--hc); z-index: 2; }
 
 /* ---------- plot ---------- */
 .plot-wrap { position: relative; flex: 1 1 auto; min-height: calc(var(--u)*420); }
@@ -409,9 +419,10 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .pl-tick.yl { transform: translate(0, -20%); font-size: calc(var(--u)*30); color: var(--fg); font-family: var(--font-body); }
 .pl-curve { fill: none; stroke-width: calc(var(--u)*5); stroke-linecap: round; stroke-linejoin: round; }
 .pl-curve.dashed { stroke-dasharray: calc(var(--u)*14) calc(var(--u)*12); }
-.pl-area { stroke: none; opacity: 0; }
-.pl-fill { opacity: .28; stroke: none; }
-.pl-rects { fill-opacity: .25; stroke-width: calc(var(--u)*1.5); }
+/* fills are flat, low tints (fill-opacity, so the runtime's element opacity can't make them solid) */
+.pl-area { stroke: none; opacity: 0; fill-opacity: .7; }
+.pl-fill { fill-opacity: .16; stroke: none; }
+.pl-rects { fill-opacity: .16; stroke-width: calc(var(--u)*1.5); }
 .pl-dot { stroke: var(--bg); stroke-width: calc(var(--u)*3); }
 .pl-pt { stroke: var(--bg); stroke-width: calc(var(--u)*3); }
 .pl-tan { stroke-width: calc(var(--u)*4); stroke-linecap: round; }
@@ -478,7 +489,7 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .st-note, .st-caption { font-size: calc(var(--u)*32); color: var(--muted); text-align: center; min-height: 1.3em; line-height: 1.3; }
 
 /* ---------- trace ---------- */
-.tr-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: calc(var(--u)*40); align-items: start; flex: 1 1 auto; min-height: 0; }
+.tr-grid { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: calc(var(--u)*40); align-items: start; align-content: center; flex: 1 1 auto; min-height: 0; }
 .vertical .tr-grid { grid-template-columns: 1fr; }
 .tr-code .code { padding: calc(var(--u)*18) 0; }
 .tr-code .cl { padding-left: calc(var(--u)*44); }
@@ -496,6 +507,9 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .tr-val.chg { border-color: var(--m-yellow); background: color-mix(in srgb, var(--m-yellow) 16%, transparent); color: var(--m-yellow); }
 .tr-dot { display: inline-block; width: calc(var(--u)*14); height: calc(var(--u)*14); border-radius: 50%; background: var(--acc); vertical-align: middle; }
 .tr-memory { display: grid; grid-template-columns: 1fr 1.1fr; gap: calc(var(--u)*70); align-items: start; }
+.tr-memory.heap2 { grid-template-columns: 1fr 2.1fr; gap: calc(var(--u)*56); }
+.tr-memory.heap2 .tr-heap { display: grid; grid-template-columns: 1fr 1fr; column-gap: calc(var(--u)*40); align-items: start; }
+.tr-memory.heap2 .tr-heap > .tr-h { grid-column: 1 / -1; }
 .tr-col { display: flex; flex-direction: column; gap: calc(var(--u)*16); }
 .tr-frame, .tr-obj { border: calc(var(--u)*2) solid var(--panel-line); background: var(--panel); border-radius: calc(var(--radius)*.6); padding: calc(var(--u)*10) calc(var(--u)*18); }
 .tr-frame .tr-row, .tr-obj .tr-row { font-size: calc(var(--u)*27); padding: calc(var(--u)*6) 0; }
@@ -566,7 +580,17 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .fg-row > .zm-vp { flex: 1 1 auto; }
 .fg-row.has-legend > .zm-vp { flex: 2.2 1 0; }
 .vertical .fg-row { flex-direction: column; }
-.fg-legend { flex: 1 1 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--u)*22); }
+.fg-legend { flex: 0 1 calc(var(--u)*520); min-width: 0; display: flex; flex-direction: column; justify-content: safe center; gap: calc(var(--u)*22); overflow: hidden; }
+.fg-legend.dense { gap: calc(var(--u)*12); }
+.fg-legend.dense .fg-li { font-size: calc(var(--u)*25); }
+.fg-legend.dense .fg-n { width: calc(var(--u)*36); height: calc(var(--u)*36); font-size: calc(var(--u)*19); }
+.fg-cap { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: calc(var(--u)*1300); align-self: center; }
+.fg-cap .fg-credit { display: inline; margin: 0 0 0 calc(var(--u)*14); }
+/* figure "paper": a page from the source sits on a flat, framed sheet; on dark themes the white is toned down so it
+   doesn't glare (no gradients, no glow: a flat tint, a hairline frame, a small offset shadow) */
+.zm-vp.figure { background: var(--paper, #f3f1ec); border-radius: calc(var(--radius)*.5); box-shadow: 0 0 0 calc(var(--u)*1.5) var(--panel-line), calc(var(--u)*10) calc(var(--u)*10) 0 rgba(0,0,0,.28); }
+.mode-dark .zm-vp.figure { --paper: #dedad1; }
+.mode-dark .zm-vp.figure .zm-img { filter: sepia(.1) brightness(.88) contrast(1.04); }
 .fg-li { display: flex; gap: calc(var(--u)*18); align-items: baseline; font-size: calc(var(--u)*30); line-height: 1.32; }
 .fg-li.cur .fg-n { background: var(--acc); color: var(--on-acc); border-color: var(--acc); }
 .fg-n, .fg-mark { flex: none; width: calc(var(--u)*44); height: calc(var(--u)*44); border-radius: 50%; display: grid; place-items: center; font: 700 calc(var(--u)*22) var(--font-ui); border: calc(var(--u)*2.5) solid var(--fg); color: var(--fg); }

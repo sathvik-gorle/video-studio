@@ -144,7 +144,7 @@ S.figure = (root, v, sc, ctx) => {
   const legend = calls.some(c => c.text);
   const row = h('div', 'fg-row' + (legend ? ' has-legend' : ''), root);
   const z = zoomStage(row, v, sc, ctx, safeSrc(v.src, 'figure'), { cls: 'figure', firstAt: 1.5 });
-  const lg = legend ? h('div', 'fg-legend', row) : null;
+  const lg = legend ? h('div', 'fg-legend' + (calls.filter(c => c.text).length > 5 ? ' dense' : ''), row) : null;
   const times = revealTimes(calls, sc, { lead: 1.0 });
   const cs = calls.map((c, i) => {
     const mk = h('div', 'fg-mark', z.over, esc(c.n ?? String(i + 1)));
@@ -162,7 +162,7 @@ S.figure = (root, v, sc, ctx) => {
     cs.forEach((o, i) => {
       const p = E.outBack(P(lt, o.t, .45));
       let vis = 1;
-      if (z.geom) { const [x, y] = z.project(c, o.c.x, o.c.y); vis = z.inside(x, y, 12 * UNIT) ? 1 : 0; o.mk.style.left = x.toFixed(1) + 'px'; o.mk.style.top = y.toFixed(1) + 'px'; }
+      if (z.geom) { const [x, y] = z.project(c, o.c.x, o.c.y); vis = z.inside(x, y, 28 * UNIT) ? 1 : 0; o.mk.style.left = x.toFixed(1) + 'px'; o.mk.style.top = y.toFixed(1) + 'px'; o.mk.style.display = vis ? '' : 'none'; }
       setOp(o.mk, clamp(p * 1.5) * vis); setTf(o.mk, `translate(-50%,-50%) scale(${lerp(.4, 1, clamp(p)).toFixed(4)})`);
       o.mk.classList.toggle('cur', i === k);
       if (o.ring) setOp(o.ring, E.outCubic(P(lt, o.t, .4)));

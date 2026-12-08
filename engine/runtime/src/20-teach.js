@@ -5,7 +5,18 @@ S.derivation = (root, v, sc, ctx) => {
   const hd = header(root, v);
   const lines = (v.lines || v.steps || []).map(l => typeof l === 'string' ? { tex: l } : l);
   const mode = v.mode === 'replace' ? 'replace' : 'stack';
-  const aligned = mode === 'stack' && lines.some(l => String(l.tex || '').includes('&'));
+  // the alignment point is the first top-level '&': not escaped (\&), not inside {…} or \begin{…}…\end{…} (matrices, cases)
+  const ampAt = src => {
+    let depth = 0, env = 0;
+    for (let i = 0; i < src.length; i++) {
+      const c = src[i];
+      if (c === '\\') { const m = /^\\(begin|end)\b/.exec(src.slice(i)); if (m) env += m[1] === 'begin' ? 1 : -1; i++; continue; }
+      if (c === '{') depth++; else if (c === '}') depth--;
+      else if (c === '&' && depth === 0 && env <= 0) return i;
+    }
+    return -1;
+  };
+  const aligned = mode === 'stack' && lines.some(l => ampAt(String(l.tex || '')) >= 0);
   const hasNotes = lines.some(l => l.note || l.why);
   const box = h('div', `deriv ${mode}${aligned ? ' aligned' : ''}${hasNotes ? ' notes' : ''}${lines.length > 5 ? ' dense' : ''}`, root);
   const grid = h('div', 'dv-grid', box);
@@ -15,7 +26,7 @@ S.derivation = (root, v, sc, ctx) => {
     const src = String(l.tex || '');
     const parts = [];
     if (aligned) {
-      const i = src.indexOf('&');
+      const i = ampAt(src);
       parts.push(h('div', 'dv-l dv-m', grid, i >= 0 ? D(src.slice(0, i)) : ''));
       parts.push(h('div', 'dv-r dv-m', grid, D(i >= 0 ? src.slice(i + 1) : src)));
     } else parts.push(h('div', 'dv-c dv-m', grid, D(src)));
@@ -68,8 +79,9 @@ S.derivation = (root, v, sc, ctx) => {
     rows.forEach(r => {
       if (!r.boxEl) return;
       const ps = r.parts.filter(p => p.querySelector('.katex')); if (!ps.length) return;
-      // box the right-hand side only when aligned ("= n^2"), the whole line otherwise
-      const q = inkRect(ps[ps.length - 1], B), pad = UNIT * 16;
+      // box the whole line (both sides of an aligned line: boxing only "= …" clipped the left-hand side)
+      const qs = ps.map(p => inkRect(p, B)), x0 = Math.min(...qs.map(r => r.x)), y0 = Math.min(...qs.map(r => r.y));
+      const q = { x: x0, y: y0, w: Math.max(...qs.map(r => r.x + r.w)) - x0, h: Math.max(...qs.map(r => r.y + r.h)) - y0 }, pad = UNIT * 16;
       Object.assign(r.boxEl.style, { left: (q.x - pad) + 'px', top: (q.y - pad * .8) + 'px', width: (q.w + 2 * pad) + 'px', height: (q.h + 1.6 * pad) + 'px' });
     });
     hls.forEach(o => {
@@ -82,6 +94,11 @@ S.derivation = (root, v, sc, ctx) => {
       if (x1 < x0) { o.el.style.display = 'none'; return; }
       const pad = o.style === 'box' ? UNIT * 10 : 0;
       Object.assign(o.el.style, { left: (x0 - pad) + 'px', top: (y0 - pad) + 'px', width: (x1 - x0 + 2 * pad) + 'px', height: (y1 - y0 + 2 * pad) + 'px' });
+      if (o.lab) {   // a label wider than its term may not leave the frame: slide it back inside the stage's safe area
+        const r = o.lab.getBoundingClientRect(), st = stage.getBoundingClientRect(), m = 60 * UNIT;
+        let sh = 0; if (r.right > st.right - m) sh = st.right - m - r.right; if (r.left + sh < st.left + m) sh = st.left + m - r.left;
+        if (sh) o.lab.style.marginLeft = sh + 'px';
+      }
     });
   });
   const dimTo = v.dim ?? .42;
@@ -227,20 +244,23 @@ S.quiz = (root, v, sc) => {
     h('span', 'qz-mark', e, i === answer ? '✓' : '');
     return e;
   });
-  const ctimes = revealTimes(choices, sc, { lead: .9, endFrac: .4 });
+  // choices are on screen from the start (a quick stagger; an explicit at/cue on a choice still wins): only the
+  // answer is timed. In a continuing scene (same question as the scene before) question and choices are settled.
+  const cont = contIn();
+  const ctimes = choices.map((c, i) => cont ? -1 : cueAt(sc, c && typeof c === 'object' ? (c.at ?? c.cue) : undefined, .55 + i * .12));
   const N = v.countdown ?? 5;
   const tAsk = cueAt(sc, v.ask, (ctimes[ctimes.length - 1] ?? .8) + .7);
   const tRev = cueAt(sc, v.reveal, cueAt(sc, v.reveal_at, tAsk + N));
   const cd = N > 0 ? h('div', 'qz-cd', root) : null;
   let cdNum = null, cdBar = null;
-  if (cd) { h('span', 'qz-cdl', cd, 'Pause and think'); const tr = h('div', 'qz-track', cd); cdBar = h('div', 'qz-fill', tr); cdNum = h('span', 'qz-num', cd, ''); }
+  if (cd) { h('span', 'qz-cdl', cd, 'Pause and think'); const tr = h('div', 'qz-track', cd); cdBar = h('div', 'qz-fill', tr); cdNum = h('span', 'qz-num', cd, String(N)); }   // measured with its digit: the layout never moves when the count starts
   const open = !choices.length && v.answer != null;
   const ansEl = open ? h('div', 'qz-open', root, `<span class="ex-alabel">Answer</span> ${rich(txt(v.answer))}`) : null;
   const exp = v.explain ? h('div', 'qz-exp', root, rich(v.explain)) : null;
   return lt => {
     hd(lt);
-    inUp(q, E.outCubic(P(lt, .1, .5)), 14);
-    els.forEach((e, i) => inUp(e, E.outCubic(P(lt, ctimes[i], .45)), 12));
+    inUp(q, cont ? 1 : E.outCubic(P(lt, .1, .5)), 14);
+    els.forEach((e, i) => inUp(e, ctimes[i] < 0 ? 1 : E.outCubic(P(lt, ctimes[i], .45)), 12));
     const rp = E.outCubic(P(lt, tRev, .5));
     const revealed = step(lt, tRev);
     els.forEach((e, i) => { e.classList.toggle('right', revealed && i === answer); e.classList.toggle('wrong', revealed && i !== answer); });
@@ -271,8 +291,8 @@ S.recap = (root, v, sc) => {
     if (typeof it === 'object' && it.title && it.text) h('div', 'rc-text', b, rich(it.text));
     return e;
   });
-  const times = revealTimes(items, sc, { lead: .5 });
-  return lt => { hd(lt); els.forEach((e, i) => inUp(e, E.outCubic(P(lt, times[i], .45)), 12)); };
+  const times = revealTimes(items, sc, { lead: .5 }), g = ghostOf(v);
+  return lt => { hd(lt); els.forEach((e, i) => ghostUp(e, lt, times[i], i, g, 12)); };
 };
 
 // Chapter title card with number and progress through the video.
@@ -338,7 +358,8 @@ S.agenda = (root, v, sc, ctx) => {
 S.table = (root, v, sc, ctx) => {
   const hd = header(root, v);
   const wrap = h('div', 'tb-wrap fitbox', root);
-  const tbl = h('table', 'tb' + ((v.rows || []).length > 7 ? ' dense' : ''), wrap);
+  const ncol = Math.max((v.columns || []).length, ...(v.rows || []).map(r => (Array.isArray(r) ? r : r.cells || []).length), 0);
+  const tbl = h('table', 'tb' + ((v.rows || []).length > 7 ? ' dense' : '') + (ncol >= 4 ? ' wide' : ''), wrap);
   const cols = v.columns || [];
   const isNum = s => /^[\s$€£+\-−]*[\d.,]+\s*[%kKmMbB]?$/.test(String(s));
   if (cols.length) { const tr = h('tr', 'tb-head', h('thead', null, tbl)); cols.forEach((c, j) => h('th', isNum(c) ? 'num' : '', tr, rich(c))); }
@@ -352,13 +373,15 @@ S.table = (root, v, sc, ctx) => {
     });
     return tr;
   });
-  const reveal = v.reveal || 'all';
+  const reveal = v.reveal || 'all', tg = ghostOf(v);
   const rtimes = reveal === 'rows' ? revealTimes(rows, sc, { lead: .6 }) : rows.map(r => cueAt(sc, r.cue ?? r.at, .45));
   const hls = (v.highlights || []).map(x => {
-    const el = h('div', 'tb-hl ' + (x.cell ? 'cell' : x.col != null && x.row == null ? 'col' : 'row') + (x.style ? ' ' + x.style : ''), wrap);
+    const el = h('div', 'tb-hl ' + (x.cell ? 'cell' : x.col != null && x.row == null ? 'col' : 'row') + (x.style ? ' ' + x.style : '') + ((x.color || '') === 'muted' || (x.color || '') === 'gray' ? ' muted' : ''), wrap);
     el.style.setProperty('--hc', `var(--m-${x.color || 'yellow'})`);
     return { x, el, t: cueAt(sc, x.cue ?? x.at, 1), until: x.until != null ? cueAt(sc, x.until, Infinity) : Infinity };
   });
+  // small tables are set larger (readable from across the room); big ones keep the base size or shrink to fit
+  if (v.grow !== false) ctx.layout(() => growFit(root, [wrap], v.grow ?? 1.3));
   hls.forEach((o, i) => { if (o.until === Infinity && o.x.keep !== true) { const nx = hls.slice(i + 1).find(q => q.t > o.t); if (nx) o.until = nx.t; } });
   ctx.layout(() => {
     hls.forEach(o => {
@@ -376,7 +399,7 @@ S.table = (root, v, sc, ctx) => {
   return lt => {
     hd(lt);
     setOp(wrap, E.outCubic(P(lt, .15, .45)));
-    rowEls.forEach((tr, i) => inUp(tr, E.outCubic(P(lt, rtimes[i], .45)), 8));
+    rowEls.forEach((tr, i) => ghostUp(tr, lt, rtimes[i], i, reveal === 'rows' || rows.some(r => r.cue != null || r.at != null) ? tg : 0, 8));
     hls.forEach(o => { const p = E.outCubic(P(lt, o.t, .35)) * (1 - (o.until === Infinity ? 0 : P(lt, o.until, .3))); setOp(o.el, p); });
   };
 };

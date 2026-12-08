@@ -106,6 +106,9 @@ function tex(src, display = false) {
   return out;
 }
 
+// arrowheads (SVG markers) are switched on only once their line has drawn
+function headOn(path, on, url) { const want = on ? url : ''; if (path.__mk !== want) { path.__mk = want; if (on) path.setAttribute('marker-end', url); else path.removeAttribute('marker-end'); } }
+
 // ---------- rich text ----------
 // **accent**  ==highlighter==  __underline__  `code`  $inline math$  $$display math$$  \( math \)
 const MATH_RE = /\$\$([\s\S]+?)\$\$|\\\(([\s\S]+?)\\\)|\$(?=\S)((?:\\\$|[^$\n])+?)(?<=[^\s\\])\$(?!\d)/g;
@@ -114,7 +117,8 @@ function markup(s) {
     .replace(/`([^`]+)`/g, '<code class="ic">$1</code>')
     .replace(/\*\*(.+?)\*\*/g, '<span class="acc">$1</span>')
     .replace(/==(.+?)==/g, '<span class="mark">$1</span>')
-    .replace(/__(.+?)__/g, '<span class="ul">$1</span>');
+    .replace(/__(.+?)__/g, '<span class="ul">$1</span>')
+    .replace(/\r?\n/g, '<br>');   // a newline in a text field is a line break
 }
 function rich(s) {
   s = String(s ?? '');
@@ -133,13 +137,15 @@ function wordSpans(parent, s) {
   const out = [], maths = [];
   const prot = String(s ?? '').replace(MATH_RE, m => { maths.push(m); return '\u0000' + (maths.length - 1) + '\u0000'; });
   const re = /\*\*.+?\*\*|==.+?==|[^\s=*]+(?:[=*](?![=*])[^\s=*]*)*|\S+/g, toks = [], glue = [];
-  let m; while ((m = re.exec(prot))) { glue.push(m.index > 0 && !/\s/.test(prot[m.index - 1])); toks.push(m[0]); }
+  const brk = []; let end = 0;
+  let m; while ((m = re.exec(prot))) { glue.push(m.index > 0 && !/\s/.test(prot[m.index - 1])); brk.push(/\n/.test(prot.slice(end, m.index))); end = m.index + m[0].length; toks.push(m[0]); }
   toks.forEach((tok, i) => {
     const raw = tok.replace(/\u0000(\d+)\u0000/g, (_, k) => maths[+k]);
     let cls = 'w', inner = raw;
     if (/^==.+==$/.test(raw)) { cls += ' hl'; inner = raw.slice(2, -2); }
     out.push(h('span', cls, parent, rich(inner)));
-    if (i < toks.length - 1 && !glue[i + 1]) parent.appendChild(document.createTextNode(' '));
+    if (i < toks.length - 1 && brk[i + 1]) parent.appendChild(document.createElement('br'));
+    else if (i < toks.length - 1 && !glue[i + 1]) parent.appendChild(document.createTextNode(' '));
   });
   return out;
 }
@@ -220,16 +226,58 @@ function revealTimes(items, sc, opts = {}) {
 function curIndex(times, lt) { let k = -1; for (let i = 0; i < times.length; i++) if (step(lt, times[i])) k = i; return k; }
 
 // ---------- shared pieces ----------
+// BUILD = the ctx of the scene being built (set by build() in 90-engine.js). BUILD.cont is true when the previous scene
+// shows the same visual type with the same heading/question/code: the shared parts are then drawn settled from the
+// first frame, so the cross-fade between the two scenes only moves the body (the heading stays put).
+let BUILD = null;
+const contIn = () => !!(BUILD && BUILD.cont);
 // header: kicker + heading. Returns an updater.
 function header(root, v, cls = '') {
   if (!v.heading && !v.kicker) return () => { };
   const box = h('div', 'hdr ' + cls, root);
   const k = v.kicker ? h('div', 'kicker', box, rich(v.kicker)) : null;
   const hd = v.heading ? h('h2', 'heading', box, rich(v.heading)) : null;
+  if (contIn()) return () => { if (k) inUp(k, 1); if (hd) inUp(hd, 1); };
   return lt => {
     if (k) inUp(k, E.outCubic(P(lt, 0, .45)), 14);
     if (hd) inUp(hd, E.outCubic(P(lt, .06, .5)), 20);
   };
+}
+// Progressive lists (bullets, recap, compare, table rows, cards, checklist): an item not revealed yet is shown as a
+// faint placeholder (GHOST opacity) from the scene's start, so the frame shows the whole structure instead of a heading
+// over empty space; on its cue it brightens and settles. "ghost": false (visual or video) restores fully hidden items.
+const GHOST = .16;
+function ghostOf(v) { const g = v.ghost ?? SPEC.ghost; return g === false ? 0 : typeof g === 'number' ? clamp(g, 0, .6) : GHOST; }
+function ghostUp(el, lt, t0, i, g, dist = 14, dir = 'y') {
+  const p = E.outCubic(P(lt, t0, .45));
+  if (!g) { (dir === 'x' ? inLeft : inUp)(el, p, dist); return; }
+  const base = g * E.outCubic(P(lt, Math.min(t0, .15 + i * .05), .5));
+  setOp(el, Math.max(base, lerp(g, 1, p) * (p > 0 ? 1 : 0)));
+  const off = (1 - p) * dist * .35;
+  setTf(el, p >= 1 || p <= 0 ? 'none' : (dir === 'x' ? `translateX(calc(var(--u) * ${(-off).toFixed(2)}))` : `translateY(calc(var(--u) * ${off.toFixed(2)}))`));
+}
+// Grow pass for visuals whose content is much smaller than the frame (short code, small traces/tables): scale the
+// scene's unit up (at most maxK) while the measured parts stay inside the scene box. Runs after the shrink pass.
+function growFit(inner, parts, maxK = 1.5) {
+  if (inner.classList.contains('fitted') || maxK <= 1) return 1;
+  const kids = [...inner.children];
+  const R = inner.getBoundingClientRect();
+  const ok = () => {
+    for (const e of parts) { const r = e.getBoundingClientRect(); if (r.right > R.right + 1 || r.left < R.left - 1 || r.bottom > R.bottom + 1 || r.top < R.top - 1) return false; }
+    let t0 = 1e9, b0 = -1e9;
+    for (const c of kids) { const r = c.getBoundingClientRect(); if (!r.width && !r.height) continue; t0 = Math.min(t0, r.top); b0 = Math.max(b0, r.bottom); }
+    if (b0 - t0 > R.height + 1.5) return false;
+    for (const e of inner.querySelectorAll('.fitbox')) if (e.scrollHeight > e.clientHeight + 1.5 || e.scrollWidth > e.clientWidth + 1.5) return false;
+    for (const c of kids) if (c.scrollWidth > c.clientWidth + 2 && getComputedStyle(c).overflowX === 'visible') return false;
+    return true;
+  };
+  // headings keep their normal size so titles match across scenes; only the content grows
+  const set = k => kids.forEach(c => { if (!c.classList.contains('hdr')) c.style.setProperty('--u', (UNIT * k) + 'px'); });
+  set(maxK); if (ok()) return maxK;
+  let lo = 1, hi = maxK;
+  for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; set(m); if (ok()) lo = m; else hi = m; }
+  set(lo);
+  return lo;
 }
 function footnote(root, v) {
   if (!v.source && !v.credit) return;
@@ -248,7 +296,10 @@ function inkRect(el, ref) {
   const b = ref.getBoundingClientRect(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
   const add = r => { if (r.width < .5 || r.height < .5) return; x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom); };
   const kx = el.querySelectorAll ? el.querySelectorAll('.katex-html *:not(.strut):not(.pstrut):not(.vlist-s):not(.vlist-r):not(.vlist-t):not(.vlist)') : [];
-  if (kx.length) kx.forEach(e => { if (!e.children.length || e.tagName === 'svg' || e.classList.contains('mord')) add(e.getBoundingClientRect()); });
+  // KaTeX draws \sqrt, wide accents and stretchy arrows as 400em-wide SVGs clipped by an overflow:hidden parent
+  // (.hide-tail): measure those through their clipping box, or boxes/braces run off the frame
+  const clipped = e => { const c = e.closest('.hide-tail, .svg-align, .stretchy'); if (!c || c === e) return e.getBoundingClientRect(); const r = e.getBoundingClientRect(), q = c.getBoundingClientRect(); const l = Math.max(r.left, q.left), rt = Math.min(r.right, q.right); return { left: l, right: Math.max(l, rt), top: r.top, bottom: r.bottom, width: Math.max(0, rt - l), height: r.height }; };
+  if (kx.length) kx.forEach(e => { if (!e.children.length || e.tagName === 'svg' || e.classList.contains('mord')) add(e.tagName === 'svg' || e.tagName === 'path' ? clipped(e) : e.getBoundingClientRect()); });
   if (x1 < x0) add(el.getBoundingClientRect());
   if (x1 < x0) return relRect(el, ref);
   return { x: x0 - b.left, y: y0 - b.top, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2 - b.left, cy: (y0 + y1) / 2 - b.top };

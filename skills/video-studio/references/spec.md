@@ -27,10 +27,14 @@ A flat `"scenes": [...]` list also works; chapters are better for anything over 
 - `say` — narration, 1–3 sentences.
 - `visual` — what is on screen (types below).
 - `chapter` — chapter label (carries forward). Drives the quiet top-left chapter tag and the segmented progress bar.
-- `term` — key-term card, top right: `"Invariant"` or `{"text","def","label","cue"|"at","hold"}`. Use it the first time a word is defined.
+- `term` — key-term card, top right: `"Invariant"` or `{"text","def","label","cue"|"at","hold"}`. Use it the first time a word is defined. A scene with a term reserves the top band for the card (content starts lower), so keep that scene's visual short; long tables or code belong in a scene without one.
 - `transition` — `fade` | `slide` | `zoom` | `up` | `cut`.
 - `pause` — seconds held after the narration (quiz countdowns, "think about it").
 - `min` — minimum length in seconds. `dur` — length when there is no `say`.
+
+**Continuing scenes.** Two consecutive scenes with the same `type` and `heading` (quiz: same `question`; code/trace: same `code`) are one continuing build: the heading and layout stay put, items already shown stay settled, and only the new parts animate. Set `"continue": false` on the second visual to force a fresh entrance. Every cut has a 0.5 s cross-fade unless the scene says `"transition": "cut"`.
+
+**Empty openings.** List-like visuals (bullets, compare, cards, checklist, recap, table rows, diagram nodes, quiz choices) show their not-yet-revealed items as dim placeholders (`"ghost": 0.16` default; a number or `false` on the visual or video). Still, cue the first item to the first sentence: a scene whose first cue is 10 s in looks idle. `studio preview` stills are taken late in each scene, so check entrance timing with an early frame (`--scenes N` and watch the first quarter).
 
 **Opening frame:** the first scene is fully on screen at frame 0 (its entrance is shown settled), so the thumbnail and QA frames are never blank; `"open": "fade"` fades in from the background instead.
 
@@ -39,6 +43,7 @@ A flat `"scenes": [...]` list also works; chapters are better for anything over 
 ## Text and math
 Every text field accepts:
 - `**word**` → accent colour; `==phrase==` → highlighter; `__word__` → underline; `` `code` `` → inline code.
+- `\n` (a real newline in the JSON string) breaks the line in headings, items and captions.
 - `$x^2$` inline TeX, `$$\sum_k k$$` display TeX (KaTeX, rendered offline). A lone `$5` stays a dollar sign.
 
 TeX macros for teaching:
@@ -58,18 +63,18 @@ Un-cued items fall on sentence beats, or spread evenly between cued neighbours. 
 
 | type | key fields | use for |
 |---|---|---|
-| `derivation` | `lines` [{`tex`,`note`,`cue`,`box`}] (one `&` per line aligns at `=`), `mode`: stack\|replace, `highlights` [{`term`,`line`,`style`: box\|brace\|underline\|color,`label`,`cue`,`until`\|`hold`}], `dim` | algebra step by step; `replace` morphs one line into the next |
+| `derivation` | `lines` [{`tex`,`note`,`cue`,`box`}] (one `&` per line aligns at `=`; `&` inside `pmatrix`/`aligned` environments is ignored for alignment), `mode`: stack\|replace, `highlights` [{`term`,`line`,`style`: box\|brace\|underline\|color,`label`,`cue`,`until`\|`hold`}], `dim` | algebra step by step; `replace` morphs one line into the next |
 | `equation` | `latex`, `heading`, `notes` [{`text`,`cue`}], `highlights` [{`term`,`cue`}] | one formula, then explain its parts |
-| `plot` | `x`,`y` ranges, `curves` [{`fn`:"x^2" or `points`,`label`,`color`,`cue`,`dashed`}], `params`, `sweep` {`param`,`from`,`to`,`cue`}, `annotations` [{`type`: tangent\|secant\|area\|riemann\|point\|vline\|hline\|label, …}] | functions, derivatives (sliding tangent `x:[a,b]`), integrals (`riemann` `n:[4,32]`), parameter sweeps |
+| `plot` | `x`,`y` ranges, `curves` [{`fn`:"x^2" or `points`,`label`,`color`,`cue`,`dashed`}], `params`, `sweep` {`param`,`from`,`to`,`cue`}, `annotations` [{`type`: tangent\|secant\|area\|riemann\|point\|vline\|hline\|label, …}] | functions, derivatives (sliding tangent `x:[a,b]`), integrals (`riemann` `n:[4,32]`), parameter sweeps. `vline`/`hline` take `x`/`y` as a number or a range `[a,b]` to slide; `label` may contain `{x}`/`{y}` for the live value |
 | `proof` | `claim`, `label`, `method`, `steps` [{`text`,`why`,`tag`,`cue`}], `conclude`, `qed` | proofs with a justification for each line |
 | `definition` / `theorem` / `lemma` | `term` or `name`, `text`, `example`, `label` | formal statements, in a panel |
 | `example` | `problem`, `steps` [{`text` or `tex`,`why`,`cue`}], `answer` {`tex` or `text`,`cue`} | worked problems |
-| `quiz` | `question`, `choices`, `answer` (index), `countdown`, `ask` / `reveal` (cues), `explain` | retrieval practice; add `pause` |
-| `table` | `columns`, `rows`, `reveal`: rows, `highlights` [{`row`\|`col`\|`cell`,`color`,`cue`}] | truth tables, complexity tables, comparisons |
+| `quiz` | `question`, `choices` (shown from the start; per-choice `cue`/`at` to hold one back), `answer` (index), `countdown`, `ask` / `reveal` (cues), `explain` | retrieval practice; add `pause`. The answer is revealed after the pause, so the **narration must say the answer** ("…the answer is B, because…") in that scene or in a following scene with the same `question` (it continues seamlessly: say the question → pause → next scene says the answer) |
+| `table` | `columns`, `rows`, `reveal`: rows, `highlights` [{`row`\|`col`\|`cell`,`color`,`cue`}], `grow` | truth tables, complexity tables, comparisons. Up to 4 columns and ~8 rows read well; at 4+ columns cells wrap (keep cells under ~6 words). Small tables scale up to fill the frame (`grow`, default 1.3, `1` to disable) |
 | `structure` | `kind`: array\|list\|stack\|queue\|tree\|graph\|hash\|matrix, initial data, `ops` [{`op`,…,`cue`,`note`}] | data structures and algorithms, step by step |
-| `trace` | `code`, `lang`, `steps` [{`line`,`vars`,`stack`,`heap`,`out`,`note`,`cue`}], `view`: vars\|memory | stepping through code; the memory view draws stack frames, heap objects and reference arrows |
-| `network` | `kind`: mlp\|blocks\|attention; `layers` / `blocks`+`edges`+`groups` / `tokens`+`queries`\|`weights` | neural nets, architectures, attention |
-| `figure` | `src` or pack `id`, `callouts` [{`x`,`y` %,`text`,`r`,`cue`}], `zooms` [{`rect`,`cue`}], `caption`, `credit` | a figure from a paper or textbook |
+| `trace` | `code`, `lang`, `steps` [{`line`,`vars`,`stack`,`heap`,`out`,`note`,`cue`}], `view`: vars\|memory, `grow` | stepping through code; the memory view draws stack frames, heap objects and reference arrows. Scales up to fill the frame (`grow`, default 1.45); a tall heap wraps into two columns |
+| `network` | `kind`: mlp\|blocks\|attention; `layers` / `blocks`+`edges`+`groups` / `tokens`+`queries`\|`weights` | neural nets, architectures, attention. For blocks: `flow`: down\|up\|right\|left sets the main direction, an edge's `route`: v\|h forces vertical/horizontal exits; blocks are kept inside the frame |
+| `figure` | `src` (`assets/…` in the project, or http) or pack `id`, `callouts` [{`x`,`y` %,`text`,`r`,`cue`}], `zooms` [{`rect`,`cue`}], `caption`, `credit` | a figure from a paper or textbook. Up to ~6 callouts with text; captions clamp to 2 lines. White figures on dark themes get a framed, slightly toned "paper" look |
 | `page` | `source`, `page`, `highlights` [{`rect`,`style`,`label`,`cue`}], `zoom` | a page of the reading, highlighted |
 | `clip` | `frames` (…/%05d.jpg), `count`, `fps`, `loop`, `heading`, `caption` | a rendered animation (manim, etc.) |
 | `model3d` | `model` (a Sculta script) or `src` (.glb), `heading`, `caption`, `style`: flat\|technical\|clay\|wire, `camera`, `labels`, `steps` [{`action`,`part`\|`parts`,…,`cue`\|`at`,`dur`}] | a 3D object that moves: mechanisms, assemblies, exploded and cut-away views (see below) |
@@ -128,7 +133,7 @@ Plot `fn` strings are math, not code: they are parsed, never evaluated as JavaSc
 | `timeline` | `events` [{`date`,`title`,`text`,`cue`}] | history |
 | `flow` | `steps` [{`title`,`text`,`cue`}] | pipelines |
 | `diagram` | `nodes` [{`id`,`label`,`x`,`y` %,`style`}], `edges` [{`from`,`to`,`label`,`curve`,`dashed`}] | systems |
-| `code` | `code`, `lang`, `highlight` [{`line`,`cue`}] | programs (highlighting dims the other lines) |
+| `code` | `code`, `lang`, `highlight` [{`line`,`cue`}], `grow` | programs (highlighting dims the other lines). Short snippets scale up automatically (up to 1.55× for ≤6 lines); `grow: 1` keeps base size |
 | `cards`, `checklist`, `quote`, `rank`, `image`, `outro` | see catalog.json | breathers and endings |
 | `html` | `html`, `css`, `js` (body of `function(el, t, d, ctx)`; runs only with `"allowScripts": true`, which local-model directors must not use), `static_after` | custom signature scenes; markup is sanitized (no `<script>`, iframes, `on*` handlers or `javascript:` URLs) |
 

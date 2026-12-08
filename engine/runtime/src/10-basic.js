@@ -48,11 +48,11 @@ S.bullets = (root, v, sc) => {
     if (it && typeof it === 'object' && it.sub) h('div', 'b-sub', body, rich(it.sub));
     return row;
   });
-  const times = revealTimes(items, sc);
+  const times = revealTimes(items, sc), g = ghostOf(v);
   return lt => {
     hd(lt);
     els.forEach((e, i) => {
-      inLeft(e, E.outCubic(P(lt, times[i], .5)), 30);
+      ghostUp(e, lt, times[i], i, g, 30, 'x');
       const later = v.focus !== false && times[i + 1] != null && step(lt, times[i + 1] + .2);
       e.classList.toggle('dim', later);
     });
@@ -188,12 +188,12 @@ S.compare = (root, v, sc) => {
   const vs = v.vs === false ? null : h('div', 'vs', row, esc(v.vs ?? 'vs'));
   const n = Math.max(cols[0].items.length, cols[1].items.length);
   const seq = []; for (let i = 0; i < n; i++) { if (cols[0].items[i]) seq.push([0, i]); if (cols[1].items[i]) seq.push([1, i]); }
-  const times = revealTimes(seq.map(([k, i]) => cols[k].raw[i]), sc, { lead: 1.0 });
+  const times = revealTimes(seq.map(([k, i]) => cols[k].raw[i]), sc, { lead: 1.0 }), g = ghostOf(v);
   return lt => {
     hd(lt);
     cols.forEach((o, k) => { const p = E.outCubic(P(lt, .15 + k * .15, .6)); setOp(o.c, p); setTf(o.c, p >= 1 ? 'none' : `translateX(calc(var(--u) * ${((1 - p) * (k ? 50 : -50)).toFixed(2)}))`); });
     if (vs) inScale(vs, E.outBack(P(lt, .55, .5)), .4);
-    seq.forEach(([k, i], j) => inUp(cols[k].items[i], E.outCubic(P(lt, times[j], .45)), 14));
+    seq.forEach(([k, i], j) => ghostUp(cols[k].items[i], lt, times[j], j, g, 14));
   };
 };
 
@@ -266,7 +266,7 @@ S.diagram = (root, v, sc, ctx) => {
   svg.innerHTML = '<defs><marker id="ah' + ctx.id + '" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker></defs>';
   const nodes = v.nodes || [], edges = v.edges || [];
   const map = {};
-  const ntimes = revealTimes(nodes, sc, { lead: .3, endFrac: .6 });
+  const ntimes = revealTimes(nodes, sc, { lead: .3, endFrac: .6 }), dg = ghostOf(v);   // later nodes wait as placeholders
   nodes.forEach((n, i) => {
     const el = h('div', 'dg-node' + (n.style ? ' ' + n.style : ''), area, (n.icon ? `<div class="dg-icon">${esc(n.icon)}</div>` : '') + `<div class="dg-label">${rich(n.label)}</div>` + (n.sub ? `<div class="dg-sub">${rich(n.sub)}</div>` : ''));
     el.style.left = n.x + '%'; el.style.top = n.y + '%';
@@ -296,11 +296,12 @@ S.diagram = (root, v, sc, ctx) => {
   });
   return lt => {
     hd(lt);
-    Object.values(map).forEach(o => { const p = E.outCubic(P(lt, o.t, .45)); setOp(o.el, p); setTf(o.el, `translate(-50%,-50%) scale(${lerp(.9, 1, p).toFixed(4)})`); });
+    Object.values(map).forEach((o, i) => { const p = E.outCubic(P(lt, o.t, .45)); setOp(o.el, Math.max(p, dg * E.outCubic(P(lt, Math.min(o.t, .2 + i * .05), .5)))); setTf(o.el, `translate(-50%,-50%) scale(${lerp(.9, 1, p).toFixed(4)})`); });
     eparts.forEach(o => {
       if (!o.ready) return;
       const p = E.inOutCubic(P(lt, o.t, .6));
       if (o.e.dashed) setOp(o.p, p); else { o.p.style.strokeDashoffset = (o.L * (1 - p)).toFixed(2); setOp(o.p, p > 0 ? 1 : 0); }
+      headOn(o.p, o.e.dashed || p > .97, `url(#ah${ctx.id})`);   // the arrowhead arrives with the line's end, never before it
       if (o.lb) setOp(o.lb, P(lt, o.t + .4, .3));
     });
   };
@@ -357,9 +358,12 @@ S.code = (root, v, sc, ctx) => {
   const hls = (v.highlight || []).map(x => typeof x === 'number' ? { line: x } : x);
   const htimes = revealTimes(hls, sc, { lead: .5 + typeDur });
   if (lines.length > 14) win.classList.add('small');
+  // a short block is set large (it is the whole frame's subject); long blocks keep the base size or shrink to fit
+  if (v.grow !== false) ctx.layout(() => growFit(root, [win], v.grow ?? (lines.length <= 6 ? 1.55 : lines.length <= 10 ? 1.35 : lines.length <= 14 ? 1.15 : 1)));
+  const cont = contIn();
   return lt => {
     hd(lt);
-    setOp(win, E.outCubic(P(lt, .1, .4)));
+    setOp(win, cont ? 1 : E.outCubic(P(lt, .1, .4)));
     let n = typing ? Math.floor(total * P(lt, .4, typeDur)) : total;
     lineEls.forEach(o => {
       const take = Math.max(0, Math.min(o.len, n)); n -= o.len + 1;
@@ -389,10 +393,10 @@ S.cards = (root, v, sc) => {
     if (it.text) h('div', 'card-text', c, rich(it.text));
     return c;
   });
-  const times = revealTimes(items, sc, { lead: .4 });
+  const times = revealTimes(items, sc, { lead: .4 }), g = ghostOf(v);
   return lt => {
     hd(lt);
-    els.forEach((e, i) => { inUp(e, E.outCubic(P(lt, times[i], .5)), 20); e.classList.toggle('active', step(lt, times[i]) && !(times[i + 1] != null && step(lt, times[i + 1]))); });
+    els.forEach((e, i) => { ghostUp(e, lt, times[i], i, g, 20); e.classList.toggle('active', step(lt, times[i]) && !(times[i + 1] != null && step(lt, times[i + 1]))); });
   };
 };
 
@@ -401,10 +405,10 @@ S.checklist = (root, v, sc) => {
   const list = h('div', 'checklist', root);
   const items = v.items || [];
   const els = items.map(it => { const r = h('div', 'ck', list); const b = h('div', 'ck-box', r, '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'); h('div', 'ck-text', r, rich(txt(it))); return { r, path: b.querySelector('path') }; });
-  const times = revealTimes(items, sc);
+  const times = revealTimes(items, sc), g = ghostOf(v);
   return lt => {
     hd(lt);
-    els.forEach((o, i) => { inUp(o.r, E.outCubic(P(lt, times[i], .4)), 12); o.path.style.strokeDashoffset = (30 * (1 - E.outCubic(P(lt, times[i] + .25, .35)))).toFixed(2); });
+    els.forEach((o, i) => { ghostUp(o.r, lt, times[i], i, g, 12); o.path.style.strokeDashoffset = (30 * (1 - E.outCubic(P(lt, times[i] + .25, .35)))).toFixed(2); });
   };
 };
 

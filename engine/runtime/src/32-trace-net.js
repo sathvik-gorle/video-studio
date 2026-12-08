@@ -84,10 +84,30 @@ S.trace = (root, v, sc, ctx) => {
   }
   const outEl = snaps.some(s => s.out) ? h('div', 'tr-out', panel, '<div class="tr-h">Output</div>') : null;
   const outSw = outEl ? swapText(h('pre', 'tr-outb', outEl), ['', ...snaps.map(s => esc(s.out))]) : null;
+  // a tall heap (many objects) wraps into two columns instead of running into the captions
+  if (memory) { const colH = panel.querySelector('.tr-heap'), RR = root.getBoundingClientRect(); if (colH && colH.querySelectorAll('.tr-obj').length >= 3 && colH.getBoundingClientRect().bottom > RR.bottom) panel.querySelector('.tr-memory').classList.add('heap2'); }
   const svg = svgEl('svg', { class: 'tr-svg' }, panel);
   svg.innerHTML = `<defs><marker id="ta${ctx.id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="tr-ah"/></marker></defs>`;
   const times = revealTimes(steps, sc, { lead: .8, endFrac: .85 });
   let geo = null; const arrows = {};
+  // use the frame: code and memory grow together (centred below the heading, above the captions)
+  const parts = [win, ...[...panel.children].filter(e => e !== svg)];
+  ctx.layout(() => {
+    // continuing the previous scene's trace (same code): keep its scale and the code window's position, so the
+    // cross-fade only changes the memory diagram; fall back to a fresh fit if that would overflow
+    const pg = ctx.prev && ctx.prev.inner && ctx.prev.inner.__trGeo;
+    if (pg && !root.classList.contains('fitted')) {
+      [...root.children].forEach(c => { if (!c.classList.contains('hdr')) c.style.setProperty('--u', (UNIT * pg.k) + 'px'); });
+      grid.style.alignContent = 'start'; grid.style.paddingTop = pg.off + 'px';
+      const R = root.getBoundingClientRect();
+      if (parts.every(e => { const r = e.getBoundingClientRect(); return r.bottom <= R.bottom + 1 && r.right <= R.right + 1; })) { root.__trGeo = pg; return; }
+      grid.style.alignContent = ''; grid.style.paddingTop = '';
+      [...root.children].forEach(c => c.style.removeProperty('--u'));
+    }
+    growFit(root, parts, v.grow ?? 1.45);
+    root.__trGeo = { k: (parseFloat(grid.style.getPropertyValue('--u')) || UNIT) / UNIT, off: win.getBoundingClientRect().top - grid.getBoundingClientRect().top };
+  });
+  const cont = contIn();
   ctx.layout(() => {
     const u = localU(body);
     const B = body.getBoundingClientRect();
@@ -109,7 +129,7 @@ S.trace = (root, v, sc, ctx) => {
   });
   return lt => {
     hd(lt);
-    setOp(grid, E.outCubic(P(lt, .1, .45)));
+    setOp(grid, cont ? 1 : E.outCubic(P(lt, .1, .45)));
     const k = curIndex(times, lt);
     // moving line band
     const p = k >= 0 ? E.inOutCubic(P(lt, times[k], .35)) : 0;
@@ -235,27 +255,65 @@ function netBlocks(root, v, sc, ctx) {
     return { e, p, lb, L: 1, t: cueAt(sc, e.cue ?? e.at, A && B ? Math.max(A.t, B.t) + .2 : 1) };
   });
   const flows = (v.flows || []).map((f, i) => ({ f, t: cueAt(sc, f.cue ?? f.at, (times[times.length - 1] ?? 1) + 1 + i * 2), d: f.dur ?? 2.2, dot: h('div', 'nb-dot', box) }));
+  // blocks near the edge of the area (x: 4, x: 97 …) are slid inside it, so one stray block never shrinks the scene
+  const clampBlocks = () => {
+    const R = box.getBoundingClientRect(); if (!R.width) return;
+    Object.values(map).forEach(({ el, b }) => {
+      el.style.left = b.x + '%'; el.style.top = b.y + '%';
+      const r = el.getBoundingClientRect();
+      const dx = r.left < R.left ? R.left - r.left : r.right > R.right ? R.right - r.right : 0;
+      const dy = r.top < R.top ? R.top - r.top : r.bottom > R.bottom ? R.bottom - r.bottom : 0;
+      if (dx) el.style.left = `calc(${b.x}% + ${dx.toFixed(1)}px)`;
+      if (dy) el.style.top = `calc(${b.y}% + ${dy.toFixed(1)}px)`;
+    });
+  };
+  clampBlocks();
   let ready = false;
   ctx.layout(() => {
+    clampBlocks();
     const R = box.getBoundingClientRect(), u = localU(box);
     svg.setAttribute('viewBox', `0 0 ${R.width} ${R.height}`);
+    // edge direction: blocks that overlap horizontally connect top/bottom, blocks that overlap vertically connect
+    // side to side; for diagonal pairs follow the diagram's main flow (v.flow, else the majority of clear pairs)
+    const rects = {}; Object.keys(map).forEach(id => { rects[id] = relRect(map[id].el, box); });
+    const ovX = (a, b) => Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 0, ovY = (a, b) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 0;
+    let nv = 0, nh = 0;
+    edges.forEach(o => { const a = rects[o.e.from], b = rects[o.e.to]; if (!a || !b) return; if (ovX(a, b) && !ovY(a, b)) nv++; else if (ovY(a, b) && !ovX(a, b)) nh++; });
+    const flowV = v.flow ? /^(down|up|v)/.test(v.flow) : nv > nh ? true : nh > nv ? false : null;
     edges.forEach(o => {
       const A = map[o.e.from], B = map[o.e.to]; if (!A || !B) return;
       const a = relRect(A.el, box), b = relRect(B.el, box);
       let x1, y1, x2, y2, d;
-      const vert = Math.abs(b.cy - a.cy) > Math.abs(b.cx - a.cx);
+      const gx = Math.abs(b.cx - a.cx) - (a.w + b.w) / 2, gy = Math.abs(b.cy - a.cy) - (a.h + b.h) / 2;
+      const vert = o.e.route === 'v' || o.e.route === 'vertical' ? true : o.e.route === 'h' || o.e.route === 'horizontal' ? false
+        : ovX(a, b) && !ovY(a, b) ? true : ovY(a, b) && !ovX(a, b) ? false : flowV ?? gy > gx;
       if (vert) { const dn = b.cy > a.cy; x1 = a.cx; y1 = dn ? a.y + a.h : a.y; x2 = b.cx; y2 = dn ? b.y : b.y + b.h; const m = (y1 + y2) / 2; d = `M${x1},${y1} C${x1},${m} ${x2},${m} ${x2},${y2}`; }
       else { const rt = b.cx > a.cx; x1 = rt ? a.x + a.w : a.x; y1 = a.cy; x2 = rt ? b.x : b.x + b.w; y2 = b.cy; const m = (x1 + x2) / 2; d = `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; }
       if (o.e.route === 'skip') { const off = (o.e.offset ?? 70) * u; d = vert ? `M${a.x + a.w},${a.cy} C${a.x + a.w + off},${a.cy} ${b.x + b.w + off},${b.cy} ${b.x + b.w},${b.cy}` : `M${a.cx},${a.y} C${a.cx},${a.y - off} ${b.cx},${b.y - off} ${b.cx},${b.y}`; }
       o.p.setAttribute('d', d); o.L = o.p.getTotalLength() || 1; o.p.style.strokeDasharray = o.e.dashed ? '' : `${o.L} ${o.L}`;
       if (o.lb) { const m = o.p.getPointAtLength(o.L / 2); o.lb.style.left = m.x + 'px'; o.lb.style.top = m.y + 'px'; }
     });
+    // sample every edge so group labels can be put where no line runs
+    const epts = []; edges.forEach(o => { if (!o.L || !o.p.getAttribute('d')) return; for (let k = 0; k <= 40; k++) { const q = o.p.getPointAtLength(o.L * k / 40); epts.push([q.x, q.y]); } });
+    const brs = Object.values(rects);
     groups.forEach(o => {
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
       (o.g.ids || []).forEach(id => { const m = map[id]; if (!m) return; const r = relRect(m.el, box); x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h); });
       const pad = (o.g.pad ?? 26) * u;
       Object.assign(o.el.style, { left: (x0 - pad) + 'px', top: (y0 - pad) + 'px', width: (x1 - x0 + 2 * pad) + 'px', height: (y1 - y0 + 2 * pad) + 'px' });
       o.t = Math.min(...(o.g.ids || []).map(id => map[id]?.t ?? 0));
+      const lab = o.el.querySelector('.nb-glab');
+      if (lab) {
+        const lw = lab.offsetWidth, lh = lab.offsetHeight, gx0 = x0 - pad, gy0 = y0 - pad, gx1 = x1 + pad, gy1 = y1 + pad, gap = 14 * u;
+        // candidates (box coords of the label's top-left): right-middle, left-middle, top-right corner, bottom-right corner, top-left, bottom-left
+        const cands = [[gx1 + gap, (gy0 + gy1) / 2 - lh / 2], [gx0 - gap - lw, (gy0 + gy1) / 2 - lh / 2], [gx1 - lw, gy0 - lh - gap * .4], [gx1 - lw, gy1 + gap * .4], [gx0, gy0 - lh - gap * .4], [gx0, gy1 + gap * .4]];
+        const m2 = 6 * u;
+        const ok = ([x, y]) => x >= 0 && y >= 0 && x + lw <= R.width && y + lh <= R.height
+          && !epts.some(([px, py]) => px > x - m2 && px < x + lw + m2 && py > y - m2 && py < y + lh + m2)
+          && !brs.some(r => x < r.x + r.w && x + lw > r.x && y < r.y + r.h && y + lh > r.y);
+        const best = cands.find(ok) || cands[0];
+        Object.assign(lab.style, { left: (best[0] - gx0) + 'px', top: (best[1] - gy0) + 'px', right: 'auto', transform: 'none' });
+      }
     });
     flows.forEach(fl => { fl.segs = []; const pth = fl.f.path || []; for (let i = 1; i < pth.length; i++) { const e = edges.find(o => o.e.from === pth[i - 1] && o.e.to === pth[i]); if (e) fl.segs.push(e); } });
     ready = true;
@@ -268,6 +326,7 @@ function netBlocks(root, v, sc, ctx) {
     edges.forEach(o => {
       const p = E.inOutCubic(P(lt, o.t, .55));
       if (o.e.dashed) setOp(o.p, p); else { o.p.style.strokeDashoffset = (o.L * (1 - p)).toFixed(2); setOp(o.p, p > 0 ? 1 : 0); }
+      headOn(o.p, o.e.dashed || p > .97, `url(#na${ctx.id})`);
       if (o.lb) setOp(o.lb, E.outCubic(P(lt, o.t + .35, .35)));
       o.p.classList.remove('hot');
     });

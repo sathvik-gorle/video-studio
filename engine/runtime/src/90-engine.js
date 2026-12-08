@@ -5,6 +5,7 @@ THEME = THEME_ALIASES[THEME] || THEME;
 if (!THEME_META[THEME]) { (window.__errors || []).push('unknown theme ' + themeSpec.name + ' — using slate'); THEME = 'slate'; }
 [...stage.classList].filter(c => c.startsWith('theme-')).forEach(c => stage.classList.remove(c));
 stage.classList.add('theme-' + THEME);
+stage.classList.add((THEME_META[THEME] || {}).mode === 'light' ? 'mode-light' : 'mode-dark');
 [['accent', '--acc'], ['accent2', '--acc2'], ['bgColor', '--bg'], ['fg', '--fg'], ['font', '--font-display'], ['bodyFont', '--font-body']].forEach(([k, n]) => { if (themeSpec[k]) stage.style.setProperty(n, themeSpec[k]); });
 const BG = BG_ALIASES[themeSpec.bg] || themeSpec.bg || THEME_META[THEME].bg || 'flat';
 if (SPEC.density) stage.classList.add('density-' + SPEC.density);
@@ -180,23 +181,49 @@ function fitScene(inner) {
   set(lo);
   inner.classList.add('fitted');
 }
+// two consecutive scenes "continue" when they show the same visual type with the same heading (quiz: question;
+// trace/code: the same code); "continue": false on the later visual opts out
+function contKey(v) {
+  if (!v || !v.type) return '';
+  const k = v.type === 'quiz' ? v.question : (v.type === 'trace' || v.type === 'code') ? (v.code ? v.code + '|' + (v.heading || '') : '') : v.heading;
+  return k ? v.type + '\u0000' + String(k) + '\u0000' + String(v.kicker || '') : '';
+}
 function build(s) {
   const v = s.spec.visual || { type: 'statement', text: s.spec.say || '' };
   const type = S[v.type] ? v.type : 'statement';
-  const el = h('div', 'scene type-' + type + (v.align ? ' align-' + v.align : '') + (v.density ? ' density-' + v.density : ''), layer);
+  const hasTerm = CH.term !== false && !!(s.spec.term || v.term);
+  const el = h('div', 'scene type-' + type + (v.align ? ' align-' + v.align : '') + (v.density ? ' density-' + v.density : '') + (hasTerm ? ' has-term' : ''), layer);
   const inner = h('div', 'scene-inner', el);
   el.style.display = 'block';
-  const ctx = { id: s.i, t0: s.a + OFFSET, layouts: [], imgs: [], layout(f) { this.layouts.push(f); }, img(e) { this.imgs.push(e); } };
+  const prevV = s.i > 0 ? (SCN[s.i - 1].spec.visual || {}) : null;
+  const cont = !!(prevV && v.continue !== false && contKey(prevV) && contKey(prevV) === contKey(v));
+  // a continuing scene may copy the previous scene's measured geometry (deterministic: built from its own spec)
+  if (cont && !SCN[s.i - 1].built) build(SCN[s.i - 1]);
+  const ctx = { id: s.i, t0: s.a + OFFSET, layouts: [], imgs: [], layout(f) { this.layouts.push(f); }, img(e) { this.imgs.push(e); },
+    cont, prev: cont ? SCN[s.i - 1].built : null };
   let upd;
   const rec = REC, off = REC_OFF; REC = null; REC_OFF = 0;   // building is not part of the frame
+  BUILD = ctx;
   try {
     upd = S[type](inner, v.type === type ? v : { type: 'statement', text: v.text || s.spec.say || '' }, s.sc, ctx);
     fitScene(inner);
+    // continuing scene: pin the shared top part (heading / question) where the previous scene had it, so content
+    // that differs below it (countdown vs explanation, other rows) can't shift it during the cross-fade
+    const top0 = e => e ? e.getBoundingClientRect().top - inner.getBoundingClientRect().top : 0;
+    const pt = ctx.prev && ctx.prev.inner && ctx.prev.inner.__top0;
+    if (pt != null && inner.firstElementChild && Math.abs(top0(inner.firstElementChild) - pt) > .5 && !inner.classList.contains('full')) {
+      const keep = [inner.style.justifyContent, inner.style.paddingTop];
+      inner.style.justifyContent = 'flex-start'; inner.style.paddingTop = Math.max(0, pt) + 'px';
+      const R = inner.getBoundingClientRect(), last = inner.lastElementChild.getBoundingClientRect();
+      if (last.bottom > R.bottom + 1) { inner.style.justifyContent = keep[0]; inner.style.paddingTop = keep[1]; }
+    }
     ctx.layouts.forEach(f => f());
+    inner.__top0 = top0(inner.firstElementChild);
   } catch (e) {
     inner.innerHTML = `<div class="err">Scene ${s.i + 1} (${esc(v.type)}) failed: ${esc(e.message)}</div>`; upd = () => { };
     console.error(e); (window.__errors || []).push(`scene ${s.i + 1} (${v.type}): ${e.message}`);
   }
+  BUILD = null;
   REC = rec; REC_OFF = off;
   el.style.display = 'none';
   s.built = { el, inner, upd, imgs: ctx.imgs, shown: false };

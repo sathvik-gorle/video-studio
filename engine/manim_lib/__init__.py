@@ -43,12 +43,50 @@ def setup(duration=8.0, cues=None, palette=None, args=None, phrases=None):
     CUES = dict(cues or {})
     global FONT
     PALETTE = {**PALETTE, **{k: v for k, v in (palette or {}).items() if isinstance(v, str) and v.startswith("#")}}
-    if (palette or {}).get("font"):
-        FONT = palette["font"]
+    FONT = resolve_font(palette or {}) or FONT
     ARGS = dict(args or {})
     PHRASES = list(phrases or [])
     config.background_color = PALETTE["bg"]
     tex_paranoid()
+
+
+_KATEX_FONTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runtime", "vendor", "katex", "fonts")
+_SERIF = ("serif", "iowan", "latin modern", "cmu", "new york", "caslon", "times", "georgia", "charter", "baskerville", "palatino")
+
+
+def resolve_font(pal):
+    """The theme's text font, as Pango can actually use it. Themes name CSS stacks ("KaTeX_Main, 'Latin Modern Roman',
+    Georgia, serif"); Pango on macOS (CoreText) knows fewer families than fc-list, and an unknown name silently falls
+    back to Helvetica. Walk the stack (palette "font_stack", then "font"/"font_display"): KaTeX_* families are
+    registered from the runtime's vendored KaTeX woff2 files (so slate/midnight clips match the page), installed
+    families are used as-is, and otherwise a serif stack falls back to an installed serif, a sans stack to sans."""
+    try:
+        import manimpango
+        have = set(manimpango.list_fonts())
+    except Exception:
+        return pal.get("font")
+    stack = [f.strip().strip("'\"") for f in str(pal.get("font_stack") or "").split(",") if f.strip()]
+    stack += [f for f in (pal.get("font"), pal.get("font_display")) if f]
+    for fam in stack:
+        if fam in have:
+            return fam
+        if re.fullmatch(r"KaTeX_(Main|SansSerif)", fam):
+            ok = False
+            for style in ("Regular", "Bold", "Italic", "BoldItalic"):
+                f = os.path.join(_KATEX_FONTS, f"{fam}-{style}.woff2")
+                if os.path.isfile(f):
+                    try:
+                        ok = bool(manimpango.register_font(f)) or ok
+                    except Exception:
+                        pass
+            if ok and fam in set(manimpango.list_fonts()):
+                return fam
+    serif = any(any(k in f.lower() for k in _SERIF) for f in stack if f.lower() != "sans-serif") and not any(
+        f.lower() == "sans-serif" for f in stack)
+    for fam in (("Charter", "Georgia", "Palatino", "Times New Roman") if serif else ("Avenir Next", "Helvetica Neue", "Helvetica")):
+        if fam in have:
+            return fam
+    return pal.get("font")
 
 
 def tex_paranoid():

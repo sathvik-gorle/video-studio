@@ -1,6 +1,6 @@
 {
  "version": 2,
- "about": "Machine-readable catalog of the Video Studio runtime (contract 5). Every visual is scene.visual = {type, ...fields}. Any list item may carry \"cue\" (a word/phrase from the scene's narration; the item appears when it is spoken) or \"at\" (local seconds). Text fields accept rich text: **accent**, ==highlight==, __underline__, `code`, $inline TeX$, $$display TeX$$. TeX supports \\blue{} \\teal{} \\green{} \\yellow{} \\red{} \\purple{} \\orange{} \\muted{} \\hl{} \\bx{} and \\term{id}{...} (a named part that can be highlighted or that flies between derivation lines). Colors are names: blue teal green yellow red purple orange acc acc2 muted fg, or #hex.",
+ "about": "Machine-readable catalog of the Video Studio runtime (contract 5). Every visual is scene.visual = {type, ...fields}. Any list item may carry \"cue\" (a word/phrase from the scene's narration; the item appears when it is spoken) or \"at\" (local seconds). Text fields accept rich text: **accent**, ==highlight==, __underline__, `code`, $inline TeX$, $$display TeX$$. TeX supports \\blue{} \\teal{} \\green{} \\yellow{} \\red{} \\purple{} \\orange{} \\muted{} \\hl{} \\bx{} and \\term{id}{...} (a named part that can be highlighted or that flies between derivation lines). Colors are names: blue teal green yellow red purple orange acc acc2 muted fg, or #hex. Any visual may carry \"continue\": false (by default a visual with the same type+heading as the previous scene's — quiz: question; code/trace: code — continues it: heading static, shown items settled) and \"ghost\" (opacity of unrevealed list items, default 0.16, false = hidden).",
  "scene_fields": {
   "say": {
    "type": "string",
@@ -20,7 +20,7 @@
   "term": {
    "type": "string|object",
    "required": false,
-   "desc": "Lower-third key term shown top-right: \"Invariant\" or {text, def, label, cue|at, hold}."
+   "desc": "Lower-third key term shown top-right: \"Invariant\" or {text, def, label, cue|at, hold}. Reserves the top band, so the visual starts lower: keep that scene's visual short."
   },
   "transition": {
    "type": "string",
@@ -111,6 +111,11 @@
   "open": {
    "type": "string",
    "desc": "Long-form opening. Default: the first scene is fully visible at frame 0 (its entrance held settled for up to 1.8 s) so thumbnails and QA frames are clean. 'fade' fades in from the background instead."
+  },
+  "ghost": {
+   "type": "number|boolean",
+   "required": false,
+   "desc": "Opacity of not-yet-revealed list items (default 0.16; false = hidden until revealed). Also settable per visual."
   }
  },
  "types": [
@@ -405,7 +410,7 @@
     "annotations": {
      "type": "array",
      "required": false,
-     "desc": "[{type: tangent|secant|area|riemann|vline|hline|label|point, curve: index, x (number or [from,to] to slide), h, from, to, n (or [n0,n1]), mode, label, color, cue|at, dur}]"
+     "desc": "[{type: tangent|secant|area|riemann|vline|hline|label|point, curve: index, x (number or [from,to] to slide; vline/hline also take x/y as [a,b]), label ({x}/{y} = live value), h, from, to, n (or [n0,n1]), mode, label, color, cue|at, dur}]"
     },
     "points": {
      "type": "array",
@@ -776,7 +781,7 @@
   },
   {
    "type": "quiz",
-   "use_for": "Retrieval practice: question, choices, countdown, reveal. Give the scene a 'pause' ≥ countdown.",
+   "use_for": "Retrieval practice: question, choices, countdown, reveal. Give the scene a 'pause' ≥ countdown. The narration must state the answer after the pause.",
    "robust_for_local": true,
    "fields": {
     "question": {
@@ -787,7 +792,7 @@
     "choices": {
      "type": "array",
      "required": false,
-     "desc": "2–4 strings (omit for an open question)."
+     "desc": "2–4 strings (omit for an open question). Shown from the start; give a choice {text, cue|at} to hold it back."
     },
     "answer": {
      "type": "number|string",
@@ -807,7 +812,7 @@
     "reveal": {
      "type": "string|number",
      "required": false,
-     "desc": "cue/time of the reveal"
+     "desc": "cue/time of the reveal. The narration must say the answer after the pause (in this scene or a following scene with the same question, which continues seamlessly)."
     },
     "explain": {
      "type": "string",
@@ -937,7 +942,7 @@
   },
   {
    "type": "table",
-   "use_for": "Small tables (≤ 8 rows) with row/column/cell highlights: truth tables, complexity tables, comparisons, financials.",
+   "use_for": "Small tables (≤ 8 rows) with row/column/cell highlights: truth tables, complexity tables, comparisons, financials. ≤ 4 columns read well; at 4+ columns cells wrap, keep cells under ~6 words.",
    "robust_for_local": true,
    "fields": {
     "columns": {
@@ -953,7 +958,7 @@
     "reveal": {
      "type": "string",
      "required": false,
-     "desc": "all | rows"
+     "desc": "all | rows (unrevealed rows show as dim placeholders)"
     },
     "highlights": {
      "type": "array",
@@ -969,6 +974,11 @@
      "type": "string",
      "required": false,
      "desc": ""
+    },
+    "grow": {
+     "type": "number|boolean",
+     "required": false,
+     "desc": "max scale-up for small tables (default 1.3; 1/false = off)"
     }
    },
    "example": {
@@ -1168,6 +1178,11 @@
      "type": "string",
      "required": false,
      "desc": ""
+    },
+    "grow": {
+     "type": "number|boolean",
+     "required": false,
+     "desc": "max scale-up to fill the frame (default 1.45; a tall heap wraps into two columns)"
     }
    },
    "example": {
@@ -1236,7 +1251,7 @@
     "edges": {
      "type": "array",
      "required": false,
-     "desc": "blocks: [{from, to, label, shape, route: 'skip', dashed, cue}]"
+     "desc": "blocks: [{from, to, label, shape, route: 'skip' | 'v' | 'h' (force vertical/horizontal exit), dashed, cue}]"
     },
     "groups": {
      "type": "array",
@@ -1262,6 +1277,11 @@
      "type": "string",
      "required": false,
      "desc": "attention: lines | matrix"
+    },
+    "flow": {
+     "type": "string",
+     "required": false,
+     "desc": "blocks: down | up | right | left — main direction for edges between blocks (default: inferred). Blocks are clamped inside the frame."
     }
    },
    "example": {
@@ -1568,6 +1588,11 @@
      "type": "boolean",
      "required": false,
      "desc": "false shows it at once"
+    },
+    "grow": {
+     "type": "number|boolean",
+     "required": false,
+     "desc": "max scale-up for short code (default 1.55 for ≤6 lines, 1.35 ≤10, 1.15 ≤14)"
     }
    },
    "example": {
@@ -1594,7 +1619,7 @@
     "src": {
      "type": "string",
      "required": true,
-     "desc": "assets/... (prebuild copies sources/figures/...)"
+     "desc": "assets/... in the project (copied into the render), http(s) URL, or use a pack id. White figures on dark themes get a framed paper look."
     },
     "callouts": {
      "type": "array",
@@ -1609,7 +1634,7 @@
     "caption": {
      "type": "string",
      "required": false,
-     "desc": ""
+     "desc": "clamped to 2 lines; keep callout text to ~6 items"
     },
     "credit": {
      "type": "string",
