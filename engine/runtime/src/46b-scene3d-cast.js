@@ -71,6 +71,9 @@ const S3_EXPR = {
   laugh: { e: 1, lid: 0, bl: 8, by: .03, m: 'open', ms: 1.2, blush: 1, closed: 1 },
   disgusted: { e: .95, lid: .4, bl: -8, by: 0, ba: .04, m: 'wavy', ms: 1 },
   proud: { e: 1, lid: .3, bl: -4, by: .01, m: 'smile', ms: 1.1, blush: 1 },
+  // duo (S-DUO): one brow up, eyes slid sideways / eyes up and away (gy = gaze up, 0 … 1)
+  skeptical: { e: 1, lid: .34, bl: -12, by: -.005, ba: .075, m: 'flat', ms: .7, wh: 1, pup: .55, gx: .55 },
+  thinking: { e: 1, lid: .12, bl: 7, by: .015, ba: .045, m: 'wavy', ms: .65, wh: 1, pup: .55, gx: -.55, gy: .8 },
 };
 const S3_EXPR_ALIAS = { smile: 'happy', smiling: 'happy', glad: 'happy', joy: 'happy', excited: 'happy', cheerful: 'happy', delighted: 'happy', calm: 'neutral', normal: 'neutral',
   shocked: 'shock', surprise: 'surprised', gasp: 'shock', scared: 'panic', afraid: 'panic', fear: 'panic', worried: 'panic', mad: 'angry', annoyed: 'angry',
@@ -206,7 +209,7 @@ function s3CastCfg(Wd) {
     } });
   return (Wd._castCfg = cfg);
 }
-const s3CastStyleKey = (x, warn) => { const k = s3n(x); if (!k) return null; if (/^(blocky|block|blocks|toy|boxy|cubic)$/.test(k)) return 'blocky'; if (/^(ps2|ps1|realistic|real|retro|console|cutscene|ps2style|lowpolyreal)$/.test(k)) return 'ps2'; if (/^(chunky|default|cute|bighead|classic)$/.test(k)) return 'chunky'; if (warn) s3warn(`unknown cast style "${String(x).slice(0, 20)}" (chunky, blocky, ps2)`); return null; };
+const s3CastStyleKey = (x, warn) => { const k = s3n(x); if (!k) return null; if (/^(faceted|facet|lowpoly|polygon|poly|lowpolyfaceted|triangles|angular)$/.test(k)) return 'faceted'; if (/^(blocky|block|blocks|toy|boxy|cubic)$/.test(k)) return 'blocky'; if (/^(ps2|ps1|realistic|real|retro|console|cutscene|ps2style|lowpolyreal)$/.test(k)) return 'ps2'; if (/^(chunky|default|cute|bighead|classic)$/.test(k)) return 'chunky'; if (warn) s3warn(`unknown cast style "${String(x).slice(0, 20)}" (chunky, blocky, ps2, faceted)`); return null; };
 // creature kinds by name (S-DIRECT may route kinds through this)
 function s3CastCreatureKind(x) { const k = s3n(x); if (!k || k === 'person' || k === 'human') return null;
   if (/^(rat|rats|mouse|mice|rodent|hamster)$/.test(k)) return 'rat'; if (/^(goat|goats|billygoat|sheep|ram|lamb)$/.test(k)) return 'goat';
@@ -228,7 +231,7 @@ function s3Person(K, def) {
   const r = rng(s3hash('p:' + (def.look_seed ?? def.name ?? '') + ':' + (def.seed || 0)));
   const pick = a => Array.isArray(a) ? a[Math.floor(r() * a.length) % a.length] : a;
   const style = s3CastStyleKey(def.style ?? def.bodyStyle ?? def.body_style, true) || s3CastStyleKey(isExtra ? (cfg.crowdStyle ?? cfg.style) : cfg.style, true) || 'chunky';
-  const blk = style === 'blocky', ps2 = style === 'ps2';
+  const blk = style === 'blocky', fac = style === 'faceted', ps2 = style === 'ps2' || fac;   // faceted = the ps2 skeleton, flat-shaded and chiselled (S-DUO)
   const role = s3n(def.role);
   let bk = s3n(def.body || def.build || def.shape);
   bk = S3_CAST_BODY_ALIAS[bk] || bk;
@@ -236,6 +239,7 @@ function s3Person(K, def) {
   if (!S3_BODY[bk]) bk = ['kid', 'child'].includes(role) ? 'kid' : /grand|elder|old/.test(role + s3n(def.name)) ? 'elder' : pick(['base', 'base', 'round', 'slim', 'tall', 'broad', 'base']);
   const B = ps2 ? { ...S3_CAST_BODY_PS2.base, ...(S3_CAST_BODY_PS2[bk] || {}) } : { ...S3_BODY.base, ...S3_BODY[bk] };
   B.head = B.head.slice(); B.style = style;
+  if (fac) { B.head = [B.head[0] * 1.42, B.head[1] * 1.3, B.head[2] * 1.36]; B.armW *= 1.15; B.legW *= 1.08; B.neck = .03; }
   if (blk) { B.head = [B.head[0] * 1.2, B.head[1] * 1.28, B.head[2] * 1.2]; B.legT *= .78; B.legS *= .78; const tw = Math.max(B.torTop, B.torBot); B.torTop = B.torBot = tw * 1.02; B.armW *= 1.18; B.legW *= 1.12; B.torH *= .9; B.neck = .015; }
   // outfit
   let ok = s3CastOutfitKey(def.outfit || def.wear || def.clothes);
@@ -257,18 +261,18 @@ function s3Person(K, def) {
   const ankleH = ps2 ? .07 : .09, legLen = B.legT + B.legS, hipY = legLen + ankleH;
   const pelvis = K.grp(body, 0, hipY, 0);
   const parts = [], sway = [];
-  const mc = col => ps2 && typeof col === 'string' ? s3CastPs2Mat(K, col) : col;
+  const mc = col => ps2 && typeof col === 'string' ? (fac ? s3DuoFacMat(K, col) : s3CastPs2Mat(K, col)) : col;
   const add = m => { parts.push(m); if (!ps2) s3Hull(K, m, OUT); return m; };
   const J = g => { g.rotation.order = 'YXZ'; return g; };
   // shape helpers per style: limb segments, blocks, tapered torso, ball (hands)
   const G = K.G;
-  const gLimb = ps2 ? s3CastSmoothGeo(T3, 'limb', () => new T3.CylinderGeometry(.5, .5, 1, 7, 1)) : blk ? G.cham(.05) : G.cham();
+  const gLimb = fac ? s3CastSmoothGeo(T3, 'flimb', () => new T3.CylinderGeometry(.5, .5, 1, 5, 1)) : ps2 ? s3CastSmoothGeo(T3, 'limb', () => new T3.CylinderGeometry(.5, .5, 1, 7, 1)) : blk ? G.cham(.05) : G.cham();
   const seg = (p, col, w, h, d, x, y, z) => add(K.mesh(p, gLimb, mc(col), w, h, d, x, y, z));
   const blkG = blk ? G.cham(.05) : G.cham();
   const block = (p, col, w, h, d, x, y, z) => add(K.mesh(p, ps2 ? s3CastSmoothGeo(T3, 'rbox', () => new T3.BoxGeometry(1, 1, 1, 1, 1, 1)) : blkG, mc(col), w, h, d, x, y, z));
   const flat = (p, col, w, h, d, x, y, z, o) => K.box(p, mc(col), w, h, d, x, y, z, { cast: false, ...(o || {}) });   // thin overlays: no hull, no shadow
   const kTor = blk ? 1 : B.torTop / B.torBot;
-  const torGeo = blk ? G.cham(.05) : ps2 ? s3CastSmoothGeo(T3, 'tor' + kTor.toFixed(3), () => new T3.CylinderGeometry(kTor * .5, .5, 1, 8, 1, false, Math.PI / 8)) : G.taper(kTor);
+  const torGeo = blk ? G.cham(.05) : fac ? s3CastSmoothGeo(T3, 'ftor' + kTor.toFixed(3), () => s3DuoJit(new T3.CylinderGeometry(kTor * .5, .5, 1, 6, 2, false, Math.PI / 6), .035, 7)) : ps2 ? s3CastSmoothGeo(T3, 'tor' + kTor.toFixed(3), () => new T3.CylinderGeometry(kTor * .5, .5, 1, 8, 1, false, Math.PI / 8)) : G.taper(kTor);
   // legs / skirt
   const longCoat = !!O.coat;
   if (dress) add(K.mesh(pelvis, G.taper(.78), mc(top), B.pelW * 1.12, .34, B.torD * 1.15, 0, -.06, 0));
@@ -338,6 +342,7 @@ function s3Person(K, def) {
     if (O.stripes && sleeves === 'long') flat(eg, O.stripes, .012, B.armL, .04, sd * (B.armW * .46 + .006), -B.armL / 2, 0);
     const hgp = J(K.grp(eg, 0, -B.armL - .04 * (ps2 ? .6 : 1), 0)); hand[k] = hgp;
     if (blk) block(hgp, skin, .15, .14, .15, 0, .01, 0);
+    else if (fac) s3DuoHand(K, hgp, mc(skin), sd, B.armW, add);
     else if (ps2) add(K.mesh(hgp, s3CastSmoothGeo(T3, 'hand', () => new T3.IcosahedronGeometry(.5, 1)), mc(skin), .075, .1, .06, 0, -.01, 0));
     else add(K.ico(hgp, skin, .085, 0, 0, 0));
   });
@@ -347,26 +352,29 @@ function s3Person(K, def) {
   add(K.cyl(neck, mc(skin), ps2 ? .045 : .085, .14, 0, .02, 0, 8));
   const [hw, hh, hd] = B.head;
   const head = J(K.grp(neck, 0, B.neck + hh / 2, 0));
-  if (ps2) add(K.mesh(head, s3CastSmoothGeo(T3, 'head', () => { const g = new T3.IcosahedronGeometry(.5, 1); return g; }), mc(skin), hw, hh, hd, 0, 0, 0));
+  if (fac) add(K.mesh(head, s3CastSmoothGeo(T3, 'fhead', () => s3DuoHeadGeo(T3)), mc(skin), hw, hh, hd, 0, 0, 0));
+  else if (ps2) add(K.mesh(head, s3CastSmoothGeo(T3, 'head', () => { const g = new T3.IcosahedronGeometry(.5, 1); return g; }), mc(skin), hw, hh, hd, 0, 0, 0));
   else if (blk) add(K.mesh(head, G.cham(.07), skin, hw, hh, hd, 0, 0, 0));
   else add(K.cham(head, skin, hw, hh, hd, 0, 0, 0));
-  if (ps2) { add(K.mesh(head, s3CastSmoothGeo(T3, 'jaw', () => new T3.IcosahedronGeometry(.5, 1)), mc(skin), hw * .78, hh * .42, hd * .82, 0, -hh * .26, hd * .06)); [1, -1].forEach(sd => add(K.mesh(head, s3CastSmoothGeo(T3, 'ear', () => new T3.IcosahedronGeometry(.5, 0)), mc(s3dark(skin, .05)), .03, .06, .04, sd * hw * .5, 0, 0))); }
+  if (fac) { add(K.mesh(head, s3CastSmoothGeo(T3, 'fjaw', () => s3DuoJit(new T3.IcosahedronGeometry(.5, 0), .04, 3)), mc(s3dark(skin, .03)), hw * .74, hh * .36, hd * .7, 0, -hh * .3, hd * .1)); [1, -1].forEach(sd => add(K.mesh(head, s3CastSmoothGeo(T3, 'ear', () => new T3.IcosahedronGeometry(.5, 0)), mc(s3dark(skin, .06)), .035, .07, .045, sd * hw * .5, -hh * .02, 0))); }
+  else if (ps2) { add(K.mesh(head, s3CastSmoothGeo(T3, 'jaw', () => new T3.IcosahedronGeometry(.5, 1)), mc(skin), hw * .78, hh * .42, hd * .82, 0, -hh * .26, hd * .06)); [1, -1].forEach(sd => add(K.mesh(head, s3CastSmoothGeo(T3, 'ear', () => new T3.IcosahedronGeometry(.5, 0)), mc(s3dark(skin, .05)), .03, .06, .04, sd * hw * .5, 0, 0))); }
   // ---- face (unlit painted features on the front of the head; bold so they survive low-res looks) ----
   const ink = '#2a2430', FB = { basic: true, cast: false, recv: false };
   const fs = ps2 ? hw / .52 : hw / .62;
-  const F = K.grp(head, 0, ps2 ? hh * .02 : 0, hd / 2 + (ps2 ? -.005 : .004)); F.scale.setScalar(fs);
+  const F = K.grp(head, 0, fac ? hh * .04 : ps2 ? hh * .02 : 0, hd / 2 + (fac ? -.012 : ps2 ? -.005 : .004)); F.scale.setScalar(fac ? fs * 1.08 : fs);
   if (!ps2) K.cham(F, s3dark(skin, .08), .07, .06, .06, 0, -.045, .01);   // nose
+  else if (fac) K.mesh(F, s3CastSmoothGeo(T3, 'fnose', () => new T3.ConeGeometry(.5, 1, 3)), mc(s3dark(skin, .1)), .06, .1, .06, 0, -.04, .02, { cast: false, rx: -.35 });
   else K.box(F, s3dark(skin, .12), .05, .09, .04, 0, -.05, .0, { cast: false });
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
-  const eW = ps2 ? .09 : .105, eH = ps2 ? .1 : .135, eX = ps2 ? .1 : .14, eZ = 0;
+  const eW = fac ? .075 : ps2 ? .09 : .105, eH = fac ? .085 : ps2 ? .1 : .135, eX = fac ? .105 : ps2 ? .1 : .14, eZ = fac ? .004 : 0, nC = fac ? 6 : 14;
   [1, -1].forEach((sd, k) => {
     const eg = K.grp(F, sd * eX, .035, .002 + eZ); eyes[k] = eg;
-    scl[k] = K.grp(eg); K.mesh(scl[k], G.circ(14), '#fbfbf6', eW * 1.6, eH * 1.3, 1, 0, 0, 0, FB); K.mesh(scl[k], G.ring(.4, 14), ink, eW * 1.75, eH * 1.42, 1, 0, 0, .0005, FB); scl[k].visible = false;
-    pup[k] = K.mesh(eg, G.circ(14), ink, eW, eH, 1, 0, 0, .001, FB);
+    scl[k] = K.grp(eg); K.mesh(scl[k], G.circ(nC), '#fbfbf6', eW * (fac ? 1.9 : 1.6), eH * (fac ? 1.25 : 1.3), 1, 0, 0, 0, FB); K.mesh(scl[k], G.ring(.4, nC), ink, eW * (fac ? 2.05 : 1.75), eH * (fac ? 1.38 : 1.42), 1, 0, 0, .0005, FB); scl[k].visible = false;
+    pup[k] = K.mesh(eg, G.circ(nC), ink, eW, eH, 1, 0, 0, .001, FB);
     hlx[k] = .02 * sd * -1 + .014; hl[k] = K.mesh(eg, G.circ(8), '#ffffff', .038 * (ps2 ? .7 : 1), .038 * (ps2 ? .7 : 1), 1, hlx[k], .032, .002, FB);
     const cg = K.grp(F, sd * eX, .035, .002 + eZ); cg.visible = false; caret[k] = cg;
     K.box(cg, ink, .085, .028, .004, -.028, -.014, 0, { ...FB, rz: .6 }); K.box(cg, ink, .085, .028, .004, .028, -.014, 0, { ...FB, rz: -.6 });
-    brow[k] = K.box(F, s3dark(hairC, .3), ps2 ? .12 : .15, ps2 ? .03 : .042, .006, sd * eX, .15, .003 + eZ, FB);
+    brow[k] = fac ? K.mesh(F, G.circ(3, sd > 0 ? 0 : Math.PI), s3dark(hairC, .35), .2, .06, 1, sd * eX, .15, .004 + eZ, FB) : K.box(F, s3dark(hairC, .3), ps2 ? .12 : .15, ps2 ? .03 : .042, .006, sd * eX, .15, .003 + eZ, FB);
   });
   const mouths = {}, mg = K.grp(F, 0, ps2 ? -.16 : -.13, ps2 ? .012 : .003), mink = '#5b2834';
   if (!ps2) mg.scale.setScalar(1.15);
@@ -396,7 +404,7 @@ function s3Person(K, def) {
   let hatS = s3n(def.hat || O.hat || '');
   if (def.backwards && /cap|snapback|baseball/.test(hatS)) hatS = 'backwards';
   const P = { head, spine, neck, F, el, sh, pelvis, hand, swayG, sway, front, back, zf, flat, block, mc, ps2, blk, skin, hairC, top, isExtra };
-  if (ps2) s3CastHairPs2(K, P, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add);
+  if (ps2) s3CastHairPs2(K, { ...P, fac }, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add);
   else s3Hair(K, head, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add, P);
   if (hatS && hatS !== 'none') s3Hat(K, head, hatS, s3color(def.hatColor ?? def.hat_color, pal, hatS === 'fedora' ? pick(['#3a3a40', '#5a4a3a', '#2b2f3a']) : pick(pal.awn)), hw, hh, hd, add, P);
   const acc = asArr(def.accessory ?? def.accessories ?? def.extras).map(s3n);
@@ -404,7 +412,7 @@ function s3Person(K, def) {
   if (def.beard) acc.push(typeof def.beard === 'string' ? s3n(def.beard) + (/beard$/.test(s3n(def.beard)) ? '' : s3n(def.beard) === 'full' ? 'beard' : '') : 'beard');
   const R = { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height: 0, style,
     face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
-    sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null };
+    sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null, fac, fing: fac ? hand.map(h => h.userData.fing) : null };
   acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
   // idle phone (left hand) for the "check phone" idle gesture
   { const g = K.grp(hand[0], 0, -.04, .03); g.rotation.set(-1.2, Math.PI, 0); K.box(g, '#2b2630', .09, .17, .02, 0, .06, .05); K.box(g, '#9fd0e6', .075, .14, .004, 0, .06, .062, { basic: true, cast: false }); g.visible = false; R.iphone = g; if (ps2) g.scale.setScalar(.75); }
@@ -465,7 +473,7 @@ function s3Hair(K, head, st, col, hw, hh, hd, hat, add, P) {
 // ps2 hair: smooth shells around a realistic head
 function s3CastHairPs2(K, P, st, col, hw, hh, hd, hat, add) {
   if (st === 'none') return;
-  const T3 = K.T3, sg = s3CastSmoothGeo(T3, 'hair', () => new T3.IcosahedronGeometry(.5, 1)), m = P.mc(col), head = P.head;
+  const T3 = K.T3, sg = P.fac ? s3CastSmoothGeo(T3, 'fhair', () => s3DuoJit(new T3.IcosahedronGeometry(.5, 1), .045, 11)) : s3CastSmoothGeo(T3, 'hair', () => new T3.IcosahedronGeometry(.5, 1)), m = P.mc(col), head = P.head;
   const shell = (sx, sy, sz, x, y, z) => add(K.mesh(head, sg, m, sx, sy, sz, x, y, z));
   if (st === 'bald') { shell(hw * 1.04, hh * .45, hd * .9, 0, -hh * .02, -hd * .08); return; }   // a fringe of hair around the back and sides
   if (!hat) shell(hw * 1.08, hh * (st === 'fade' || st === 'buzz' ? .62 : .72), hd * 1.06, 0, hh * (st === 'slick' ? .32 : .29), -hd * .06);
@@ -781,8 +789,8 @@ function s3CastLive(Wd, R, t) {
   }
   // 5. face extras: gaze, whites, brows, tears, sweat, vein, flush, shake, sunglasses glint
   if (F.pup) {
-    const gx = clamp((E.gx || 0) + yawD / 60, -1, 1), wh = !!E.wh, pz = wh ? (E.pup || .5) : 1, dx = gx * (wh ? .045 : .02);
-    for (let k = 0; k < 2; k++) { F.scl[k].visible = wh; F.pup[k].scale.set(F.eW * pz, F.eH * pz, 1); F.pup[k].position.x = dx; F.hl[k].position.x = F.hlx[k] * (wh ? .5 : 1) + dx; F.hl[k].scale.setScalar(.038 * (wh ? .6 : 1)); }
+    const gx = clamp((E.gx || 0) + yawD / 60, -1, 1), wh = !!E.wh || !!R.fac, pz = wh ? (E.pup || (R.fac ? .62 : .5)) : 1, dx = gx * (wh ? .045 : .02), dy = (E.gy || 0) * (wh ? .03 : .015);
+    for (let k = 0; k < 2; k++) { F.scl[k].visible = wh; F.pup[k].scale.set(F.eW * pz, F.eH * pz, 1); F.pup[k].position.x = dx; F.pup[k].position.y = dy; F.hl[k].position.x = F.hlx[k] * (wh ? .5 : 1) + dx; F.hl[k].position.y = .032 + dy; F.hl[k].scale.setScalar(.038 * (wh ? .6 : 1)); }
     const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
     F.brow[0].position.y += browUp + flick; F.brow[1].position.y += browUp + flick * .6;
     const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
@@ -844,4 +852,160 @@ function s3CastLiveCreature(Wd, R, c, t) {
       if (R.pigeon) R.torso.scale.set(1, 1 + .04 * Math.sin(TAU * t / per(1.3) + ph), 1);
     }
   }
+}
+
+// ---------- duo (S-DUO): the "faceted" cast style (flat-shaded, chiselled, finger hands) and the sidekick drone ----------
+// flat-shaded Lambert: every triangle reads (cached per colour)
+function s3DuoFacMat(K, hex) { const key = 'fac|' + hex; let m = S3.mats.get(key); if (!m) { m = new K.T3.MeshLambertMaterial({ color: new K.T3.Color(hex), flatShading: true }); m.userData.hex = String(hex); S3.mats.set(key, m); } return m; }
+// deterministic vertex jitter (shared corners move together, so the shape stays closed)
+function s3DuoJit(g, amt, seed) {
+  const p = g.attributes.position, h = (x, k) => { let v = Math.imul((Math.round(x * 1000) | 0) ^ Math.imul(k + seed * 977, 0x9E3779B1), 0x85EBCA6B); v ^= v >>> 13; v = Math.imul(v, 0xC2B2AE35); v ^= v >>> 16; return ((v >>> 0) / 4294967296 - .5) * 2; };
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = Math.round(x * 97) * 7919 + Math.round(y * 97) * 104729 + Math.round(z * 97) * 13; p.setXYZ(i, x + h(k, 1) * amt, y + h(k, 2) * amt, z + h(k, 3) * amt); }
+  p.needsUpdate = true; return g;
+}
+// head: an icosphere with a flattened face plane, a squarer jaw and a little chisel noise
+function s3DuoHeadGeo(T3) {
+  const g = new T3.IcosahedronGeometry(.5, 1), p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) { let x = p.getX(i), y = p.getY(i), z = p.getZ(i); if (z > .26) z = .26 + (z - .26) * .35; if (y < -.2) { x *= .88; z *= .94; } if (y > .3) { x *= 1.04; } p.setXYZ(i, x, y, z); }
+  p.needsUpdate = true; return s3DuoJit(g, .018, 5);
+}
+// a hand with a palm, four two-segment fingers and a thumb (curl per finger; see s3DuoFingers)
+// side sd: +1 = the character's left hand. Fingers hang along -y; the palm faces the body (-x for the left hand).
+function s3DuoHand(K, hg, mat, sd, armW, add) {
+  const T3 = K.T3, gb = s3CastSmoothGeo(T3, 'fbox', () => new T3.BoxGeometry(1, 1, 1)), s = clamp(armW / .1, .8, 1.4);
+  add(K.mesh(hg, gb, mat, .04 * s, .075 * s, .075 * s, 0, -.03 * s, 0));
+  const f = [], tip = [];
+  [.026, .009, -.008, -.025].forEach((z, i) => {
+    const L = (i === 0 || i === 3 ? .036 : .042) * s * (i === 3 ? .85 : 1);
+    const g = K.grp(hg, 0, -.066 * s, z * s); g.rotation.order = 'ZXY';
+    const m1 = K.mesh(g, gb, mat, .019 * s, L, .016 * s, 0, -L / 2, 0); parts(m1);
+    const g2 = K.grp(g, 0, -L, 0); const m2 = K.mesh(g2, gb, mat, .017 * s, L * .8, .015 * s, 0, -L * .4, 0); parts(m2);
+    f.push(g); tip.push(g2);
+  });
+  const th = K.grp(hg, -sd * .012 * s, -.03 * s, .04 * s); th.rotation.order = 'ZXY';
+  const m3 = K.mesh(th, gb, mat, .02 * s, .036 * s, .018 * s, 0, -.018 * s, 0); parts(m3);
+  const th2 = K.grp(th, 0, -.036 * s, 0); parts(K.mesh(th2, gb, mat, .018 * s, .03 * s, .016 * s, 0, -.014 * s, 0));
+  hg.userData.fing = { f, tip, th, th2, sd, cur: [.35, .4, .45, .5, .3], tw: 0 };
+  function parts(m) { m.userData.live = 1; add(m); }
+}
+// hand shapes: curl per finger (index, middle, ring, pinky, thumb; 0 straight … 1 closed) + palm twist (0 … 1: palm up/out)
+const S3_DUO_HANDS = { relax: [.3, .38, .45, .52, .25], open: [0, .04, .08, .12, 0], point: [0, 1, 1, 1, .75], fist: [1, 1, 1, 1, .85],
+  c1: [0, 1, 1, 1, .85], c2: [0, 0, 1, 1, .85], c3: [0, 0, 0, 1, .85], c4: [0, 0, 0, 0, .9], c5: [0, 0, 0, 0, 0], rest: [.5, .55, .6, .65, .35] };
+// blend hand k (0 = left, 1 = right) toward a shape with weight e; twist rotates the palm up (open-palm gestures)
+function s3DuoFingers(R, k, shape, e = 1, twist = 0) {
+  const F = R.fing && R.fing[k]; if (!F) return;
+  const tg = S3_DUO_HANDS[shape] || S3_DUO_HANDS.relax;
+  for (let i = 0; i < 5; i++) F.cur[i] = lerp(F.cur[i], tg[i], e);
+  F.tw = lerp(F.tw, twist, e);
+}
+// write the blended hand pose into the joints (called once per frame after the director's pose)
+function s3DuoFingersApply(R) {
+  if (!R.fing) return;
+  R.fing.forEach((F, k) => {
+    if (!F) return; const sd = F.sd;
+    for (let i = 0; i < 4; i++) { const c = F.cur[i]; F.f[i].rotation.z = -sd * c * 1.45; F.f[i].rotation.x = (i - 1.5) * .07 * (1 - c); F.tip[i].rotation.z = -sd * c * 1.55; }
+    const ct = F.cur[4]; F.th.rotation.z = sd * (.55 - ct * .45); F.th.rotation.x = -.5 * ct; F.th2.rotation.z = -sd * ct * 1.1;
+    R.hand[k].rotation.y = sd * F.tw * 1.35;
+  });
+}
+
+// ---------- the sidekick: a floating cube-ish drone with a screen face (original design: rounded cube, coral side
+// thrusters, a diamond-tipped antenna, a dashed orbit halo, an under-glow). Face drawn on a small canvas, redrawn only on change.
+const S3_DUO_BOT_PAL = { shell: '#ece4d0', trim: '#2e3a46', accent: '#ff8a5c', screen: '#0f1a22', glow: '#7ff6e6', tip: '#ffd75e' };
+function s3DuoBot(K, def) {
+  const T3 = K.T3, Wd = K.Wd, pal = { ...S3_DUO_BOT_PAL };
+  if (def.color != null) pal.shell = s3color(def.color, K.pal, pal.shell);
+  if (def.accent != null) pal.accent = s3color(def.accent, K.pal, pal.accent);
+  if (def.glow != null) pal.glow = s3color(def.glow, K.pal, pal.glow);
+  const sc = clamp(s3num(def.scale, 1), .5, 2);
+  const root = new T3.Group(); root.rotation.order = 'YXZ';
+  const body = K.grp(root); body.scale.setScalar(sc);          // hover bob + tilt
+  const shell = K.grp(body, 0, .29, 0); shell.rotation.order = 'YXZ';
+  const fm = hex => s3DuoFacMat(K, hex);
+  const gc = K.G.cham(.12);
+  K.mesh(shell, gc, fm(pal.shell), .5, .42, .42, 0, 0, 0);
+  K.mesh(shell, gc, fm(pal.trim), .52, .06, .44, 0, -.17, 0);                       // a slate belly band
+  K.mesh(shell, gc, fm(pal.trim), .44, .33, .03, 0, .02, .205);                     // screen bezel
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 192;
+  const tex = new T3.CanvasTexture(cv); if (T3.SRGBColorSpace) tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = 4;
+  const scr = new T3.Mesh(K.G.plane(), new T3.MeshBasicMaterial({ map: tex })); scr.scale.set(.4, .29, 1); scr.position.set(0, .02, .222); shell.add(scr);
+  // side thrusters (coral pods with a dark vent)
+  const pods = [1, -1].map(sd => { const g = K.grp(shell, sd * .27, -.02, 0); g.rotation.z = sd * Math.PI / 2; K.mesh(g, K.G.cyl(10), fm(pal.accent), .15, .08, .15, 0, 0, 0); K.mesh(g, K.G.cyl(10), fm(pal.trim), .09, .02, .09, 0, sd * 0 + .045, 0); return g; });
+  // antenna: slate stalk, diamond tip that blinks
+  const ant = K.grp(shell, .1, .21, -.04); ant.rotation.order = 'ZXY';
+  K.mesh(ant, K.G.cyl(6), fm(pal.trim), .022, .16, .022, 0, .08, 0);
+  const tipM = new T3.MeshBasicMaterial({ color: new T3.Color(pal.tip) });
+  const tip = new T3.Mesh(s3CastSmoothGeo(T3, 'octa', () => { const g = new T3.BufferGeometry(), v = [[.5, 0, 0], [-.5, 0, 0], [0, .5, 0], [0, -.5, 0], [0, 0, .5], [0, 0, -.5]], f = [[0, 2, 4], [0, 4, 3], [0, 3, 5], [0, 5, 2], [1, 2, 5], [1, 5, 3], [1, 3, 4], [1, 4, 2]]; g.setAttribute('position', new T3.Float32BufferAttribute(f.flatMap(t => t.flatMap(i => v[i])), 3)); return g; }), tipM); tip.scale.set(.06, .085, .06); tip.position.y = .19; ant.add(tip);
+  // under-glow puck
+  K.mesh(shell, K.G.cyl(12), fm(pal.trim), .2, .05, .2, 0, -.225, 0);
+  const glowM = new T3.MeshBasicMaterial({ color: new T3.Color(pal.glow), transparent: true, opacity: .85 });
+  const glow = new T3.Mesh(K.G.sph ? K.G.sph(10) : new T3.SphereGeometry(.5, 10, 6), glowM); glow.scale.set(.14, .05, .14); glow.position.y = -.255; shell.add(glow);
+  // dashed orbit halo (tilted, slowly turning); optional
+  let ring = null;
+  if (def.ring !== false && s3n(def.ring) !== 'none') {
+    ring = K.grp(body, 0, .29, 0); ring.rotation.order = 'ZXY'; ring.rotation.z = -.32; ring.rotation.x = .38;
+    const spin = K.grp(ring); ring.userData.spin = spin;
+    for (let i = 0; i < 3; i++) { const b = K.mesh(spin, K.G.ring(.47, 18, i * TAU / 3, TAU / 3 - .5), new T3.MeshBasicMaterial({ color: new T3.Color(i ? pal.glow : pal.accent), side: T3.DoubleSide }), .86, .86, 1, 0, 0, 0); b.rotation.x = -Math.PI / 2; }
+  }
+  root.traverse(o => { if (o.isMesh) { o.castShadow = o !== glow && o !== scr; o.receiveShadow = false; } });
+  const R = { kind: 'sidekick', def, root, body, shell, ring, ant, tip, tipM, glow, glowM, pods, scr, cv, g2: cv.getContext('2d'), tex, key: '', pal, sc,
+    height: .58 * sc, headH: .48 * sc, seed: s3hash('bot:' + (def.name ?? '')), faceYaw: null, parts: [] };
+  s3DuoScreen(R, { e: 'neutral', talk: 0, blink: 0, icon: null, fr: 0 });
+  return R;
+}
+const S3_DUO_ICONS = ['question', 'exclaim', 'check', 'cross', 'loading', 'heart', 'money', 'idea'];
+const s3DuoIcon = x => { const k = s3n(x); if (!k) return null; if (/^(\?|question|huh|what|q)$/.test(k) || x === '?') return 'question'; if (x === '!' || /^(exclaim|exclamation|alert|bang|wow)$/.test(k)) return 'exclaim';
+  if (x === '✓' || /^(check|tick|yes|correct|true|ok|okay)$/.test(k)) return 'check'; if (x === '✗' || x === '×' || /^(cross|x|no|wrong|false|nope)$/.test(k)) return 'cross';
+  if (/^(loading|dots|thinking|wait|processing|ellipsis)$/.test(k) || x === '...') return 'loading'; if (/^(heart|love)$/.test(k)) return 'heart'; if (/^(money|cash|dollar|\$)$/.test(k) || x === '$') return 'money'; if (/^(idea|bulb|lightbulb)$/.test(k)) return 'idea'; return null; };
+// draw the screen face: st = {e: expression, talk: 0..3, blink: 0/1, icon, fr: loading frame}
+function s3DuoScreen(R, st) {
+  const key = [st.e, st.talk, st.blink, st.icon || '', st.icon === 'loading' || st.e === 'thinking' ? st.fr : 0].join('|');
+  if (key === R.key) return; R.key = key;
+  const g = R.g2, W = 256, H = 192, G = R.pal.glow, bg = R.pal.screen;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  const rg = g.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, 150); rg.addColorStop(0, 'rgba(127,246,230,.10)'); rg.addColorStop(1, 'rgba(127,246,230,0)'); g.fillStyle = rg; g.fillRect(0, 0, W, H);
+  g.strokeStyle = G; g.fillStyle = G; g.lineCap = 'round'; g.lineJoin = 'round';
+  const rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
+  const line = (pts, w) => { g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
+  const e = st.e, ic = st.icon;
+  if (ic) {   // an icon takes the whole screen (small eyes stay on top)
+    [86, 170].forEach(x => rr(x - 12, 30, 24, 16, 6)); g.fill();
+    g.lineWidth = 16;
+    if (ic === 'question' || ic === 'exclaim') { g.font = '900 104px "Avenir Next","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ic === 'question' ? '?' : '!', W / 2, 124); }
+    else if (ic === 'check') line([[88, 120], [118, 150], [172, 84]], 18);
+    else if (ic === 'cross') { line([[94, 78], [162, 146]], 18); line([[162, 78], [94, 146]], 18); }
+    else if (ic === 'loading') for (let i = 0; i < 3; i++) { g.globalAlpha = i === st.fr % 3 ? 1 : .3; g.beginPath(); g.arc(88 + i * 40, 118, 13, 0, TAU); g.fill(); }
+    else if (ic === 'heart') { g.beginPath(); g.moveTo(128, 156); g.bezierCurveTo(60, 110, 84, 62, 128, 92); g.bezierCurveTo(172, 62, 196, 110, 128, 156); g.fill(); }
+    else if (ic === 'money') { g.font = '900 100px "Avenir Next","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', W / 2, 122); }
+    else if (ic === 'idea') { g.beginPath(); g.arc(128, 106, 30, 0, TAU); g.fill(); rr(112, 136, 32, 20, 5); g.fill(); }
+    g.globalAlpha = 1;
+  } else {
+    // eyes
+    const L = 86, Rx = 170, Y = 72;
+    const happy = /^(happy|laugh|in_love|proud|cheerful)$/.test(e), shock = /^(shock|surprised|panic)$/.test(e), skept = /^(skeptical|sus|side_eye|deadpan|bored)$/.test(e);
+    const think = /^(thinking|confused)$/.test(e), smug = /^(smug|smirk)$/.test(e), sad = /^(sad|crying)$/.test(e), mad = /^(angry|rage|determined)$/.test(e);
+    if (st.blink && !happy) { line([[L - 18, Y], [L + 18, Y]], 9); line([[Rx - 18, Y], [Rx + 18, Y]], 9); }
+    else if (happy) { line([[L - 20, Y + 10], [L, Y - 10], [L + 20, Y + 10]], 11); line([[Rx - 20, Y + 10], [Rx, Y - 10], [Rx + 20, Y + 10]], 11); }
+    else if (shock) { g.lineWidth = 9; [L, Rx].forEach(x => { g.beginPath(); g.arc(x, Y, 26, 0, TAU); g.stroke(); g.beginPath(); g.arc(x, Y, 7, 0, TAU); g.fill(); }); }
+    else if (skept) { rr(L - 18, Y - 4, 36, 14, 6); g.fill(); rr(Rx - 16, Y - 22, 32, 42, 10); g.fill(); line([[Rx - 24, Y - 38], [Rx + 22, Y - 30]], 7); line([[L - 22, Y - 16], [L + 20, Y - 22]], 7); }
+    else if (think) { [L, Rx].forEach(x => { rr(x - 14 - 10, Y - 26, 28, 34, 10); g.fill(); }); line([[Rx - 26, Y - 40], [Rx + 18, Y - 46]], 7); }
+    else if (smug) { [L, Rx].forEach(x => { rr(x - 18, Y - 6, 36, 22, 8); g.fill(); }); line([[L - 22, Y - 12], [L + 20, Y - 12]], 7); line([[Rx - 22, Y - 12], [Rx + 20, Y - 12]], 7); }
+    else if (sad) { [L, Rx].forEach(x => { rr(x - 15, Y - 14, 30, 34, 10); g.fill(); }); line([[L - 22, Y - 22], [L + 16, Y - 34]], 7); line([[Rx + 22, Y - 22], [Rx - 16, Y - 34]], 7); }
+    else if (mad) { [L, Rx].forEach(x => { rr(x - 16, Y - 14, 32, 34, 10); g.fill(); }); line([[L - 22, Y - 34], [L + 18, Y - 22]], 8); line([[Rx + 22, Y - 34], [Rx - 18, Y - 22]], 8); }
+    else { [L, Rx].forEach(x => { rr(x - 16, Y - 24, 32, 46, 12); g.fill(); }); }
+    // mouth
+    const M = 140, tk = st.talk;
+    if (tk > 0) { rr(128 - 22 - tk * 4, M - 6 - tk * 7, 44 + tk * 8, 12 + tk * 14, 10); g.fill(); g.fillStyle = bg; rr(128 - 12 - tk * 3, M - 2 - tk * 4, 24 + tk * 6, 4 + tk * 8, 5); g.fill(); g.fillStyle = G; }
+    else if (happy) { g.lineWidth = 10; g.beginPath(); g.arc(128, M - 18, 30, .2 * Math.PI, .8 * Math.PI); g.stroke(); if (e === 'laugh') { g.beginPath(); g.arc(128, M - 8, 26, 0, Math.PI); g.fill(); } }
+    else if (shock) { g.lineWidth = 9; g.beginPath(); g.ellipse(128, M, 16, 20, 0, 0, TAU); g.stroke(); }
+    else if (think) for (let i = 0; i < 3; i++) { g.globalAlpha = i === st.fr % 3 ? 1 : .35; g.beginPath(); g.arc(104 + i * 24, M, 7, 0, TAU); g.fill(); g.globalAlpha = 1; }
+    else if (smug) line([[100, M + 4], [140, M + 2], [160, M - 10]], 9);
+    else if (skept) line([[108, M + 2], [156, M - 4]], 9);
+    else if (sad) { g.lineWidth = 9; g.beginPath(); g.arc(128, M + 26, 26, 1.2 * Math.PI, 1.8 * Math.PI); g.stroke(); }
+    else if (mad) line([[104, M + 4], [128, M - 2], [152, M + 4]], 9);
+    else line([[110, M], [146, M]], 9);
+  }
+  // scanlines
+  g.globalAlpha = .12; g.fillStyle = '#000'; for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 2); g.globalAlpha = 1;
+  R.tex.needsUpdate = true;
 }

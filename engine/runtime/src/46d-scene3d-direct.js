@@ -98,6 +98,8 @@ const S3_VERBS = {
   spray: 'spray sprays spraying hose hoses blast blasts cannon',
   pile: 'pile piles heap heaps',
   group_photo: 'groupphoto teamphoto photo photos picture',
+  palms: 'palms openpalms openhands explainhands',   // duo (S-DUO): open-palm explaining beat
+  count_fingers: 'countfingers countonfingers fingercount tally',
 };
 // verbs a small local model can use without care (catalog.json "robust_verbs" mirrors the shorts ones)
 const S3_ROBUST_SHORTS = ['flex', 'lift', 'laptop', 'present', 'pitch', 'handshake', 'high_five', 'count_money', 'throw_money', 'check_watch', 'take_call', 'selfie', 'slam', 'sprint', 'trip', 'faint', 'facepalm', 'point_at_camera', 'walk_and_talk', 'freeze_frame'];
@@ -115,7 +117,7 @@ const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 
   eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
   flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
   take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
-  slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
+  palms: 2.2, count_fingers: 2.8, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -203,8 +205,8 @@ function s3World(chain) {
 }
 function s3AddChar(Wd, d, extra, idx) {
   const K = Wd.K, kd = s3n(d.kind || d.species || d.type || 'person');
-  const kind = /gull|bird|pigeon|dove|duck|crow|chicken|parrot/.test(kd) ? 'bird' : /^cat|kitten/.test(kd) ? 'cat' : /dog|puppy/.test(kd) ? 'dog' : 'person';
-  const rig = kind === 'person' ? s3Person(K, d) : s3Creature(K, { ...d, species: d.species || d.kind }, kind);
+  const kind = /^(sidekick|robot|bot|drone|droid|assistant)/.test(kd) ? 'sidekick' : /gull|bird|pigeon|dove|duck|crow|chicken|parrot/.test(kd) ? 'bird' : /^cat|kitten/.test(kd) ? 'cat' : /dog|puppy/.test(kd) ? 'dog' : 'person';
+  const rig = kind === 'sidekick' ? s3DuoBot(K, d) : kind === 'person' ? s3Person(K, d) : s3Creature(K, { ...d, species: d.species || d.kind }, kind);
   Wd.scene.add(rig.root);
   let at = d.at ?? d.place ?? d.start;
   let p = null, yaw = null;
@@ -215,6 +217,7 @@ function s3AddChar(Wd, d, extra, idx) {
   if (yaw == null) yaw = Wd.homeYaw;
   const c = { name: d.name || 'extra', key: s3n(d.name || ''), def: d, rig, kind, extra, x0: p[0], z0: p[1], yaw0: yaw, y0: s3num(d.y, 0),
     moves: [], yawK: [], post: [], layers: [], expr: [], props: [], looks: [], pops: [], ph: (s3hash(d.name || idx) % 1000) / 1000, gait: null, rule: false, expr0: s3Expr(d.face || d.expression || d.mood || '') || (extra ? 'neutral' : 'neutral') };
+  if (kind === 'sidekick') { c.y0 = clamp(s3num(d.y ?? d.hover, 1.0), .2, 4); c.hover = c.y0; }
   // starting props: "holds"/"item"/"carry" (one or two items), a hat-slot prop via "on_head"
   asArr(d.holds ?? d.item ?? d.items ?? d.carry ?? d.carries ?? d.holding).slice(0, 2).forEach(it => { if (it == null || typeof it === 'object') return; const k = s3PropKind(it); c.props.push({ t: -1e9, slot: S3_TWO_HANDED.has(k) ? 'both' : 'R', item: k }); });
   if (d.on_head) c.props.push({ t: -1e9, slot: 'head', item: s3PropKind(d.on_head) });
@@ -453,6 +456,7 @@ function s3Compile(Wd) {
     const times = s3ShotTimes(s, shots);
     asArr(v.actions).forEach(a => push(a, base + .2, s.b, 'scene' + s.i));
     shots.forEach((sh, k) => asArr(sh.actions || sh.action).forEach(a => push(a, base + times[k] + .15, base + (times[k + 1] ?? (s.b - base)), `s${s.i}k${k}`)));
+    s3DuoCompile(Wd, s, push);
     asArr(v.stickers).forEach(st => { const a = s3Act(typeof st === 'string' ? { do: 'sticker', text: st } : { ...st, do: 'sticker' }, Wd); const lt = a.time != null ? +a.time : s3Cue(s, a.cue); a.t0 = base + (lt ?? .6); a.def = a.t0; a.ord = ord++; a.scene = s; list.push(a); });
   });
   // explicit times first in time order; untimed ones chain per character within their shot
@@ -535,7 +539,7 @@ function s3Apply(Wd, c, verb, a, t0) {
     }
     case 'teleport': { if (!tg) return t0; t0 = Math.max(t0, s3LastMoveEnd(c)); const q = s3PosAt(c, t0); const cv = s3Curve([[q.x, q.z], tg.p.slice()], 0); if (cv.len < .05) return t0; c.moves.push({ t0, cv, v: cv.len / .02, ta: .001, T: .021, gait: 'walk', dir: 1, C: 1, tp: true }); if (tg.face != null) c.yawK.push({ t: t0 + .02, yaw: tg.face, d: 0 }); return t0 + .03; }
     case 'turn': { const q = s3PosAt(c, t0); let y = typeof a.to === 'number' ? a.to * D2R : tg ? Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z) : q.yaw + Math.PI; if (tg && tg.camera) y = null; if (y != null) c.yawK.push({ t: t0, yaw: y, d: .45 }); else c.looks.push({ t0, t1: t0 + 1e9, camera: true, body: true }); return t0 + .5; }
-    case 'look': { if (tg && tg.camera) c.looks.push({ t0, t1: a.dur === 0 ? 1e9 : t0 + dur, camera: true }); else if (tg) { c.looks.push({ t0, t1: a.dur === 0 ? 1e9 : t0 + dur, tg }); const q = s3PosAt(c, t0); const y = Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z); if (Math.abs(wrapA(y - q.yaw)) > 1.2) c.yawK.push({ t: t0, yaw: y, d: .5 }); } return t0 + .4; }
+    case 'look': { if (tg && tg.camera) c.looks.push({ t0, t1: a.dur === 0 ? 1e9 : t0 + dur, camera: true }); else if (tg) { c.looks.push({ t0, t1: a.dur === 0 ? 1e9 : t0 + dur, tg }); const q = s3PosAt(c, t0); const y = Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z), ps0 = s3PostAt(c, t0); if (Math.abs(wrapA(y - q.yaw)) > 1.2 && !(ps0 && ps0.kind === 'sit' && c.kind === 'person')) c.yawK.push({ t: t0, yaw: y, d: .5 }); } return t0 + .4; }
     case 'sit': case 'lie': case 'sleep': {
       // at the very start of a chain (or a loop), the character is already in place: no walk-in
       const instant = a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05;
@@ -924,7 +928,8 @@ function s3dMotionReport(opt = {}) {
       }
       const len = b - a;
       out.push({ scene: s.i, shot: k, t0: +a.toFixed(2), len: +len.toFixed(2), type: sh.type, move: sh.move, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'),
-        cameraStill: +camStill.toFixed(2), bodyStill: +bodyStill.toFixed(2), dead: +dead.toFixed(2), static: dead > Math.max(.8, len * .5) });
+        cameraStill: +camStill.toFixed(2), bodyStill: +bodyStill.toFixed(2), dead: +dead.toFixed(2), static: dead > Math.max(.8, len * .5),
+        ...(sh._guard ? { subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, occluded: sh._guard.occluded, fallback: sh._guard.fallback } : {}) });
     }));
   });
   const tot = out.reduce((a, x) => a + x.len, 0);
@@ -1111,6 +1116,8 @@ function s3GestPose(q, c, l, u, t, Wd, look) {
     case 'dance': { const b = TAU * u * 2.0 + c.ph * 3; q[Q.by] += .05 * Math.abs(Math.sin(b / 2)); q[Q.spz] += 7 * Math.sin(b / 2); q[Q.nkz] += 8 * Math.sin(b / 2 + .6); q[Q.bry] += 12 * Math.sin(b / 4);
       armP(q, 1, 30 + 25 * Math.sin(b / 2), 60 + 60 * Math.max(0, Math.sin(b / 2)), 60); armP(q, -1, 30 - 25 * Math.sin(b / 2), 60 + 60 * Math.max(0, -Math.sin(b / 2)), 60);
       legP(q, 1, 10 * Math.max(0, Math.sin(b / 2)), 4, 25 * Math.max(0, Math.sin(b / 2)), -10 * Math.max(0, Math.sin(b / 2))); legP(q, -1, 10 * Math.max(0, -Math.sin(b / 2)), 4, 25 * Math.max(0, -Math.sin(b / 2)), -10 * Math.max(0, -Math.sin(b / 2))); break; }
+    case 'palms': { const b = Math.max(0, osc(1.3, c.ph * 4)); armP(q, 1, 40 + 8 * b, 26, 72 - 8 * b, 24); armP(q, -1, 40 + 8 * b, 26, 72 - 8 * b, 24); q[Q.nkx] += 3 * b; q[Q.spx] += 2; break; }
+    case 'count_fingers': armP(q, -1, 52, 18, 118, -6); armP(q, 1, 34, 14, 84, -18); q[Q.nkx] += 4; q[Q.nky] -= 6; break;
     case 'flinch': q[Q.spx] -= 8; q[Q.nkx] -= 8; armP(q, 1, 25, 30, 60); armP(q, -1, 25, 30, 60); q[Q.by] += .03; break;
     case 'gesture': default: { if (s3dGest(q, c, l, u, osc, t, Wd)) break; const p = Math.sin(Math.PI * clamp(u / 1.2)); armP(q, -1, 30 + 25 * p, 12, 75, -12); q[Q.nkx] += 6 * p; break; }
   }
@@ -1146,7 +1153,8 @@ function s3PersonPose(Wd, c, t) {
     const apply = (kind, wgt, seat) => {
       if (wgt <= 0) return;
       S3_TMP.set(q);
-      if (kind === 'sit') { const sh = (seat ? seat.h : .46) - (R.hipY - .02) * R.sc; S3_TMP[Q.by] = sh; S3_TMP[Q.bz] = -.12; legP(S3_TMP, 1, 88, 5, 92, 4); legP(S3_TMP, -1, 88, 5, 92, 4); S3_TMP[Q.hy] = 0; armP(S3_TMP, 1, 30, 10, 50, -10); armP(S3_TMP, -1, 30, 10, 50, -10); S3_TMP[Q.spx] -= 2; }
+      if (kind === 'sit') { const sh = (seat ? seat.h : .46) - (R.hipY - .02) * R.sc; S3_TMP[Q.by] = sh; S3_TMP[Q.bz] = -.12; legP(S3_TMP, 1, 88, 5, 92, 4); legP(S3_TMP, -1, 88, 5, 92, 4); S3_TMP[Q.hy] = 0; armP(S3_TMP, 1, 30, 10, 50, -10); armP(S3_TMP, -1, 30, 10, 50, -10); S3_TMP[Q.spx] -= 2;
+        if (seat && seat.desk) { armP(S3_TMP, 1, 44, 12, 52, -22); armP(S3_TMP, -1, 44, 12, 52, -22); S3_TMP[Q.spx] += 5; } }   // duo desk: forearms on the desk top
       else if (kind === 'lie') { S3_TMP[Q.brx] = -90; S3_TMP[Q.by] = (seat ? seat.h : 0) + .18; S3_TMP[Q.bz] = (R.hipY + .3) * R.sc * .0; legP(S3_TMP, 1, 0, 3, 4, 0); legP(S3_TMP, -1, 0, 3, 4, 0); armP(S3_TMP, 1, 0, 12, 10); armP(S3_TMP, -1, 0, 12, 10); S3_TMP[Q.nkx] = -6; S3_TMP[Q.hy] = 0; }
       else if (kind === 'fall' || kind === 'fallback') { const s = kind === 'fall' ? 1 : -1; S3_TMP[Q.brx] = 90 * s; S3_TMP[Q.by] = .17; armP(S3_TMP, 1, 160 * (s > 0 ? 1 : .2), 30, 10); armP(S3_TMP, -1, 160 * (s > 0 ? 1 : .2), 30, 10); legP(S3_TMP, 1, 0, 8, 10, 30); legP(S3_TMP, -1, 0, 8, 10, 30); S3_TMP[Q.nkx] = -20 * s; S3_TMP[Q.hy] = 0; }
       else if (kind === 'gone') { S3_TMP[Q.by] = -50; }
@@ -1175,9 +1183,9 @@ function s3PersonPose(Wd, c, t) {
   c._look = look ? { lk: look, e: S3_ENV(t, look.t0, look.t1, .35, .4) } : null;
   if (look && look.tg) {
     const tp = look.tg.c ? s3PosAt(look.tg.c, t) : { x: look.tg.p[0], z: look.tg.p[1] };
-    const ty = look.tg.c ? look.tg.c.rig.height * .9 : (look.tg.y ?? 1.2);
+    const ty = look.tg.c ? (look.tg.c.kind === 'sidekick' ? s3PosAt(look.tg.c, t).y + look.tg.c.rig.height * .55 : look.tg.c.rig.height * .9) : (look.tg.y ?? 1.2);
     const yaw = Math.atan2(tp.x - ps.x, tp.z - ps.z), dy = wrapA(yaw - ps.yaw) * 180 / Math.PI, dist = Math.hypot(tp.x - ps.x, tp.z - ps.z) + .01;
-    const pitch = -Math.atan2(ty - R.height * .9, dist) * 180 / Math.PI, e = c._look.e;
+    const pitch = -Math.atan2(ty - (R.fac ? s3dSubjPt(c, t).head[1] : R.height * .9), dist) * 180 / Math.PI, e = c._look.e;
     q[Q.nky] = lerp(q[Q.nky], clamp(dy * .75, -65, 65), e); q[Q.spy] += clamp(dy * .25, -20, 20) * e; q[Q.nkx] = lerp(q[Q.nkx], clamp(pitch, -30, 35), e);
   }
   return ps;
@@ -1201,6 +1209,7 @@ function s3ApplyPerson(Wd, c, t, cam) {
   R.hip[0].rotation.set(q[Q.lhx] * r, q[Q.lhy] * r, q[Q.lhz] * r); R.kn[0].rotation.x = q[Q.lkx] * r; R.an[0].rotation.x = q[Q.lax] * r;
   R.hip[1].rotation.set(q[Q.rhx] * r, q[Q.rhy] * r, q[Q.rhz] * r); R.kn[1].rotation.x = q[Q.rkx] * r; R.an[1].rotation.x = q[Q.rax] * r;
   R.root.visible = q[Q.by] > -10;
+  if (R.fing) s3DuoHandPose(Wd, c, t);
   // held props (built once per item, shown when held)
   const held = s3Held(c, t);
   const show = (slot, parent, item, setup) => {
@@ -1247,6 +1256,7 @@ function s3dPop(c, t) {   // spawn / despawn: a quick scale pop (overshoot in, s
   R.root.scale.setScalar(R._s0 * s);
 }
 function s3ApplyCreature(Wd, c, t) {
+  if (c.kind === 'sidekick') return s3DuoApplyBot(Wd, c, t);
   const R = c.rig, ps = s3PosAt(c, t), per = Wd.per, ph = c.ph;
   const gy = Wd.groundY(ps.x, ps.z);
   R.root.position.set(ps.x, gy + ps.y, ps.z); R.root.rotation.y = ps.yaw; s3dPop(c, t);
@@ -1401,6 +1411,7 @@ function s3PlanShots(Wd, s) {
   const scIdx = Wd.chain.scenes.indexOf(s), first = scIdx === 0;
   const prevShots = scIdx > 0 ? (Wd.chain.scenes[scIdx - 1].s3shots || []) : [];
   const isLoop = !!Wd.loopP, pace = s3dPace(Wd, s);
+  if (!shots.length && !isLoop) { const dp = s3DuoPlan(Wd, s, prevShots); if (dp) { s3dGuardPlan(Wd, s, dp); dp.forEach((sh, k) => s3dShotExtras(Wd, s, sh, k, dp)); return dp; } }
   if (!shots.length) {
     const ph = (s.sc.phrases || []).filter(p => p.end > p.start);
     const segs = [];
@@ -1492,8 +1503,32 @@ function s3PlanShots(Wd, s) {
   }
   // slow-motion / freeze windows end on a cut (world time jumps back to real time there)
   (Wd.warps || []).forEach(w => { if (w.b <= base || w.b >= base + dur) return; const i = out.findIndex(sh => sh.t0 < w.b - .4 && sh.t1 > w.b + .4); if (i < 0) return; const sh = out[i]; const nx = { ...sh, t0: w.b, type: sh.type === 'close' ? 'medium' : 'close', move: 'push', side: -sh.side }; sh.t1 = w.b; out.splice(i + 1, 0, nx); });
+  s3dGuardPlan(Wd, s, out);
   out.forEach((sh, k) => s3dShotExtras(Wd, s, sh, k, out));
   return out;
+}
+// framing guard (plan level): an over-the-shoulder needs someone to look at; a shot with nobody in it (establishing /
+// aftermath / overhead of a place) holds at most ~1.5 s, then cuts to a medium on the nearest named character
+function s3dGuardPlan(Wd, s, out) {
+  const named = t => Wd.chars.filter(c => !c.extra && !c.crosser && !s3dGone(c, t));
+  for (let i = 0; i < out.length; i++) {
+    const sh = out[i], ppl = sh.subs.filter(x => x.c);
+    if (sh.type === 'over_shoulder' && ppl.length === 1 && sh.lookAt == null) {
+      const pa = s3dPartner(Wd, ppl[0].c, sh.t0, sh.t1);
+      if (pa) sh.subs = [ppl[0], { c: pa }]; else { sh.type = 'medium'; sh._fbPlan = true; }
+    }
+    // "everyone" with nobody else around: the named cast is everyone
+    if (!ppl.length && sh.subs.some(x => x.crowd) && !(Wd.extras || []).length) { const cs = named((sh.t0 + sh.t1) / 2).slice(0, 4); if (cs.length) { sh.subs = cs.map(c => ({ c })); continue; } }
+    if (ppl.length || sh.mont || (Wd.loopP && (sh.type === 'iso' || i === 0))) continue;
+    const L = sh.t1 - sh.t0, cap = 1.5;
+    if (L <= cap + .35) continue;
+    const at = sh.subs[0] && (sh.subs[0].place ? sh.subs[0].place.p : sh.subs[0].pt) || Wd.home;
+    const cs = named(sh.t0 + cap).sort((a, b) => { const pa = s3PosAt(a, sh.t0 + cap), pb = s3PosAt(b, sh.t0 + cap); return Math.hypot(pa.x - at[0], pa.z - at[1]) - Math.hypot(pb.x - at[0], pb.z - at[1]); });
+    if (!cs.length) continue;
+    const c = Wd.hero && cs.includes(Wd.hero) && cs.indexOf(Wd.hero) < 2 ? Wd.hero : cs[0];
+    const nx = { ...sh, t0: sh.t0 + cap, subs: [{ c }], type: 'medium', move: sh.move === 'static' ? 'static' : 'push', explicitSubj: true, author: false, line: null, ang: null, side: -sh.side, split: true, _capped: true };
+    sh.t1 = nx.t0; out.splice(i + 1, 0, nx); i++;
+  }
 }
 // per-shot direction that changes the world: address looks + talk, reaction looks, background crossers, snap points, warps, letterbox, 180° line
 function s3dShotExtras(Wd, s, sh, k, out) {
@@ -1574,15 +1609,34 @@ function s3SmPos(c, t) {
   let lo = -1e9, hi = 1e9; for (const m of c.moves) if (m.tp) { if (m.t0 + m.T <= t) lo = Math.max(lo, m.t0 + m.T); else if (m.t0 > t) hi = Math.min(hi, m.t0); else { lo = hi = m.t0 + m.T; } }
   let x = 0, z = 0, y = 0; for (let k = -3; k <= 3; k++) { const q = s3PosAt(c, clamp(t + k * .2, lo, hi)); x += q.x; z += q.z; y += q.y; } return { x: x / 7, z: z / 7, y: y / 7 };
 }
+// framing guard: where a subject's body really is at t (seated people are shorter, fallen ones lie along their facing)
+// → {x, z, y (base), h (visible height), head:[x,y,z] (head centre, relative to ground), hh (head height)}
+function s3dSubjPt(c, t, sm) {
+  const q = sm ? s3SmPos(c, t) : s3PosAt(c, t), R = c.rig; let h = R.height || .6, x = q.x, z = q.z;
+  const hh = c.kind === 'person' && R.B ? R.B.head[1] * (R.sc || 1) : (R.headH || h * .45);
+  let hx = x, hz = z, hy = q.y + h - hh * .5;
+  if (c.kind === 'person') {
+    const p = s3PostAt(c, t), k = p ? (p.d > 0 ? sst((t - p.t) / p.d) : 1) : 0, kind = p ? p.kind : 'stand';
+    if (kind === 'sit') { h = lerp(h, h * .74, k); hy = q.y + h - hh * .5; }
+    else if (kind === 'lie' || kind === 'fall' || kind === 'fallback') {
+      const yaw = s3PosAt(c, t).yaw, s = kind === 'fallback' ? -1 : kind === 'fall' ? 1 : 0, L = R.height * .78 * k;
+      hx = x + Math.sin(yaw) * s * L; hz = z + Math.cos(yaw) * s * L; hy = lerp(hy, q.y + (p.seat ? p.seat.h : 0) + .28, k);
+      x = lerp(x, (x + hx) / 2, k); z = lerp(z, (z + hz) / 2, k); h = lerp(h, .6, k);
+    }
+  }
+  return { x, z, y: q.y, h, head: [hx, hy, hz], hh, yaw: q.yaw ?? s3PosAt(c, t).yaw };
+}
+// head-size range (fraction of the picture height) per shot type: smaller = nobody readable, larger = a face pressed on the lens
+const S3D_HEADFRAC = { close: [.06, .5], insert: [0, 9], medium: [.03, .3], address: [.03, .3], over_shoulder: [.025, .32], full: [.014, .2], tracking: [.014, .2], third_person: [.012, .2], aftermath: [.006, .14], wide: [.004, .14], iso: [0, 9], top_down: [0, 9] };
 function s3CamPose(Wd, sh, t, aspect) {
   let squeeze = null; const T3 = Wd.T3, P_ = S3_SHOT[sh.type] || S3_SHOT.medium;
   const tw = Wd.warp ? Wd.warp(t) : t;   // subjects live on world time (slow motion / freeze), the lens on real time
-  const dur = Math.max(.5, sh.t1 - sh.t0), p = clamp((t - sh.t0) / dur), e = lerp(p, E.inOutSine(p), .55);
+  const dur = Math.max(.5, sh.t1 - sh.t0), p = clamp((t - sh.t0) / dur), e = lerp(p, E.inOutSine(p), sh.duo ? .2 : .55);   // duo: near-linear so the lens never settles mid-line
   let fh = P_.fh, fov = sh.fov || P_.fov, el = P_.el, az = 0;
   const pts = [];
   let tgt = new T3.Vector3(), anchorYaw = null;
   sh.subs.forEach(sb => {
-    if (sb.c) { const q = s3SmPos(sb.c, tw), h = sb.c.rig.height, gy = Wd.groundY(q.x, q.z); pts.push({ x: q.x, z: q.z, y: gy + q.y, h, c: sb.c }); }
+    if (sb.c) { const q = s3dSubjPt(sb.c, tw, true), gy = Wd.groundY(q.x, q.z); pts.push({ x: q.x, z: q.z, y: gy + q.y, h: q.h, c: sb.c }); }
     else if (sb.place) pts.push({ x: sb.place.p[0], z: sb.place.p[1], y: sb.place.y || 0, h: 1.8, place: sb.place });
     else if (sb.pt) pts.push({ x: sb.pt[0], z: sb.pt[1], y: 0, h: 1.2 });
   });
@@ -1615,7 +1669,7 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (sh.line && main) {   // 180° rule: the lens stays on one side of the A→B line for every shot of this pair
     const qa = s3SmPos(sh.line.A, sh.t0 + .3), qb = s3SmPos(sh.line.B, sh.t0 + .3), dAB = Math.atan2(qb.x - qa.x, qb.z - qa.z), s_ = sh.line.s;
     if (persons.length > 1) lineAz = dAB + s_ * Math.PI / 2;
-    else lineAz = main === sh.line.A ? dAB + s_ * 55 * D2R : dAB + Math.PI - s_ * 55 * D2R;
+    else { const la = (sh.line.deg ?? 55) * D2R; lineAz = main === sh.line.A ? dAB + s_ * la : dAB + Math.PI - s_ * la; }
   }
   if (sh.photoAz != null) az = sh.photoAz;
   else if (sh.ang != null && main) az = anchorYaw + sh.ang * D2R;
@@ -1632,19 +1686,20 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (sh.type === 'iso') az = (Wd.room ? .62 : az);
   az += sh._azOff || 0; el += sh._elAdd || 0;
   if (sh.type === 'aftermath' && Wd.room && !Wd.room.dio) el = Math.max(el, 36);   // indoors: look down over the desks onto the mess
+  if (persons.length === 1 && persons[0].c.kind === 'person' && persons[0].h < .8 && sh.type !== 'wide') { el = Math.max(el, 52); fh = Math.max(fh, 2.2); }   // someone lying down: look down on them
   if (sh.low) el = 1; if (sh.high) el += 22; if (sh.height != null && Number.isFinite(+sh.height)) el = +sh.height;
   // camera move over the shot (eased, smooth; nothing jitters against the low-res look)
   const mv = sh.move, ph = (s3hash(sh.t0.toFixed(2) + sh.type) % 628) / 100;
   let dk = 1, truck = 0, craneY = 0;
   if (mv === 'glide' || mv === 'pan') az += sh.side * (-12 + 24 * e) * D2R;
   else if (mv === 'follow') { az += sh.side * (-7 + 14 * e) * D2R; dk = lerp(1.05, .95, e); }
-  else if (mv === 'push') dk = lerp(1.2, .86, e);
+  else if (mv === 'push') dk = sh.duo ? lerp(1.26, .82, e) : lerp(1.2, .86, e);
   else if (mv === 'pull') dk = lerp(.86, 1.2, e);
   else if (mv === 'orbit') { if (Wd.loopP) { const u = TAU * t / Wd.loopP; az += (18 * Math.sin(u) + 6 * Math.sin(2 * u + 1)) * D2R; el += 3 * Math.sin(2 * u + 2); dk = 1 + .06 * Math.sin(3 * u); } else az += sh.side * (-20 + 40 * e) * D2R; }
   else if (mv === 'drone') { el += 10; az += sh.side * (-14 + 28 * e) * D2R; dk = lerp(1.12, .94, e); }
   else if (mv === 'rise') { el += lerp(-5, 10, e); dk = lerp(1.04, .97, e); }
   else if (mv === 'crane') { el += lerp(-6, 12, e); craneY = lerp(-.22, .28, e) * fh; dk = lerp(1.06, .96, e); }
-  else if (mv === 'drift') { truck = sh.side * lerp(-.16, .16, e) * fh * Math.max(.6, aspect); dk = lerp(1.06, .97, e); }
+  else if (mv === 'drift') { const tk = sh.duo ? .22 : .16; truck = sh.side * lerp(-tk, tk, e) * fh * Math.max(.6, aspect); dk = sh.duo ? lerp(1.1, .92, e) : lerp(1.06, .97, e); }
   else if (mv === 'lead') dk = lerp(1.05, .95, e);
   else if (mv === 'follow3p') dk = 1 + .03 * Math.sin(TAU * t / 5 + ph);
   else if (mv === 'static') az += 1.2 * Math.sin(TAU * t / 7) * D2R;
@@ -1672,7 +1727,8 @@ function s3CamPose(Wd, sh, t, aspect) {
     const fy = Bp ? Math.atan2(Bp.x - A.x, Bp.z - A.z) : s3PosAt(A.c, tw).yaw, rgt = [Math.cos(fy), -Math.sin(fy)];
     const sd = sh.line ? -(sh.line.s) * (A.c === sh.line.A ? 1 : -1) : sh.side;
     const drift = mv === 'static' ? 0 : lerp(-.12, .12, e);
-    pos.set(A.x - Math.sin(fy) * (1.6 + drift) + rgt[0] * .78 * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * (1.6 + drift) + rgt[1] * .78 * sd * -1);
+    const lat = Math.max(.78, (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * 1.5);
+    pos.set(A.x - Math.sin(fy) * (1.6 + drift) + rgt[0] * lat * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * (1.6 + drift) + rgt[1] * lat * sd * -1);
     tgt.set(Bp ? Bp.x : A.x + Math.sin(fy) * 3, (Bp ? Bp.y + Bp.h * .82 : A.h * .8), Bp ? Bp.z : A.z + Math.cos(fy) * 3);
   }
   // closed interiors: the lens stays inside the walls (pull in along the view line, widen the lens to keep the framing)
@@ -1761,12 +1817,22 @@ function s3Comp(Wd, sh, tt, aspect, tcam) {
   const xr = aspect < 1 ? .7 : .85, right = new V().setFromMatrixColumn(tcam.matrixWorld, 0);
   const persons = sh.subs.filter(x => x.c).map(x => x.c);
   const noFace = sh.type === 'over_shoulder' || sh.type === 'third_person' || sh.type === 'aftermath' || sh.type === 'top_down' || sh.type === 'wide' || sh.type === 'iso' || sh.type === 'insert' || (sh.ang != null && Math.abs(sh.ang) > 100);
-  let frame = 0, face = 0, occ = 0;
+  let frame = 0, face = 0, occ = 0, vis = 0, size = 0, los = 0, faceA = 0, n = 0, soft = 0;
+  // framing guard: the head must sit inside the picture's safe area — clear of the caption band (vertical full frame) and the top HUD
+  const yLo = Wd.inset ? -.8 : aspect < 1 ? -.34 : -.55, yHi = Wd.inset ? .86 : .8, xg = aspect < 1 ? .8 : .88, HF = S3D_HEADFRAC[sh.type] || S3D_HEADFRAC.medium;
   // over-the-shoulder: the near shoulder is meant to be cut; only the far subject must sit in the safe area
   for (const c of (sh.type === 'over_shoulder' ? persons.slice(1) : persons)) {
-    const q = s3PosAt(c, tt), gy = Wd.groundY(q.x, q.z) + q.y, h = c.rig.height, hw = c.kind === 'person' ? .42 : .22;
-    for (const [l, y] of [[0, h], [0, h * .82], [0, h * .5], [hw, h * .82], [-hw, h * .82], [hw, h * .5], [-hw, h * .5]]) { v.set(q.x + right.x * l, gy + y, q.z + right.z * l).project(tcam); if (v.z > 1 || Math.abs(v.x) > xr || v.y > .94 || v.y < -.92) frame++; }
-    if (!noFace && c.kind === 'person') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - q.yaw)) * 180 / Math.PI; if (dy > 100) face += 1 + (dy - 100) / 30; }
+    if (s3dGone(c, tt)) continue;
+    const sp = s3dSubjPt(c, tt), q = s3PosAt(c, tt), gy = Wd.groundY(sp.x, sp.z) + sp.y, h = sp.h, hw = c.kind === 'person' ? .42 : .22;
+    for (const [l, y] of [[0, h], [0, h * .82], [0, h * .5], [hw, h * .82], [-hw, h * .82], [hw, h * .5], [-hw, h * .5]]) { v.set(sp.x + right.x * l, gy + y, sp.z + right.z * l).project(tcam); if (v.z > 1 || Math.abs(v.x) > xr || v.y > .94 || v.y < -.92) frame++; }
+    // head: inside the safe area, readable size, a clear line of sight (walls, vehicles, tall props)
+    const hp = new V(sp.head[0], Wd.groundY(sp.head[0], sp.head[2]) + sp.head[1], sp.head[2]); n++;
+    v.copy(hp).project(tcam); const inV = v.z < 1 && Math.abs(v.x) < xg && v.y > yLo && v.y < yHi; if (!inV) vis++;
+    if (sh.type !== 'insert') { const a = v.y; v.set(hp.x, hp.y + sp.hh * .5, hp.z).project(tcam); const fr_ = Math.abs(v.y - a); if (fr_ < HF[0] || fr_ > HF[1]) size += fr_ < HF[0] ? Math.min(2, (HF[0] - fr_) / HF[0] * 2) : Math.min(2, (fr_ - HF[1]) / HF[1] * 2); }
+    for (const b of Wd.solids) { if (b.max.y < Math.min(.9, hp.y + .05) || s3dEncl(b, hp) || b.containsPoint(hp)) continue; const tq = s3SegBox(cp.pos, hp, b); if (tq != null && tq < .94) { los++; break; } }
+    // over-the-shoulder: the near shoulder must not cover the far subject's face
+    if (sh.type === 'over_shoulder' && persons[0] && persons[0] !== c) { const a = s3dSubjPt(persons[0], tt), d = hp.clone().sub(cp.pos); for (let u = .1; u < .9; u += .05) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - a.head[0], pz - a.head[2]) < Math.max(.2, (persons[0].rig.B ? persons[0].rig.B.head[0] * persons[0].rig.sc : .4) * .55) && py < a.y + a.h + .05) { los++; break; } } }
+    if (c.kind === 'person' || c.kind === 'sidekick') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - (c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tt) : q.yaw))) * 180 / Math.PI; faceA = Math.max(faceA, dy); if (!noFace && dy > 100) face += 1 + (dy - 100) / 30; if (!noFace && dy > 55) soft += (dy - 55) / 60; }
     const fp = new V(q.x, gy + h * .82, q.z), d = fp.clone().sub(cp.pos), L2 = d.lengthSq() || 1;
     for (const o of Wd.chars) {
       if (o === c || persons.includes(o) || o.walker) continue;   // walkers in the way are hidden at render
@@ -1776,7 +1842,9 @@ function s3Comp(Wd, sh, tt, aspect, tcam) {
   }
   // a named character right in front of the lens fills the frame (extras that close are hidden at render)
   for (const o of Wd.chars) { if (o.extra || persons.includes(o)) continue; const p = s3PosAt(o, tt); if (Math.hypot(p.x - cp.pos.x, p.z - cp.pos.z) < 1.8) { v.set(p.x, p.y + o.rig.height * .6, p.z).project(tcam); if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) occ += 2; } }
-  return { frame, face, occ };
+  // the lens itself inside a wall / van / tall prop
+  for (const b of Wd.solids) { const m = .15; if (b.max.y < .9 || s3dEncl(b, cp.tgt)) continue; if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y && cp.pos.y > b.min.y - m) { los++; break; } }
+  return { frame, face, occ, vis, size, los, faceA, n, soft };
 }
 
 // segment a→b vs box: entry parameter in [0,1] or null (slab method)
@@ -1808,6 +1876,7 @@ S.scene3d = (root, v, sc, ctx) => {
   const shots = s.s3shots || [];
   S3.shotList.push(...shots.map((sh, k) => ({ scene: s.i, shot: k, t: (sh.t0 + Math.min(sh.t1, s.b) ) / 2 })));
   const stk = Wd.stickers.filter(x => x.t0 < s.b + T && x.t0 + x.dur > s.a).map(x => {
+    if (x.style === 'sticker') return s3DuoStickerEl(ov, x);
     const el = x.style === 'card' ? h('div', 's3-card', ov, `<span>${esc(x.text)}</span>`) : x.style === 'bubble' ? h('div', 's3-bub', ov, esc(x.text)) : h('div', 's3-stk' + (x.color === 'yellow' || /\?|!/.test(x.text) ? ' y' : ''), ov, esc(x.text));
     return { x, el, rot: ((s3hash(x.text + x.t0) % 13) - 6) };
   });
@@ -1825,11 +1894,11 @@ S.scene3d = (root, v, sc, ctx) => {
     const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
     const tight = sh.line || sh.type === 'address' || sh.type === 'third_person' || sh.move === 'lead' || sh.photoAz != null;
     const cands = (tight ? [0, 15, -15, 30, -30] : person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
-    const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35]];
+    const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35], [-4, .85], [24, 1.15]];
     let best = null, bs = 1e9;
     search: for (let vi = 0; vi < vars.length; vi++) for (const off of cands) {
       sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
-      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0;
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0;
       for (const u of [.04, .5, .96]) {
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         if (cp.squeeze != null && cp.squeeze < .6) { sc += (.6 - cp.squeeze) * 12; Sq++; }   // an interior wall right behind the lens: turn instead
@@ -1838,17 +1907,31 @@ S.scene3d = (root, v, sc, ctx) => {
           if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m && cp.pos.y > b.min.y - m) sc += 6;
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
-        const cm = s3Comp(Wd, sh, tt, aspect, tcam); F += cm.frame; Fa += cm.face; O += cm.occ;
+        const cm = s3Comp(Wd, sh, tt, aspect, tcam); F += cm.frame; Fa += cm.face; O += cm.occ; Vi += cm.vis; Sz += cm.size; Lo += cm.los; FA = Math.max(FA, cm.faceA); Nn += cm.n; sc += cm.soft * .8;
       }
-      sc += F * 1.2 + Fa * 3 + O * 2;
-      if (sc < bs - 1e-9) { bs = sc; best = { off, vi, F, Fa, O, Sq, sc }; }
+      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4;
+      if (sc < bs - 1e-9) { bs = sc; best = { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn }; }
       if (sc < .7 + vi * .35) break search;
     }
     // the 180° line (or a tight move) must not cost a face: fall back to the free search
-    if (tight && sh.line && sh.photoAz == null && (best.Fa > 0 || best.F > 2 || best.Sq > 1)) { sh.line = null; sh._azOff = null; return pickAz(sh, k); }
+    if (tight && sh.line && sh.photoAz == null && (best.Fa > 0 || best.F > 2 || best.Sq > 1 || best.Vi > 0 || best.Lo > 0)) { sh.line = null; sh._azOff = null; return pickAz(sh, k); }
+    // framing guard failed (head out of the safe area, blocked line of sight, back to the lens): a safe medium on the subject, once
+    const faceReq = !/^(over_shoulder|third_person|wide|iso|top_down|aftermath|insert)$/.test(sh.type) && !(sh.ang != null && Math.abs(sh.ang) > 100);
+    const bad = b => b.Nn > 0 && (b.Vi > 1 || b.Lo > 1 || (faceReq && b.Fa > 1.5));
+    if (bad(best) && !sh._fb && sh.photoAz == null && sh.subs.some(x => x.c)) {
+      const keep = { ...sh, subs: sh.subs.slice() }, prevBest = best;
+      const lying = sh.subs.some(x => x.c && x.c.kind === 'person' && s3dSubjPt(x.c, (sh.t0 + sh.t1) / 2).h < .8);
+      sh._fb = true; sh.type = lying ? 'full' : 'medium'; sh.line = null; sh.ang = null; sh.low = false; sh.high = false; sh.height = null; sh.zoom = 1;
+      sh.subs = sh.subs.filter(x => x.c).slice(0, 2); if (sh.move !== 'static') sh.move = 'push'; sh._azOff = null;
+      pickAz(sh, k);
+      const g = sh._guard; if (g && !g.subjectVisible && prevBest.Vi < g._vi) { Object.assign(sh, keep, { _fb: true, _azOff: null }); sh._noFb = true; pickAz(sh, k); }
+      return;
+    }
     sh._azOff = best.off; sh._elAdd = vars[best.vi][0]; sh._wideK = vars[best.vi][1];
+    sh._guard = { subjectVisible: best.Nn === 0 ? null : best.Vi === 0, faceAngle: Math.round(best.FA), occluded: best.Lo > 0, fallback: !!sh._fb && !sh._noFb, headSize: +(best.Sz).toFixed(2), _vi: best.Vi };
     const rep = { scene: s.i, shot: k, type: sh.type, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'), t0: +sh.t0.toFixed(2),
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
+      subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, blocked: sh._guard.occluded, fallback: sh._guard.fallback,
       ok: best.F === 0 && best.Fa === 0 && best.O < 2 };
     S3.comp.push(rep);
     if (S3_DEBUG) { console.log('[scene3d] composition', JSON.stringify(rep)); if (!rep.ok) (window.__errors || []).push(`scene3d composition: scene ${s.i + 1} shot ${k + 1} (${rep.type} ${rep.subject}) safe-area misses ${rep.outOfSafeArea}, facing ${rep.facingAway}, occluded ${rep.occluded}`); }
@@ -1901,6 +1984,7 @@ S.scene3d = (root, v, sc, ctx) => {
     g2.drawImage(R.domElement, 0, 0, W, H);
     return cp;
   }
+  const stkMemo = new Map();
   function overlays(t, lt) {
     if (top) { const p = E.outCubic(P(lt, .15, .45)); setOp(top, p); }
     // cutscene letterbox (bars slide in/out), camera flash, freeze-frame grade
@@ -1915,6 +1999,7 @@ S.scene3d = (root, v, sc, ctx) => {
       const vis = pin * (1 - pout);
       if (vis <= 0) { setOp(el, 0); return; }
       if (x.style === 'card') { setOp(el, vis); setTf(el, `scale(${lerp(.85, 1, E.outBack(pin)).toFixed(3)})`); return; }
+      if (x.style === 'sticker') { s3DuoStickerAt(Wd, x, el, rot, t, pin, vis, camAt, rAspect, stkMemo); return; }
       let px = W / 2, py = H * .32;
       if (x.who) { const r = x.who.rig.root.position; vtmp.set(r.x, r.y + x.who.rig.height + .35, r.z).project(cam); px = (vtmp.x + 1) / 2 * W; py = (1 - vtmp.y) / 2 * H; if (vtmp.z > 1) py = -999; }
       const mg = 60 * UNIT; px = clamp(px, mg + el.offsetWidth / 2, W - mg - el.offsetWidth / 2); py = clamp(py, mg + el.offsetHeight + (VERT ? 120 * UNIT : 0), H * .62);
@@ -1930,4 +2015,230 @@ S.scene3d = (root, v, sc, ctx) => {
     overlays(t, lt);
   };
 };
+
+// ---------- duo (S-DUO): a host and a floating sidekick talk a topic through, one scene per line ----------
+// scene "lines": [{who, say, emote, gesture, sticker, icon, react, look, shot}] — voices come from the top-level "cast";
+// the timeline gives each line its start/end (scene-local) and words.
+const S3_DUO_GEST = { palms: 'palms', open: 'palms', openpalms: 'palms', explain: 'palms', point: 'point', pointat: 'point', count: 'count_fingers', countfingers: 'count_fingers',
+  facepalm: 'facepalm', shrug: 'shrug', think: 'think', thinking: 'think', chin: 'think', nod: 'nod', yes: 'nod', shake: 'shake_head', shakehead: 'shake_head', no: 'shake_head',
+  laugh: 'laugh', wave: 'wave', cheer: 'cheer', clap: 'clap', spin: 'spin', bounce: 'jump', jump: 'jump', hop: 'jump' };
+const S3_DUO_TONES = { yes: ['#3ddc84', '#0f2418'], no: ['#ff5a5f', '#ffffff'], fact: ['#4da3ff', '#ffffff'], money: ['#ffd23f', '#1b1820'], warning: ['#ff9f1c', '#1b1820'] };
+function s3DuoTone(x, text) {
+  const k = s3n(x); if (S3_DUO_TONES[k]) return k;
+  const m = { true: 'yes', correct: 'yes', right: 'yes', green: 'yes', good: 'yes', false: 'no', myth: 'no', wrong: 'no', red: 'no', bad: 'no', cash: 'money', dollar: 'money', pay: 'money', gold: 'money', yellow: 'money', warn: 'warning', caution: 'warning', alert: 'warning', orange: 'warning', info: 'fact', blue: 'fact', note: 'fact', tip: 'fact' }[k];
+  if (m) return m;
+  const t = String(text || '').toLowerCase();
+  if (/^(yes|yep|yup|true|correct|facts?|real|legit|right)\b/.test(t)) return 'yes';
+  if (/^(no|nope|nah|false|myth|wrong|fake|cap)\b/.test(t)) return 'no';
+  if (/[$€£¥]|\b(money|cash|paid|pay|cpm|rpm|revenue|income|salary|earn)/.test(t)) return 'money';
+  if (/\b(warning|careful|scam|risk|danger|watch out|beware)\b|!$/.test(t)) return 'warning';
+  return 'fact';
+}
+const s3DuoTxt = x => (x == null || typeof x === 'object' ? '' : String(x)).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+function s3DuoCount(txt) { const m = String(txt || '').toLowerCase().match(/\b(two|three|four|five|2|3|4|5)\b/); return m ? ({ two: 2, three: 3, four: 4, five: 5 }[m[1]] || +m[1]) : 0; }
+// the scene's spoken lines → [{c, to, ln, t0, t1 (global), words (scene-local)}]
+function s3DuoLines(Wd, s) {
+  if (s._duo !== undefined) return s._duo;
+  const sl = asArr(s.spec.lines).filter(l => l && typeof l === 'object' && String(l.say ?? '').trim());
+  if (!sl.length) return (s._duo = null);
+  const tl = asArr(s.sc && s.sc.lines), dur = s.b - s.a, out = [];
+  sl.forEach((ln, i) => {
+    const tli = tl.find(x => x && x.line === i) || null;
+    const a = tli ? +tli.start : dur * i / sl.length + .05, b = tli ? +tli.end : dur * (i + 1) / sl.length - .05;
+    const c = s3WhoList(Wd, ln.who, null)[0]; if (!c) return;
+    out.push({ c, ln, i, t0: s.a + a, t1: s.a + Math.max(a + .4, b), words: tli && Array.isArray(tli.words) ? tli.words : null });
+  });
+  out.forEach(L => { L.to = (L.ln.to != null ? s3WhoList(Wd, L.ln.to, null)[0] : null) || Wd.chars.find(o => o !== L.c && !o.extra) || null; });
+  return (s._duo = out.length ? out : null);
+}
+function s3DuoCompile(Wd, s, push) {
+  const Ls = s3DuoLines(Wd, s); if (!Ls) return;
+  Ls.forEach(L => {
+    const c = L.c, ln = L.ln, a = L.t0 - s.a, d = Math.max(.4, L.t1 - L.t0), lis = L.to, key = 'duo' + s.i;
+    if (c.kind === 'sidekick' && lis) c.duoTo = lis; if (lis && lis.kind === 'sidekick') lis.duoTo = c;
+    const em = ln.emote ?? ln.emotion ?? ln.expression ?? ln.face;
+    push({ who: c.name, do: 'talk', time: a, dur: d, ...(em ? { expression: em } : {}) }, s.a + a, s.b, key);
+    // eyes: the listener watches the speaker; a human speaker turns to the partner, then gives the rest to the lens
+    if (lis && lis.kind === 'person') push({ who: lis.name, do: 'look', to: c.name, time: Math.max(0, a - .15), dur: d + .3 }, s.a + a, s.b, key);
+    if (c.kind === 'person') {
+      const lk = s3n(ln.look ?? '');
+      if (/^(camera|viewer|us|lens)$/.test(lk)) push({ who: c.name, do: 'look', to: 'camera', time: a, dur: d }, s.a + a, s.b, key);
+      else if (lis && lk !== 'away') { const all = lk && lk !== 'camera', d1 = all ? d : Math.min(.9, d * .25); push({ who: c.name, do: 'look', to: lis.name, time: a, dur: d1 }, s.a + a, s.b, key); if (!all) push({ who: c.name, do: 'look', to: 'camera', time: a + d1 + .1, dur: d - d1 - .1 }, s.a + a, s.b, key); }
+    }
+    // gesture ("palms", "point", "count:3", "facepalm", "shrug", "think", "nod", …)
+    const gs = ln.gesture ?? ln.gest;
+    if (gs != null && gs !== '') {
+      const [g0, g1] = String(gs).split(':'), k = S3_DUO_GEST[s3n(g0)] || s3Verb(g0);
+      if (k && k !== 'talk' && k !== 'walk' && k !== 'run') {
+        const at = ln.gesture_at != null ? s3Cue(s, ln.gesture_at) : null, gt = at ?? a + Math.min(.35, d * .15);
+        const left = Math.max(.6, a + d - gt), gd = k === 'count_fingers' ? clamp(left - .2, 1.4, 3.4) : Math.min(left + .2, S3_DUR[k] ?? 1.8);
+        const n = clamp(Math.round(+g1 || +ln.count || s3DuoCount(ln.say) || 3), 1, 5);
+        if (c.kind === 'sidekick') c.layers.push({ t0: s.a + gt, t1: s.a + gt + gd, kind: k, item: String(n) });
+        else push({ who: c.name, do: k, time: gt, dur: gd, item: String(n) }, s.a + gt, s.b, key);
+      } else s3warn(`unknown duo gesture "${String(gs).slice(0, 20)}" (${Object.keys(S3_DUO_GEST).join(' ')})`);
+    }
+    // the listener's reaction (face), from mid-line
+    const re = ln.react ?? ln.reaction;
+    if (re && lis) { const e = s3Expr(re); if (e) lis.expr.push({ t: s.a + a + d * .35, name: e, d: d * .65 + .4 }); }
+    // sidekick screen icon (on the bot whether it speaks or listens)
+    const ic = s3DuoIcon(ln.icon ?? '');
+    if (ic) { const bot = c.kind === 'sidekick' ? c : lis && lis.kind === 'sidekick' ? lis : null; if (bot) { const it = (ln.icon_at != null ? s3Cue(s, ln.icon_at) : null) ?? a + .1; bot.layers.push({ t0: s.a + it, t1: s.a + it + clamp(s3num(ln.icon_dur, 1.3), .4, 4), kind: 'icon', item: ic }); } }
+    // sticker cued to a word
+    const st = ln.sticker;
+    if (st != null && st !== '' && st !== false) {
+      const o = typeof st === 'object' ? st : { text: st }, text = s3DuoTxt(o.text ?? o.label ?? o.say);
+      if (text) {
+        let lt = o.cue != null ? s3Cue(s, o.cue) : null;
+        if (lt == null && L.words) { const w0 = s3n(String(o.cue ?? text).split(/\s+/)[0]); const w = w0 && L.words.find(x => s3n(x.w) === w0 || (w0.length > 3 && s3n(x.w).startsWith(w0))); if (w) lt = +w.s; }
+        if (lt == null) lt = a + d * .3;
+        Wd.stickers.push({ t0: s.a + lt, dur: clamp(s3num(o.dur, 1.6), .6, 4), text, style: 'sticker', tone: s3DuoTone(o.tone ?? o.kind ?? o.color, text), who: null });
+      }
+    }
+  });
+}
+// the sidekick faces its partner, turned partly toward the front (its authored facing) so its screen reads; smooth over ±0.3 s
+function s3DuoBotYaw(Wd, c, t) {
+  const R = c.rig, P = c.duoTo; let base = s3YawK(c, t);
+  if (P) {
+    let sx = 0, sz = 0;
+    for (let k = -2; k <= 2; k++) {
+      const tt = t + k * .15, q = s3PosAt(c, tt), p = s3PosAt(P, tt), toP = Math.atan2(p.x - q.x, p.z - q.z);
+      let me = false; for (const l of c.layers) if (l.kind === 'talk' && tt >= l.t0 && tt <= l.t1) { me = true; break; }
+      const y = lerpA(toP, s3YawK(c, tt), me ? .6 : .5); sx += Math.sin(y); sz += Math.cos(y);
+    }
+    base = Math.atan2(sx, sz);
+  }
+  return base + 7 * D2R * Math.sin(TAU * t / Wd.per(5.3) + c.ph * 4);
+}
+function s3DuoApplyBot(Wd, c, t) {
+  const R = c.rig, ps = s3PosAt(c, t), per = Wd.per, ph = c.ph, gy = Wd.groundY(ps.x, ps.z);
+  R.root.position.set(ps.x, gy + ps.y, ps.z); s3dPop(c, t);
+  { const pst = c.post.length ? s3PostAt(c, t) : null; R.root.visible = !(pst && pst.kind === 'gone'); }
+  let yaw = s3DuoBotYaw(Wd, c, t);
+  // lip-sync on the screen: mouth level from the current word while one of its lines plays
+  let talking = false, lvl = 0, wE = 0;
+  for (const l of c.layers) if (l.kind === 'talk' && t >= l.t0 && t <= l.t1) talking = true;
+  if (talking) { const k = s3CastWordAt(t), ws = s3Words(), w = k >= 0 ? ws[k] : null;
+    if (w && t <= w.e + .02) { const u = (t - w.s) / Math.max(.06, w.e - w.s); wE = Math.sin(Math.PI * clamp(u)) * (.6 + .4 * ((s3hash(w.w) % 100) / 100)); lvl = wE > .62 ? 3 : wE > .3 ? 2 : wE > .06 ? 1 : 0; }
+    else if (!ws.length) { wE = Math.max(0, Math.sin(TAU * 3.1 * t + ph * 9)); lvl = Math.round(wE * 2); } }
+  let bob = .035 * Math.sin(TAU * t / per(1.9) + ph * 6) + .012 * Math.sin(TAU * t / per(.77) + ph * 3), pitch = .07 * wE, roll = .03 * Math.sin(TAU * t / per(3.7) + ph), spin = 0, lift = 0, back = 0, icon = null;
+  for (const l of c.layers) {
+    if (t < l.t0 || t > l.t1) continue; const u = t - l.t0, D = Math.max(.2, l.t1 - l.t0), e = S3_ENV(t, l.t0, l.t1, .15, .2);
+    switch (l.kind) {
+      case 'icon': icon = l.item; break;
+      case 'nod': pitch += .32 * Math.max(0, Math.sin(TAU * 2.2 * u)) * e; break;
+      case 'shake_head': yaw += .38 * Math.sin(TAU * 2.6 * u) * e; break;
+      case 'spin': case 'cheer': spin += TAU * E.inOutCubic(clamp(u / Math.min(D, 1.1))); if (l.kind === 'cheer') lift += .09 * Math.abs(Math.sin(TAU * 1.6 * u)) * e; break;
+      case 'jump': lift += .15 * Math.sin(Math.PI * clamp(u / .6)); break;
+      case 'shrug': roll += .2 * Math.sin(TAU * 1.2 * u) * e; lift += .03 * e; break;
+      case 'think': roll += .17 * e; pitch -= .1 * e; break;
+      case 'laugh': lift += .04 * Math.abs(Math.sin(TAU * 4 * u)) * e; pitch -= .1 * e; break;
+      case 'point': case 'palms': pitch += .12 * e; back -= .05 * e; break;
+      case 'facepalm': pitch += .32 * e; break;
+      case 'count_fingers': lift += .025 * Math.max(0, Math.sin(TAU * 1.3 * u)) * e; break;
+      case 'wave': roll += .18 * Math.sin(TAU * 2 * u) * e; break;
+    }
+  }
+  let en = c.expr0; for (const x of c.expr) { if (x.t > t) break; if (t <= x.t + x.d) en = x.name; }
+  en = s3Expr(en) || 'neutral';
+  if (en === 'skeptical' || en === 'sus') roll -= .13; else if (en === 'thinking' || en === 'confused') { roll += .12; pitch -= .08; } else if (en === 'shock' || en === 'surprised' || en === 'panic') { back += .06; lift += .04; pitch -= .1; }
+  else if (en === 'happy' || en === 'laugh') lift += .02 * Math.abs(Math.sin(TAU * t / per(.5))); else if (en === 'sad') pitch += .14; else if (en === 'smug') roll += .07;
+  R.root.rotation.y = yaw; R.faceYaw = yaw;
+  R.body.position.set(0, bob + lift, back); R.shell.rotation.set(pitch, spin, roll);
+  if (R.ring) { R.ring.userData.spin.rotation.y = TAU * t / per(7.5); R.ring.rotation.x = .38 + .05 * Math.sin(TAU * t / per(4.1) + ph); }
+  R.ant.rotation.z = .14 * Math.sin(TAU * t / per(2.3) + ph * 5) - roll * .6; R.ant.rotation.x = -pitch * .5 + .08 * Math.sin(TAU * t / per(1.7) + ph);
+  { const k = talking ? .75 + .5 * wE : .8 + .2 * Math.sin(TAU * t / per(1.6)); R.tipM.color.set(R.pal.tip).multiplyScalar(k); }
+  R.glow.scale.set(.14 * (1 + .12 * Math.sin(TAU * t / per(.9))), .05, .14 * (1 + .12 * Math.sin(TAU * t / per(.9)))); R.glowM.opacity = .7 + .2 * Math.sin(TAU * t / per(.9) + 1);
+  const bp = per(3.7 + ph), bu = frac(t / bp + ph * 3), blink = bu * bp < .13 && !icon ? 1 : 0;
+  s3DuoScreen(R, { e: en, talk: lvl, blink, icon, fr: Math.floor(t / per(.28)) % 3 });
+}
+// faceted hands: shape per active gesture (deterministic: every frame starts from the relaxed hand)
+function s3DuoHandPose(Wd, c, t) {
+  const R = c.rig, pst = s3PostAt(c, t), desk = pst && pst.kind === 'sit' && pst.seat && pst.seat.desk;
+  s3DuoFingers(R, 0, desk ? 'rest' : 'relax', 1, 0); s3DuoFingers(R, 1, desk ? 'rest' : 'relax', 1, 0);
+  for (const l of c.layers) {
+    if (t < l.t0 - .3 || t > l.t1 + .4) continue; const e = S3_ENV(t, l.t0, l.t1, .22, .3); if (e <= 0) continue; const u = t - l.t0;
+    switch (l.kind) {
+      case 'talk': s3DuoFingers(R, 0, 'open', e * .45, .25); s3DuoFingers(R, 1, 'open', e * .45, .25); break;
+      case 'palms': case 'shrug': s3DuoFingers(R, 0, 'open', e, 1); s3DuoFingers(R, 1, 'open', e, 1); break;
+      case 'point': case 'point_at_camera': s3DuoFingers(R, 1, 'point', e, 0); break;
+      case 'count_fingers': { const n = clamp(Math.round(+l.item || 3), 1, 5), D = l.t1 - l.t0, k = clamp(1 + Math.floor(u / Math.max(.35, (D - .4) / n)), 1, n); s3DuoFingers(R, 1, 'c' + k, e, .1); s3DuoFingers(R, 0, 'point', e * .8, 0); break; }
+      case 'facepalm': case 'wave': s3DuoFingers(R, 1, 'open', e, 0); break;
+      case 'think': s3DuoFingers(R, 1, 'fist', e * .7, 0); break;
+      case 'clap': case 'cheer': s3DuoFingers(R, 0, 'open', e, 0); s3DuoFingers(R, 1, 'open', e, 0); break;
+    }
+  }
+  s3DuoFingersApply(R);
+}
+// a pair's 180° line, the side picked once so both faces read (the human's shot and the reverse)
+function s3DuoLine(Wd, a, b) {
+  const [A, B] = [a, b].sort((x, y) => (x.name < y.name ? -1 : 1)), key = A.name + '|' + B.name;
+  Wd.lines = Wd.lines || {};
+  if (Wd.lines[key] == null) {
+    const t0 = Wd.chain.scenes[0].a + .3, qa = s3PosAt(A, t0), qb = s3PosAt(B, t0), dAB = Math.atan2(qb.x - qa.x, qb.z - qa.z);
+    const fy = c => c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, t0) : s3PosAt(c, t0).yaw;
+    const cost = sd => Math.abs(wrapA(dAB + sd * 75 * D2R - fy(A))) + Math.abs(wrapA(dAB + Math.PI - sd * 75 * D2R - fy(B)));
+    Wd.lines[key] = cost(1) <= cost(-1) ? 1 : -1;
+  }
+  return { A, B, s: Wd.lines[key], deg: 75 };
+}
+// shot / reverse-shot on the speaker, reaction cutaways on the listener, slow push-ins; the chain opens on a two-shot
+function s3DuoPlan(Wd, s, prevShots) {
+  const Ls = s3DuoLines(Wd, s); if (!Ls) return null;
+  const out = [], end = s.b + T, si = Wd.chain.scenes.indexOf(s);
+  const mk = (t0, t1, type, cs, move, o = {}) => ({ t0, t1, type, move, subs: cs.map(c => ({ c })), explicitSubj: true, side: out.length % 2 ? 1 : -1, ang: null, low: false, high: false, zoom: o.zoom || 1, fov: null,
+    glide: false, height: null, lookAt: null, author: false, mont: false, hold: false, text: o.text || '', react: o.react || null, crossers: null, line: o.line || null, duo: true });
+  // two-shot: the lens on the side both faces point to (mean of the two facings)
+  const fyOf = (c, t) => c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, t) : s3PosAt(c, t).yaw;
+  const twoShot = sh => { const [x, y] = sh.subs.map(o => o.c), tm = sh.t0 + .3, fa = fyOf(x, tm), fb = fyOf(y, tm); sh.photoAz = Math.atan2(Math.sin(fa) + Math.sin(fb), Math.cos(fa) + Math.cos(fb)); return sh; };
+  Ls.forEach((L, i) => {
+    const a = i === 0 ? s.a : Math.max(out.length ? out[out.length - 1].t0 + .6 : s.a, L.t0 - .1), b = i + 1 < Ls.length ? Math.max(a + .6, Ls[i + 1].t0 - .1) : end;
+    if (out.length) out[out.length - 1].t1 = a;
+    const c = L.c, p = L.to && !L.to.extra ? L.to : null, ln = L.ln, line = p ? s3DuoLine(Wd, c, p) : null, n = Wd._duoN = (Wd._duoN || 0) + 1;
+    const say = String(ln.say || '').trim(), words = say.split(/\s+/).length, punch = /!\s*$/.test(say) || words <= 5;
+    let t = a;
+    if (si === 0 && i === 0 && p && b - a > 2.2) { const t2 = a + Math.min(1.8, (b - a) * .4); out.push(twoShot(mk(t, t2, 'medium', [c, p], 'drift', { zoom: 1.45, text: say }))); t = t2; }
+    const want = ln.shot != null ? s3n(ln.shot) : '';
+    let type = /two|both|pair|wide/.test(want) ? 'two' : s3ShotType(want) || (punch ? 'close' : n % 2 ? 'medium' : 'close');
+    if (type === 'two' && !p) type = 'medium';
+    const speak = (t0, t1, ty, mv) => out.push(ty === 'two' ? twoShot(mk(t0, t1, 'medium', [c, p], mv, { zoom: 1.45, text: say })) : mk(t0, t1, ty, [c], mv, { line, text: say }));
+    const bv = Math.min(b, s.b), len = bv - t, react = p && ln.cutaway !== false && (ln.react || len > 3.6) && len > 2.3;
+    const mv0 = n % 3 === 2 ? 'drift' : 'push';
+    if (!react) { speak(t, b, type, mv0); return; }
+    const cut = s3dCutAt(t + len * .56, t + 1.1, bv - 1.0) ?? t + len * .56, rEnd = Math.min(bv, cut + 1.3);
+    speak(t, cut, type, mv0);
+    out.push(mk(cut, bv - rEnd < .9 ? b : rEnd, 'close', [p], 'push', { line, react: c, text: say }));
+    if (bv - rEnd >= .9) speak(rEnd, b, type === 'close' ? 'medium' : 'close', 'push');
+  });
+  return out.length ? out : null;
+}
+function s3DuoStickerEl(ov, x) {
+  const el = h('div', 's3-duo-stk', ov, ''); el.textContent = x.text;   // spec text only ever reaches the page as text
+  const [bg, fg] = S3_DUO_TONES[x.tone] || S3_DUO_TONES.fact, u = UNIT, px = v => (v * u).toFixed(1) + 'px';
+  el.style.cssText = `position:absolute;left:0;top:0;opacity:0;white-space:nowrap;background:${bg};color:${fg};font:900 ${px(78)}/1 var(--font-ui,'Avenir Next','Helvetica Neue',sans-serif);letter-spacing:.02em;text-transform:uppercase;` +
+    `padding:${px(18)} ${px(34)} ${px(20)};border:${px(7)} solid #1b1820;border-radius:${px(26)};box-shadow:0 ${px(10)} 0 #1b1820;transform-origin:50% 60%;will-change:transform`;
+  return { x, el, rot: (s3hash(x.text + x.t0) % 2 ? 1 : -1) * (5 + s3hash(x.text) % 4) };
+}
+// sticker position: top band by default, moved off any face; solved once per (sticker, shot) from that shot's lens
+function s3DuoStickerAt(Wd, x, el, rot, t, pin, vis, camAt, aspect, memo) {
+  const cp = camAt(t), sh = cp && cp.sh, key = x.t0.toFixed(3) + '|' + (sh ? sh.t0.toFixed(3) : '');
+  const w = el.offsetWidth, hh = el.offsetHeight;
+  let pos = memo.get(key);
+  if (!pos) {
+    const tr = Math.max(x.t0, sh ? sh.t0 : x.t0) + .05, cr = camAt(tr), T3 = Wd.T3, cam = new T3.PerspectiveCamera(cr.fov, aspect, .1, 400);
+    cam.position.copy(cr.pos); cam.up.set(0, 1, 0); cam.lookAt(cr.tgt); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    const heads = [], v = new T3.Vector3(), th = Math.tan(cr.fov * D2R / 2);
+    Wd.chars.forEach(c => { if (c.extra || s3dGone(c, tr)) return; const sp = s3dSubjPt(c, tr); v.set(sp.head[0], Wd.groundY(sp.head[0], sp.head[2]) + sp.head[1], sp.head[2]); const d = v.distanceTo(cr.pos); v.project(cam); if (v.z > 1) return; heads.push({ x: (v.x + 1) / 2 * W, y: (1 - v.y) / 2 * H, r: (sp.hh * .8) / (d * th) * H / 2 }); });
+    const top = (VERT ? 170 : 70) * UNIT + hh / 2, mg = 50 * UNIT + w * .55, cl = X => clamp(X, mg, W - mg);
+    const cands = [[W / 2, top], [W * .3, top], [W * .7, top], [W / 2, top + hh * 1.5], [W * .3, top + hh * 1.5], [W * .7, top + hh * 1.5], [W * .3, H * .5], [W * .7, H * .5]];
+    let best = null, bs = 1e9;
+    cands.forEach(([cx, cy], i) => { const X = cl(cx); let o = 0; heads.forEach(hd => { const dx = Math.max(Math.abs(hd.x - X) - w * .55, 0), dy = Math.max(Math.abs(hd.y - cy) - hh * .6, 0), dd = Math.hypot(dx, dy); if (dd < hd.r * 1.15) o += hd.r * 1.15 - dd; }); const sc = o * 10 + i * 4; if (sc < bs) { bs = sc; best = [X, cy]; } });
+    memo.set(key, pos = best);
+  }
+  const u = Math.max(0, t - x.t0), wig = 7 * Math.exp(-5 * u) * Math.sin(16 * u);
+  setOp(el, vis);
+  setTf(el, `translate(${(pos[0] - w / 2).toFixed(1)}px, ${(pos[1] - hh / 2).toFixed(1)}px) rotate(${(rot + wig).toFixed(2)}deg) scale(${lerp(.15, 1, E.outBack(pin)).toFixed(3)})`);
+}
 window.__s3 = S3;
+// read-only debug handles for tests and QA tools (no state changes)
+window.__s3d = { subjPt: (c, t) => s3dSubjPt(c, t), posAt: (c, t) => s3PosAt(c, t), postAt: (c, t) => s3PostAt(c, t) };

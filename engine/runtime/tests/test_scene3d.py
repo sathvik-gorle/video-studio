@@ -226,6 +226,38 @@ def main():
         check(pg.evaluate("window.__pwned") == 0 and not pg.evaluate("!!document.querySelector('.s3-cv ~ * b, .s3 b')"), "banner text not inert")
         check(pg.evaluate("(window.__s3.chains[0].W.piles||[]).some(p=>p.place&&p.place.name==='the mess')"), "spray did not leave a named pile")
         a1 = shot(7.6); shot(2.2); check(a1 == shot(7.6), "direction: seek is not deterministic")
+        # 10. duo (S-DUO): faceted host + sidekick bot over one-line scenes; new expressions, inert stickers, one continuous
+        # world across line-scenes, never-static camera, deterministic seek; framing guard fields; empty wides capped at 1.5 s
+        bad = "<img src=x onerror=window.__pwned=1>"
+        L = [{"who": "Maya", "say": "Is it true that a cent per view is normal?", "emote": "skeptical", "gesture": "palms"},
+             {"who": "Bolt", "say": "Myth. Most pay is far less than that.", "emote": "smug", "sticker": {"text": bad, "tone": "no", "cue": "Myth"}},
+             {"who": "Maya", "say": "Hold on, let me count the reasons.", "emote": "thinking", "gesture": "count", "sticker": "YES"}]
+        v0 = {"type": "scene3d", "set": {"kind": "studio_night", "time": "night"}, "castStyle": "faceted", "style": "flat", "outline": False,
+              "cast": [{"name": "Maya", "style": "faceted", "at": "host chair"}, {"name": "Bolt", "kind": "sidekick", "at": "bot spot"}],
+              "actions": [{"who": "Maya", "do": "sit", "at": 0}]}
+        spec, tl = spec_of(v0, dur=9)
+        spec["scenes"] = [{"id": f"s{i + 1}", "say": ln["say"], "lines": [ln], "visual": v0 if i == 0 else {"type": "scene3d"}} for i, ln in enumerate(L)]
+        tl["scenes"] = [{"id": f"s{i + 1}", "start": i * 3, "dur": 3, "phrases": [], "cues": {}} for i in range(3)]
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        for t in (0.5, 2.9, 3.1, 4.5, 7.5): pg.evaluate(f"async()=>{{await window.seek({t})}}")
+        errs = pg.evaluate("window.__errors")
+        check(not any("failed" in e or "skeptical" in e or "thinking" in e for e in errs), f"duo: runtime errors or unknown expressions: {errs}")
+        check(pg.evaluate("window.__s3.chains.length") == 1, "duo: line-scenes did not share one world")
+        check(pg.evaluate("(()=>{const W=window.__s3.chains[0].W; return W.chars.some(c=>c.kind==='sidekick') && W.chars.some(c=>c.rig&&c.rig.fac);})()"),
+              "duo: faceted host or sidekick bot missing")
+        jump = pg.evaluate("(()=>{const W=window.__s3.chains[0].W; return Math.max(...W.chars.map(c=>{const a=window.__s3d.posAt(c,2.98), b=window.__s3d.posAt(c,3.02); return Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);}));})()")
+        check(jump < .05, f"duo: cast jumps across the line-scene cut ({jump})")
+        check(pg.evaluate("window.__pwned") == 0 and not pg.evaluate("!!document.querySelector('#stage img')"), "duo: sticker markup executed")
+        check(pg.evaluate(f"[...document.querySelectorAll('#stage *')].some(e=>e.children.length===0&&e.textContent.includes({json.dumps(bad[:8])}))"),
+              "duo: sticker text not shown as plain text")
+        mr = pg.evaluate("window.__s3MotionReport()")
+        check(mr["staticShots"] == 0 and len(mr["shots"]) >= 3, f"duo: static camera or no cuts: {mr}")
+        check(all(all(k in s for k in ("subjectVisible", "faceAngle", "occluded")) for s in mr["shots"]), "guard: report lacks subjectVisible/faceAngle/occluded")
+        a1 = shot(4.4); shot(8.2); check(a1 == shot(4.4), "duo: seek is not deterministic")
+        spec, tl = spec_of({**TOWN, "shots": [{"shot": "wide", "subject": "bakery"}]}, dur=6)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        sh0 = pg.evaluate("window.__s3MotionReport()")["shots"]
+        check(sh0[0]["len"] <= 1.55 and len(sh0) >= 2, f"guard: empty wide not capped at 1.5 s: {sh0[:2]}")
         b.close()
     print(f"{checks} checks, {fails} failed")
     sys.exit(1 if fails else 0)

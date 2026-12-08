@@ -1683,5 +1683,43 @@ function s3SetTownExtras(K, set) {
   const pln = s3SetPlane(K, sc, 1.1); s3SetPass(K, pln, [-200, 60, -90], [200, 66, -50], 28, { run: .5, ph: .55 });
 }
 
+// ---------- duo (S-DUO, additive): a night desk room for a host and a floating sidekick ----------
+// host chair behind a walnut desk (turned a little toward the sidekick's hover spot over the desk's right end), a night
+// window, a lit shelf, a desk lamp as the warm side key, a cool rim from behind the sidekick
+S3SET_BUILD.studio_night = (K, set) => {
+  const { Wd, P } = s3SetCtx(K, set), pal = K.pal;
+  const sh = s3SetShell(K, set, { w: 7, d: 6.5, h: 3.0, floor: '#3b3034', wall: '#2e2c3d', lines: .55, base: '#1f1d29' }), S = sh.S, { B, L, R } = sh;
+  const wood = '#5b4033', dk = '#1f1d29';
+  s3SetViewWin(K, sh.walls.back.g, 'skyline', -1.45, 1.7, 2.2, 1.45, { frame: '#1b1a24', mull: 2 });
+  s3SetF(K, S, 'bookshelf', 1.85, B + .3, 0, { w: 1.7, h: 2.1, wood: '#4a3a40' });
+  K.box(S, '#ff5ca8', 1.6, .03, .03, 1.85, 2.2, B + .52, { basic: true, cast: false }); K.box(S, '#5ce1ff', 2.4, .03, .03, -1.45, .9, B + .14, { basic: true, cast: false });
+  s3Furn(K, S, 'plant', L + .55, B + .6, 0); s3Furn(K, S, 'rug', -.1, -.4, 0, { w: 3.2, d: 2.4, color: '#4a3a5e' });
+  // desk: walnut top on two slab legs, a laptop off to the side, a mug, a desk lamp (warm key from the host's left)
+  const dx = -.12, dz = -.12, dw = 1.9;
+  K.box(S, wood, dw, .07, .74, dx, .765, dz); [1, -1].forEach(sd => K.box(S, s3dark(wood, .25), .06, .73, .66, dx + sd * (dw / 2 - .08), .365, dz)); K.box(S, s3dark(wood, .35), dw - .2, .4, .03, dx, .5, dz - .3);
+  K.box(S, '#e9e4d8', .26, .02, .2, dx + .1, .81, dz + .1, { ry: .3 }); K.box(S, '#c0453f', .26, .025, .2, dx + .1, .79 + .005, dz + .1, { ry: .3 });   // a notebook (nothing tall in front of the faces)
+  K.cyl(S, '#f2efe6', .045, .1, dx - .62, .85, dz + .12, 8);
+  { const lp = K.grp(S, dx - .78, .8, dz - .2, .6); K.cyl(lp, dk, .08, .03, 0, .015, 0, 8); const arm = K.grp(lp, 0, .03, 0); arm.rotation.z = -.35; K.cyl(arm, dk, .012, .42, 0, .21, 0, 5); const hd = K.grp(arm, 0, .42, 0); hd.rotation.z = 1.5; K.cone(hd, '#e8b04a', .09, .12, 0, -.03, 0, 8); K.sph(hd, '#fff3c8', .035, 0, -.08, 0, { basic: true, cast: false }); }
+  // ambient: a slow-blinking status LED on the shelf, steam off the mug
+  { const led = K.sph(S, '#ff4f6d', .025, 1.2, 1.95, B + .5, { basic: true, cast: false }); s3SetBlink(K, led, 2.4, .7); }
+  if (s3SetAmb(Wd) > 0) s3SetSmoke(K, S, dx - .62, .92, dz + .12, { n: 4, s: .035, rise: .35, P: 3.6 });
+  // host chair (a seat at the desk)
+  const cx = -.62, cz = -1.18, cry = .6;
+  s3SetF(K, S, 'ochair', cx, cz, cry, { color: '#2f3540' }); const st = Wd.seats[Wd.seats.length - 1]; if (st) st.desk = true;
+  sh.done();
+  const key = new K.T3.PointLight(new K.T3.Color('#ffc98a'), 2.2, 6.5, 1.5); key.position.set(dx - .95, 1.55, dz + .55); Wd.scene.add(key);
+  const rim = new K.T3.PointLight(new K.T3.Color('#7f9cff'), 1.3, 6, 1.6); rim.position.set(1.4, 2.1, -1.7); Wd.scene.add(rim);
+  const fill = new K.T3.PointLight(new K.T3.Color('#c9b8ff'), .6, 8, 1.4); fill.position.set(.2, 1.6, 2.4); Wd.scene.add(fill);
+  const hp = s3L2W(cx, cz, cry, 0, .55);
+  P('host chair', hp, cry, { aliases: ['host', 'desk', 'chair', 'seat', 'left'], view: .25, r: 1.6 });
+  P('bot spot', [.52, -.92], 0, { aliases: ['sidekick', 'robot', 'bot', 'drone', 'hover', 'right', 'float'], view: -.25, r: 1.4 });
+  P('standing spot', [-.3, .75], 0, { aliases: ['stand', 'standing', 'floor', 'center', 'centre', 'middle'], view: 0, r: 2 });
+  P('window', [-1.45, B + .7], Math.PI, { aliases: ['skyline', 'view', 'outside'], view: 0 });
+  P('shelf', [1.85, B + .9], Math.PI, { aliases: ['books', 'bookshelf', 'shelves'], view: 0 });
+  return { home: [0, -.2], yaw: 0 };
+};
+Object.assign(S3SET_SET_KINDS, { studionight: 'studio_night', nightstudio: 'studio_night', deskroom: 'studio_night', desknight: 'studio_night', nightdesk: 'studio_night', duo: 'studio_night', duostudio: 'studio_night', latenight: 'studio_night' });
+S3SET_INTERIOR.add('studio_night');
+
 // handles for tests, debugging and other streams (no spec input reaches these)
 window.__s3sets = { kinds: () => Object.keys(S3SET_BUILD), drive: s3SetVehicleDrive, seat: s3SetVehicleSeat, find: s3SetFindVehicle, pileGrow: s3SetPileGrow, blowerSet: s3SetBlowerSet };
