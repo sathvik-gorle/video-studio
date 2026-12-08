@@ -12,8 +12,9 @@ Distilled from `docs/research/shorts.md` and `shorts-presets.json`. Times are se
 | `myth-fact` | 22–35 | hook 0–2.5 · evidence 2.5–18 · fact 18–26 · loop 26–29 | `compare` (MYTH vs FACT), `statement`, one supporting graphic | am_fenrir 1.1 | pop |
 | `paper-in-60` | 45–60 | hook 0–3.5 · problem 3.5–13 · trick 13–35 · evidence 35–47 · loop 47–52 | `page` (ingested), `network` or `diagram`, `stat` or `chart` | bm_george 1.04 | karaoke |
 | `map-history` | 40–60 | hook 0–3.5 · context 3.5–14 · events 14–40 · twist 40–50 · loop 50–54 | `timeline`, `image` (credited), `diagram`; theme `editorial` | bm_george 1.04 | minimal |
-| `stick-scenario` | 35–50 | hook 0–3 · setup 3–10 · steps 10–34 · twist 34–42 · loop 42–45 | `rig2d` (stick, paper set), `cards` | af_bella 1.08 | karaoke |
-| `two-voice` | 30–45 | hook 0–3 · exchange 3–28 · twist 28–36 · loop 36–39 | `rig2d` with two characters and `lines`, a shared `diagram` | am_puck + af_heart 1.05–1.08 | speaker |
+| `two-voice` | 30–45 | hook 0–3 · exchange 3–28 · twist 28–36 · loop 36–39 | two-voice `lines` over a shared `diagram` / `stat` (for on-screen characters use the `duo` style) | am_puck + af_heart 1.05–1.08 | speaker |
+
+(`stick-scenario` is retired: 2D stick figures were cut for quality.)
 
 **Default:** `explain-45`. For math or CS prefer `guess-reveal`, `algo-race` or `visual-proof`. When the user hands over a paper, use `paper-in-60` (run `studio ingest` first).
 

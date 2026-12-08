@@ -247,7 +247,7 @@ def catalog():
             if v["id"]:
                 voices.append(v)
         for v in cat.get("types") or cat.get("visual_types") or []:
-            if isinstance(v, dict) and v.get("type"):
+            if isinstance(v, dict) and v.get("type") and not v.get("retired") and not v.get("hidden") and v["type"] not in RETIRED_TYPES:
                 types.append({"type": v["type"], "use_for": v.get("use_for", ""), "robust_for_local": v.get("robust_for_local")})
     else:
         st, sv = _from_spec_md()
@@ -277,6 +277,28 @@ RESEARCH = REPO / "docs" / "research"
 LONGFORM_FOR_MODE = {"lecture": ["lecture_review_10", "lecture_review_30", "lecture_review_60", "exam_cram"],
                      "paper": ["paper_explainer_short", "paper_explainer_long"],
                      "slides": ["slides_walkthrough"], "explainer": ["concept_deep_dive"]}
+
+
+RETIRED_TYPES = {"rig2d"}  # 2D stick-figure skits: cut for quality (2026-12-07); old specs still render, nothing offers it
+
+
+def retired_styles():
+    """{preset id: replacement} for short presets retired from the research files ("retired_presets"); never offered."""
+    out = {}
+    for fn in ("shorts-presets.json", "shorts-entertainment-presets.json"):
+        d = read_json(RESEARCH / fn, {}) or {}
+        for p in d.get("retired_presets") or []:
+            if isinstance(p, dict) and isinstance(p.get("id"), str):
+                out[p["id"]] = p.get("replaced_by") if isinstance(p.get("replaced_by"), str) else "inkstory"
+    return out
+
+
+def retired_style_message(sid):
+    """A user-facing note for a retired short style id, or None."""
+    rep = retired_styles().get(sid)
+    if rep is None:
+        return None
+    return f"'{sid}' is a retired style: 2D stick-figure shorts were cut for quality. Try the {rep} style instead."
 
 
 def styles():

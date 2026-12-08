@@ -19,7 +19,7 @@ studio auto "<prompt>" [--sources <files…>] [--mode lecture|paper|slides|expla
   |---|---|
   | `--project <name>` | choose the folder name |
   | `--seconds N` | length for shorts |
-  | `--style <preset-id>` | short preset (`explain-45`, `stick-skit`, `rule-town-3d` …) |
+  | `--style <preset-id>` | short preset (`explain-45`, `inkstory`, `rule-town-3d` …; the 2D stick-figure presets are retired) |
   | `--depth overview\|standard\|deep` | how far to go |
   | `--pace calm\|steady\|lively\|fast` | pacing |
   | `--theme`, `--voice`, `--speed`, `--music` | look and sound |
@@ -29,7 +29,7 @@ studio auto "<prompt>" [--sources <files…>] [--mode lecture|paper|slides|expla
   | `--no-render` | stop after preview |
   | `--from <stage>` | resume from a stage (e.g. `--from visuals` after editing the script) |
 
-- **The comedy shorts' human seed is the prompt itself:** `studio auto "my dorm laundry only works at 3am" --mode short --style stick-skit --llm local`.
+- **The comedy shorts' human seed is the prompt itself:** `studio auto "my dorm laundry only works at 3am" --mode short --style rule-town-3d --llm local`.
 - **`--llm`:** `local` (Ollama), `claude` (headless `claude -p`; needs a login), `openai` (any OpenAI-compatible server set in `prefs.json` `llm.openai_base`), or `auto` (the default: Claude if logged in, else Ollama, else OpenAI-compatible).
 - **The `vs` launcher** picks for you: `vs "<prompt>"` uses Claude Code with these skills when `claude` is logged in, otherwise `studio auto --llm local`. `vs --local "<prompt>"` forces local.
 - **The Studio app:** `studio app` (it serves on 127.0.0.1, port 8765 or the next free one) lets the user pick designs, voices and per-mode presets, start jobs and leave feedback. Both directors read what it saves.

@@ -36,7 +36,7 @@ Language models converge on the same few jokes: over 90% of 1,008 sampled ChatGP
    - the length is within the preset;
    - no cloned meme, catchphrase or character;
    - nothing mean-spirited about real groups.
-7. **Stage.** Convert lines into `rig2d` actions or `scene3d` shots and actions, with SFX on contact frames.
+7. **Stage.** Convert lines into `scene3d` shots and actions, with SFX on contact frames (2D `rig2d` skits are retired).
 8. **Human gate.** Show the premise, the script and the frame-0 preview still, then render.
 
 ## Example skeletons (structures, not scripts)

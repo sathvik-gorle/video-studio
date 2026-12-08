@@ -3,7 +3,7 @@
 A video studio that runs on your own Mac. It turns a topic, a pile of class notes, a research paper or a slide deck into a finished, narrated, animated MP4.
 
 - **Narration:** Kokoro, a local text-to-speech voice.
-- **Visuals:** an HTML runtime with about 40 visual types, including equations, plots, code traces, Manim clips, 3D models, 2D character skits and low-poly 3D scenes.
+- **Visuals:** an HTML runtime with about 40 visual types, including equations, plots, code traces, Manim clips, 3D models and low-poly 3D scenes.
 - **Finishing:** captions and an original music bed are added, and every render goes through an automatic QA check.
 
 **Who directs.** When Claude Code is available, Claude is the director: it plans, writes the script, picks the visuals, looks at the frames, fixes them and renders. When Claude Code is not available, a local model (through Ollama) runs the same pipeline with `studio auto`. Your feedback is stored once and used by both.
@@ -49,15 +49,15 @@ In Claude Code, ask in plain words, or use a slash command (Claude Code may show
 | A class review or exam cram, up to an hour | `/review ~/Courses/CIS1200/lectures 45 minutes, midterm 2` | `vs "45 minute midterm review" ~/Courses/CIS1200/lectures --minutes 45 --mode lecture` |
 | A paper explainer, 3Blue1Brown style | `/paper 1706.03762` | `vs "explain this paper" 1706.03762 --mode paper` |
 | Slides → narrated walkthrough | `/slides ~/Desktop/deck.pdf` | `vs "narrate my deck" ~/Desktop/deck.pdf --mode slides` |
-| A Short, educational or for fun | `/short stick-skit: my roommate labels every shelf in the fridge` | `vs "my roommate labels every shelf in the fridge" --mode short --style stick-skit` |
+| A Short, educational or for fun | `/short rule-town-3d: my roommate labels every shelf in the fridge` | `vs "my roommate labels every shelf in the fridge" --mode short --style rule-town-3d` |
 
 - Run `vs` with no arguments to record a voice prompt (press Enter to stop). It transcribes the recording and starts.
 - `vs memo.m4a` transcribes a voice memo.
 - Finished videos land in `~/VideoStudio/projects/<date>-<name>/out/`: the MP4, an `.srt`, a thumbnail and `chapters.txt` (YouTube chapter timestamps).
 
 **Shorts presets:**
-- Educational: `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts`, `myth-fact`, `paper-in-60`, `map-history`, `stick-scenario`, `two-voice`.
-- For fun: `rule-town-3d` ("In this town…" low-poly stories), `in-my-x-deadpan`, `stick-skit`, `stick-action`, `pov-skit`, `object-faces`, `text-story`, `diorama-loop`, `day-in-life-parody`, `ranking-gag`, `rhythm-loop`.
+- Educational: `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts`, `myth-fact`, `paper-in-60`, `map-history`, `two-voice`.
+- For fun: `rule-town-3d` ("In this town…" low-poly stories), `object-faces`, `text-story`, `diorama-loop`, `day-in-life-parody`, `ranking-gag`, `rhythm-loop`.
 
 Comedy shorts start from *your* premise: the studio doesn't invent jokes from nothing.
 

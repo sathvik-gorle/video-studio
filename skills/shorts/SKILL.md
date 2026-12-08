@@ -1,6 +1,6 @@
 ---
 name: shorts
-description: Make vertical Shorts, Reels or TikToks (8-90 s, 1080x1920) with the local Video Studio engine - educational shorts (one idea explained, guess-then-reveal, algorithm races, visual proofs, myth vs fact, one paper in 60 s) and for-fun shorts (stick-figure skits, "in this town" low-poly 3D rule stories, objects with faces, text-message stories, cozy diorama loops, day-in-the-life parodies). Use when the user asks for a short, reel, TikTok, vertical video, skit, meme video, loop or animated story.
+description: Make vertical Shorts, Reels or TikToks (8-90 s, 1080x1920) with the local Video Studio engine - educational shorts (one idea explained, guess-then-reveal, algorithm races, visual proofs, myth vs fact, one paper in 60 s) and for-fun shorts ("in this town" low-poly 3D rule stories, objects with faces, text-message stories, cozy diorama loops, day-in-the-life parodies). Use when the user asks for a short, reel, TikTok, vertical video, skit, meme video, loop or animated story.
 ---
 
 # Shorts
@@ -21,7 +21,6 @@ This skill runs the **video-studio** loop (read its SKILL.md for the commands) w
 | `myth-fact` | a common belief is wrong |
 | `paper-in-60` | the user hands over a paper |
 | `map-history` | history or geography |
-| `stick-scenario` | psychology, life situations |
 | `two-voice` | a confused character and an explainer |
 
 **Entertainment** (details in [entertainment.md](references/entertainment.md); comedy writing in [comedy.md](references/comedy.md)):
@@ -29,16 +28,14 @@ This skill runs the **video-studio** loop (read its SKILL.md for the commands) w
 | Preset | When |
 |---|---|
 | `rule-town-3d` | "In this town…" / "In my town" stories, low-poly 3D |
-| `in-my-x-deadpan` | "In my school…" deadpan vignettes |
-| `stick-skit` | a relatable two-character skit |
-| `stick-action` | a wordless fight or chase |
-| `pov-skit` | "POV: …" |
 | `object-faces` | an everyday object with a face, ranting |
 | `text-story` | a story told in chat bubbles |
 | `diorama-loop` | a cozy wordless loop |
 | `day-in-life-parody` | "a day in the life of a…" |
 | `ranking-gag` | "top 5", where #1 subverts |
 | `rhythm-loop` | shapes hitting the beats of an original track |
+
+**Retired:** the 2D stick-figure presets (`stick-skit`, `stick-action`, `stick-scenario`, `pov-skit`, `in-my-x-deadpan`) and the `rig2d` visual type were cut for quality. Do not offer or write them; for a character story use `inkstory` (true stories), `duo` (two-voice explainers) or a low-poly preset (`studio auto --mode short --style <preset>`). Old projects that already use `rig2d` still render.
 
 The full beat sheets, timings, voices and caption styles are in `docs/research/shorts-presets.json` and `shorts-entertainment-presets.json` in this repository. The references here carry what you need.
 
@@ -70,7 +67,7 @@ The full beat sheets, timings, voices and caption styles are in `docs/research/s
 - Use `"captionStyle": "karaoke"` or `"minimal"` when the visual needs room (proofs, maps, papers), and `"speaker"` for dialogue.
 - For skits that cut on the punch, replace `"loop": true` with `"end": "cut"`.
 - Multi-voice: a top-level `"cast": {"pip": "am_puck", "dot": "af_bella"}` and scene `"lines": [{"who": "pip", "say": "…"}]`.
-- Field details for `rig2d`, `scene3d` and `chat`: [spec.md](../video-studio/references/spec.md). Two worked skits and two 3D examples: [visual-library.md](../video-studio/references/visual-library.md) (sections "Shorts…").
+- Field details for `scene3d` and `chat`: [spec.md](../video-studio/references/spec.md). A text story and two 3D examples: [visual-library.md](../video-studio/references/visual-library.md) (sections "Shorts…").
 
 ## 4. Steps
 

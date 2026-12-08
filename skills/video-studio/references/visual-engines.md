@@ -42,10 +42,11 @@ Use a template when a continuous transformation teaches the point:
 - **Steps:** `orbit` `focus` `explode` `section` `highlight` `label` `spin`. Recipes are in [visual-library.md](visual-library.md) under "3D scenes".
 - **If Sculta is missing or the script fails,** the scene falls back to a `statement`. The reason is in `logs/models/<scene>.log`.
 
-## 4. Characters and worlds (`rig2d`, `scene3d`, `chat`)
+## 4. Characters and worlds (`scene3d`, `chat`)
 
 - Mainly for entertainment shorts (see the **shorts** skill).
-- In long-form, a short `rig2d` cameo can dramatize a misconception (two characters arguing wrong vs right). Use at most one per chapter.
+- In long-form, a short `scene3d` cameo can dramatize a misconception (two characters arguing wrong vs right). Use at most one per chapter.
+- The 2D stick-figure type `rig2d` is retired (quality); never write new `rig2d` scenes. Old projects that have them still render.
 
 ## 5. `html` signature scenes
 

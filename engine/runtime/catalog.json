@@ -86,7 +86,7 @@
   },
   "loop": {
    "type": "boolean",
-   "desc": "Shorts: seamless loop. No fade-in/out; the last 0.4 s dissolves into frame 0 (one-scene rig2d videos blend poses back to the start)."
+   "desc": "Shorts: seamless loop. No fade-in/out; the last 0.4 s dissolves into frame 0 (one-scene rig2d videos from the retired 2D skit type blend poses back to the start)."
   },
   "safeZone": {
    "type": "boolean|string",
@@ -120,12 +120,17 @@
   "look": {
    "type": "string|object",
    "required": false,
-   "desc": "Default scene3d look for the whole video: ps2 | ps2-cutscene | ps1 | toy | toon (see scene3d.look)."
+   "desc": "Default scene3d look for the whole video: ps2 | ps2-cutscene | ps1 | toy | toon (see scene3d.look). Also ink (2D ink-outlined cast on cards in a painted, ink-lined 3D world; pairs with cameraStyle glide) | ink-sharp (ink without its lens blur)."
   },
   "frame": {
    "type": "string|object",
    "required": false,
    "desc": "Default scene3d inset frame for the whole video: '4:3' | '1:1' | '16:9' (see scene3d.frame)."
+  },
+  "cameraStyle": {
+   "type": "string",
+   "required": false,
+   "desc": "Default scene3d camera grammar for the whole video: glide (hard cuts on big jumps, 18-40 frame smootherstep glides centred on small ones, slow push-in on every hold, faster after the punch word, 4-5 degree rolls on some shots, 7-frame impact kicks). Default in ink worlds; see scene3d.cameraStyle."
   }
  },
  "types": [
@@ -2126,7 +2131,9 @@
     "spray",
     "group_photo",
     "enter",
-    "exit"
+    "exit",
+    "palms",
+    "count_fingers"
    ],
    "fields": {
     "set": {
@@ -2137,7 +2144,7 @@
     "cast": {
      "type": "array",
      "required": false,
-     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video. Also: preset: hustler|ceo|intern|gymbro|podcaster|investor|barista|landlord|mom|dad|grandpa|grandma|cop|mayor|influencer|courier|chef|security|founder|guru|kid|professor|trader|analyst|dean|student|recruiter|banker|scientist|commuter (fills the look; own fields win); style: chunky|blocky|ps2 (ps2 = realistic ~7 heads, smooth, pair with look ps2); outfit: casual|dress|suit|blazer|tweed|sweater|quarterzip|hoodie|tracksuit|gym|finance|polo|turtleneck|streetwear|cardigan|longcoat|trench|labcoat|chef|barista|courier|security|cop; body also jacked|lanky|boss|intern; hair also slick|fade|manbun|pompadour|mohawk; hat also peaked|flatcap|fedora|headband|visor|snapback (backwards: true); accessory also chain|watch|earbuds|earpiece|headset|headphones|laptopbag|gymbag|lanyard|sash|thermalbag|stubble|goatee|chinstrap|fullbeard; items also coffee|shaker|energy|dumbbell|cash|cashcase|mic|marker|mindset|clipboard|carkeys; faces also smirk|rage|crying|sus|side_eye|sweat; kind also rat|goat|pigeon; idle: [phone|watch|scratch|tie|cuffs|sip|cross|behind|neckroll|lookaround|nod|shift] or 'none'. Unknown values fall back with a warning."
+     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video. Also: preset: hustler|ceo|intern|gymbro|podcaster|investor|barista|landlord|mom|dad|grandpa|grandma|cop|mayor|influencer|courier|chef|security|founder|guru|kid|professor|trader|analyst|dean|student|recruiter|banker|scientist|commuter (fills the look; own fields win); style: chunky|blocky|ps2 (ps2 = realistic ~7 heads, smooth, pair with look ps2); outfit: casual|dress|suit|blazer|tweed|sweater|quarterzip|hoodie|tracksuit|gym|finance|polo|turtleneck|streetwear|cardigan|longcoat|trench|labcoat|chef|barista|courier|security|cop; body also jacked|lanky|boss|intern; hair also slick|fade|manbun|pompadour|mohawk; hat also peaked|flatcap|fedora|headband|visor|snapback (backwards: true); accessory also chain|watch|earbuds|earpiece|headset|headphones|laptopbag|gymbag|lanyard|sash|thermalbag|stubble|goatee|chinstrap|fullbeard; items also coffee|shaker|energy|dumbbell|cash|cashcase|mic|marker|mindset|clipboard|carkeys; faces also smirk|rage|crying|sus|side_eye|sweat; kind also rat|goat|pigeon; idle: [phone|watch|scratch|tie|cuffs|sip|cross|behind|neckroll|lookaround|nod|shift] or 'none'. Unknown values fall back with a warning. Duo: kind sidekick (aliases robot|bot|drone|assistant) is a floating screen-face robot that bobs and turns to whoever talks: {name, kind: sidekick, at, hover: metres (default 1.0), color, accent, glow, ring: true|false}. Its screen shows the expressions plus icons via a line's icon: ?|!|check|x|loading|$|heart|idea."
     },
     "crowd": {
      "type": "any",
@@ -2147,7 +2154,27 @@
     "castStyle": {
      "type": "string",
      "required": false,
-     "desc": "chunky (default) | blocky | ps2 — character style for every character in the scene's world (a character's own style wins)."
+     "desc": "chunky (default) | blocky | ps2 — character style for every character in the scene's world (a character's own style wins). Also faceted (flat-shaded triangulated low-poly with finger hands; aliases lowpoly|polygon|angular) — the duo host style. Also ink: hand-drawn 2D characters (pebble heads, noodle limbs, plum ink line, blinks, contact shadow) on camera-facing cards, driven by the same rig so every verb works; default in an ink-look world."
+    },
+    "narrator": {
+     "type": "string",
+     "required": false,
+     "desc": "Faces (F-FACE): which character's mouth the single narration voice drives in this scene (also video level). Without it voice-over moves no mouth; scenes with multi-voice `lines` always use each line's `who`. Only the speaker's mouth moves; listeners nod on stressed words."
+    },
+    "faceTrack": {
+     "type": "object",
+     "required": false,
+     "desc": "Faces (F-FACE), written by prebuild, not by hand: {v:1, hz:60, env:[0..100 ints, scene-local RMS envelope, noise-gated], spk:[[a, b, who]], vt:[ms], vd:[ms], vc:'XMFLSCAEOU codes'}. Validated on load (numbers and codes only); invalid data is ignored with a warning and the mouth falls back to word timing. Visemes come from phrase `phonemes` ([{p, t0, t1}] from the voice engine, or [{p, s, e}] scene-local, IPA or ARPAbet) or word `ph`, else a grapheme table."
+    },
+    "cameraStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "glide: the camera grammar of the ink shorts (cuts on big jumps, otherwise 18-40 frame glides centred on the cut; every hold creeps in 0.15-0.35%/frame, faster after a snap word; 4-5 degree rolls on some shots; impacts kick the frame for 7 frames). Default in an ink world; set on the scene that starts a world (or video level). Reactions cued to a word land 2 frames early in ink worlds (visual.lead: 0-3 frames)."
+    },
+    "lead": {
+     "type": "number",
+     "required": false,
+     "desc": "Frames (0-3) that cued actions land before their word. Default 2 in an ink world, else 0."
     },
     "shots": {
      "type": "array",
@@ -2162,7 +2189,7 @@
     "stickers": {
      "type": "array",
      "required": false,
-     "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]."
+     "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]. Duo: style sticker = tilted rounded-rect slap sticker with overshoot pop, coloured by tone: yes|no|fact|money|warning; placed off faces; cue to a word."
     },
     "loop": {
      "type": "any",
@@ -2182,7 +2209,7 @@
     "look": {
      "type": "string|object",
      "required": false,
-     "desc": "Picture look of the 3D: ps2 (early-2000s console: low internal res x3 hard pixels, vertex lighting, tiny procedural textures, light dither, blob shadows, fog) | ps2-cutscene (softer, muted, bilinear) | ps1 (wobble, affine swim, heavy dither) | toy (glossy plastic toys) | toon (default) | {base, pixel 1-8, jitter, affine, levels, dither, sat, gamma, lift, grade: warm|cool|neutral|green|sunset|night|sepia|[r,g,b], tex, fog, soft, smooth, grain, scanlines, scanAlpha}. Set on the scene that starts a world (or video level); later scenes may change only picture fields. Robust for local: the strings ps2, ps1, toy."
+     "desc": "Picture look of the 3D: ps2 (early-2000s console: low internal res x3 hard pixels, vertex lighting, tiny procedural textures, light dither, blob shadows, fog) | ps2-cutscene (softer, muted, bilinear) | ps1 (wobble, affine swim, heavy dither) | toy (glossy plastic toys) | toon (default) | {base, pixel 1-8, jitter, affine, levels, dither, sat, gamma, lift, grade: warm|cool|neutral|green|sunset|night|sepia|[r,g,b], tex, fog, soft, smooth, grain, scanlines, scanAlpha}. Set on the scene that starts a world (or video level); later scenes may change only picture fields. Robust for local: the strings ps2, ps1, toy. Also ink (painted brush textures, world ink outline from depth, painted sky, lens blur focused on the subject's eyes on close/medium shots, bloom, grade; the cast defaults to castStyle ink) | ink-sharp (no lens blur) | {base: 'ink', ink 0-3, bloom 0-2, dof 0-2, contrast}."
     },
     "frame": {
      "type": "string|object",
@@ -2219,6 +2246,11 @@
      "type": "number",
      "required": false,
      "desc": "0–1 background life (traffic, birds, clouds, sway, blinking signals, scrolling screens, fans, treadmills, ripples, steam, leaves, trains/planes). Default 0.85; 0 = still. Loop-safe. Also accepted on set."
+    },
+    "lines": {
+     "type": "array",
+     "required": false,
+     "desc": "Duo dialogue (put on the SCENE, next to say; one line per scene keeps the set and cast continuous across scenes): [{who, say, emote: neutral|happy|skeptical|shocked|smug|thinking|laugh|sad|angry, gesture: palms|point|count|facepalm|shrug|wave|nod|think|cheer, count: n, react: emote for the listener, icon (sidekick), sticker: 'TEXT' | {text, tone, cue: '<word>'}}]. The camera runs shot/reverse-shot on a 75° line with push-ins and reaction cutaways. Build with engine/director/duo.py make_spec."
     }
    },
    "example": {
@@ -2470,138 +2502,13 @@
      "<stall> stall",
      "market",
      "playground"
-    ]
-   }
-  },
-  {
-   "type": "rig2d",
-   "use_for": "Shorts: hand-drawn 2D character skits (stick figures, bean/shape people, objects with faces). A set, a cast and a list of verb actions; timing comes from the voice. See spec.md 'rig2d'.",
-   "robust_for_local": true,
-   "robust_verbs": [
-    "say",
-    "walk_to",
-    "enter",
-    "exit",
-    "turn",
-    "react",
-    "emote",
-    "point",
-    "wave",
-    "shrug",
-    "facepalm",
-    "cheer",
-    "nod",
-    "jump",
-    "fall",
-    "get_up",
-    "sit",
-    "pick_up",
-    "throw",
-    "hit",
-    "sticker",
-    "cut",
-    "push_in",
-    "pull_out"
-   ],
-   "fields": {
-    "set": {
-     "type": "string",
-     "required": false,
-     "desc": "void | room | bedroom | classroom | office | street | park | kitchen | stage (or {kind, bg, floor, pieces:[{kind, x}]})."
-    },
-    "cast": {
-     "type": "array",
-     "required": true,
-     "desc": "[{id, name, style: stick|flat|bean|shape|toaster|mug|phone|plant|egg|toast|box|clock|sock|lamp, color, x (-300..300 or left|center|right|off_left|off_right), expression, hat: cap|beanie|top|party|bow|headband|crown, hair: spiky|bun|curly|swoop|bob|long|ponytail|mohawk|tuft, glasses: round|square|shades, mustache, tie, scarf, walk: bouncy|sluggish|stiff, scale, voice}]. 1-3 characters read best."
-    },
-    "props": {
-     "type": "array",
-     "required": false,
-     "desc": "[{id, kind: phone|mug|ball|sign|book|bag|umbrella|stick|laptop|sandwich|pizza|banana|peel|cake|flower|gift|pillow|paper|balloon|coffee|crust|remote|key, x, y | held_by}]."
-    },
-    "actions": {
-     "type": "array",
-     "required": true,
-     "desc": "[{who, do, ...args}] in story order. Lines (`say`) are matched to the narration words, so each action lands on the voice. Anchor with cue:'<word>' or at:<s>. Also accepted: 'pip.walk_to(120)' strings. Unknown verbs play a small beat and warn."
-    },
-    "continue": {
-     "type": "boolean",
-     "required": false,
-     "desc": "Carry cast, set, props and final positions/postures from the previous rig2d scene."
-    },
-    "camera": {
-     "type": "string",
-     "required": false,
-     "desc": "Default framing: wide (auto, follows the cast) — camera actions override."
-    },
-    "fps": {
-     "type": "number",
-     "required": false,
-     "desc": "Character frame rate (default 15 = animated on twos; 30 = smooth)."
-    },
-    "captions": {
-     "type": "boolean",
-     "required": false,
-     "desc": "false hides captions for this scene."
-    }
-   },
-   "example": {
-    "type": "rig2d",
-    "set": "kitchen",
-    "cast": [
-     {
-      "id": "pip",
-      "style": "stick",
-      "hat": "cap",
-      "color": "#e4572e",
-      "x": 150
-     },
-     {
-      "id": "dot",
-      "style": "stick",
-      "hair": "bun",
-      "x": -120,
-      "expression": "bored"
-     }
     ],
-    "props": [
-     {
-      "id": "slice",
-      "kind": "pizza",
-      "x": -250,
-      "y": 138
-     }
-    ],
-    "actions": [
-     {
-      "who": "pip",
-      "do": "say",
-      "text": "Nobody touches the last slice."
-     },
-     {
-      "who": "pip",
-      "do": "point",
-      "target": "slice"
-     },
-     {
-      "who": "dot",
-      "do": "say",
-      "text": "Relax."
-     },
-     {
-      "who": "pip",
-      "do": "walk_to",
-      "x": -40
-     },
-     {
-      "who": "pip",
-      "do": "fall"
-     },
-     {
-      "who": "dot",
-      "do": "react",
-      "emotion": "shock"
-     }
+    "studio_night": [
+     "host chair",
+     "bot spot",
+     "standing spot",
+     "window",
+     "shelf"
     ]
    }
   },
@@ -2679,6 +2586,897 @@
       "text": "we had to make slides?",
       "zoom": true
      }
+    ]
+   }
+  },
+  {
+   "type": "algo_array",
+   "use_for": "Search / sort over an array with pointers, compares, swaps, discarded ranges (math shorts, chalk theme).",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "values": {
+     "type": "array",
+     "required": true,
+     "desc": "≤ 16 numbers (≤ 9 for sorts)"
+    },
+    "algo": {
+     "type": "string",
+     "required": true,
+     "desc": "binary_search | linear_search | bubble_sort | selection_sort | insertion_sort | two_pointer | partition | kadane"
+    },
+    "target": {
+     "type": "number",
+     "required": false,
+     "desc": "search target / pair sum"
+    },
+    "view": {
+     "type": "string",
+     "required": false,
+     "desc": "cells | bars"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "algo_array",
+    "title": "Binary Search",
+    "subtitle": "halve it until it's found",
+    "values": [
+     3,
+     8,
+     15,
+     21,
+     30,
+     42,
+     57,
+     67,
+     88,
+     91
+    ],
+    "algo": "binary_search",
+    "target": 67,
+    "span": [
+     0,
+     0.5
+    ]
+   }
+  },
+  {
+   "type": "num_grid",
+   "use_for": "Grid of numbers with mark / cross / circle passes: sieve, fizzbuzz, squares, pascal (mod 2), dice sums, coin flips, multiples.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "mode": {
+     "type": "string",
+     "required": true,
+     "desc": "sieve | fizzbuzz | squares | pascal | dice | flips | multiples"
+    },
+    "n": {
+     "type": "number",
+     "required": false,
+     "desc": "how many numbers (≤ 400)"
+    },
+    "cols": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "k": {
+     "type": "array",
+     "required": false,
+     "desc": "multiples: the step sizes"
+    },
+    "rows": {
+     "type": "number",
+     "required": false,
+     "desc": "pascal rows"
+    },
+    "target": {
+     "type": "number",
+     "required": false,
+     "desc": "dice: the sum to count"
+    },
+    "seed": {
+     "type": "number",
+     "required": false,
+     "desc": "flips"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "num_grid",
+    "title": "Sieve of Eratosthenes",
+    "subtitle": "cross out multiples, primes survive",
+    "mode": "sieve",
+    "n": 100
+   }
+  },
+  {
+   "type": "descent",
+   "use_for": "Gradient descent on a 2D bowl: contour ellipses, stepping point, path, loss readout and inset.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "a": {
+     "type": "number",
+     "required": false,
+     "desc": "curvature along the long axis"
+    },
+    "b": {
+     "type": "number",
+     "required": false,
+     "desc": "curvature across"
+    },
+    "rot": {
+     "type": "number",
+     "required": false,
+     "desc": "radians"
+    },
+    "lr": {
+     "type": "number",
+     "required": false,
+     "desc": "learning rate"
+    },
+    "momentum": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "start": {
+     "type": "array",
+     "required": false,
+     "desc": "[x, y]"
+    },
+    "iters": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "range": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "descent",
+    "title": "Gradient Descent",
+    "subtitle": "how a model learns",
+    "a": 1,
+    "b": 6,
+    "rot": 0.5,
+    "lr": 0.13,
+    "start": [
+     -2.4,
+     1.3
+    ],
+    "iters": 12
+   }
+  },
+  {
+   "type": "linmap",
+   "use_for": "Grid and basis vectors moving under a 2×2 matrix; determinant area, eigen-lines, composition.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "matrix": {
+     "type": "array",
+     "required": true,
+     "desc": "[[a, b], [c, d]]"
+    },
+    "matrices": {
+     "type": "array",
+     "required": false,
+     "desc": "applied in order (composition)"
+    },
+    "show": {
+     "type": "array",
+     "required": false,
+     "desc": "det, eigen"
+    },
+    "vector": {
+     "type": "array",
+     "required": false,
+     "desc": "[x, y] tracked vector"
+    },
+    "range": {
+     "type": "number",
+     "required": false,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "linmap",
+    "title": "What a Matrix Does",
+    "subtitle": "watch where î and ĵ land",
+    "matrix": [
+     [
+      1,
+      1
+     ],
+     [
+      0,
+      1
+     ]
+    ],
+    "show": [
+     "det"
+    ]
+   }
+  },
+  {
+   "type": "circle_fn",
+   "use_for": "Unit circle with a rotating point, angle arc, cos / sin projections, optional sine wave trace, Euler readout.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "angles": {
+     "type": "array",
+     "required": true,
+     "desc": "stops: numbers or \"pi/2\" strings"
+    },
+    "wave": {
+     "type": "boolean",
+     "required": false,
+     "desc": "trace sin θ to the right"
+    },
+    "formula": {
+     "type": "string",
+     "required": false,
+     "desc": "euler"
+    },
+    "labels": {
+     "type": "string",
+     "required": false,
+     "desc": "complex | xy"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "circle_fn",
+    "title": "Euler's Formula",
+    "subtitle": "rotate by π radians",
+    "angles": [
+     0,
+     "pi/4",
+     "pi/2",
+     "pi"
+    ],
+    "formula": "euler",
+    "labels": "complex"
+   }
+  },
+  {
+   "type": "buckets",
+   "use_for": "Hash table with chaining: keys hash, fly into buckets, collide and chain; lookups walk a chain; resize rehashes.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "keys": {
+     "type": "array",
+     "required": true,
+     "desc": "≤ 24 short strings or ints"
+    },
+    "m": {
+     "type": "number",
+     "required": false,
+     "desc": "buckets (≤ 16)"
+    },
+    "hash": {
+     "type": "string",
+     "required": false,
+     "desc": "mod | sum | len | first"
+    },
+    "find": {
+     "type": "string",
+     "required": false,
+     "desc": "a key to look up at the end"
+    },
+    "resize": {
+     "type": "boolean",
+     "required": false,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "buckets",
+    "title": "Hash Collisions",
+    "subtitle": "two keys, one bucket",
+    "keys": [
+     "cat",
+     "dog",
+     "owl",
+     "emu",
+     "fox"
+    ],
+    "m": 5,
+    "hash": "sum",
+    "find": "emu"
+   }
+  },
+  {
+   "type": "graph_walk",
+   "use_for": "Small node-link graph walked by BFS / DFS / Dijkstra / topological sort, with queue/stack readout and final path.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "nodes": {
+     "type": "array",
+     "required": true,
+     "desc": "ids or {id, x, y} (x, y in %); missing positions are laid out by depth"
+    },
+    "edges": {
+     "type": "array",
+     "required": true,
+     "desc": "[a, b, w] or \"A-B:4\""
+    },
+    "algo": {
+     "type": "string",
+     "required": true,
+     "desc": "bfs | dfs | dijkstra | topo"
+    },
+    "start": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "target": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "directed": {
+     "type": "boolean",
+     "required": false,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "graph_walk",
+    "title": "Breadth-First Search",
+    "subtitle": "ring by ring",
+    "nodes": [
+     "A",
+     "B",
+     "C",
+     "D",
+     "E",
+     "F"
+    ],
+    "edges": [
+     "A-B",
+     "A-C",
+     "B-D",
+     "C-D",
+     "D-E",
+     "E-F"
+    ],
+    "algo": "bfs",
+    "start": "A",
+    "target": "F"
+   }
+  },
+  {
+   "type": "fn_plot",
+   "use_for": "Function curve with a moving point: tangent slopes, Riemann area, secant → tangent limit, Newton's method.",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "fn": {
+     "type": "string",
+     "required": true,
+     "desc": "math string (same safe parser as plot)"
+    },
+    "x": {
+     "type": "array",
+     "required": false,
+     "desc": "[a, b]"
+    },
+    "y": {
+     "type": "array",
+     "required": false,
+     "desc": "[c, d]"
+    },
+    "mode": {
+     "type": "string",
+     "required": false,
+     "desc": "tangent | area | secant | newton | trace"
+    },
+    "at": {
+     "type": "array",
+     "required": false,
+     "desc": "tangent/trace stops"
+    },
+    "from": {
+     "type": "number",
+     "required": false,
+     "desc": "area"
+    },
+    "to": {
+     "type": "number",
+     "required": false,
+     "desc": "area"
+    },
+    "ns": {
+     "type": "array",
+     "required": false,
+     "desc": "area: rectangle counts"
+    },
+    "x0": {
+     "type": "number",
+     "required": false,
+     "desc": "secant / newton start"
+    },
+    "hs": {
+     "type": "array",
+     "required": false,
+     "desc": "secant: shrinking h"
+    },
+    "iters": {
+     "type": "number",
+     "required": false,
+     "desc": "newton"
+    },
+    "label": {
+     "type": "string",
+     "required": false,
+     "desc": ""
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit step deltas instead of the generator (each may carry cap, read, note, cue, at, g)"
+    },
+    "readout": {
+     "type": "string",
+     "required": false,
+     "desc": "static readout when steps give none"
+    },
+    "caption": {
+     "type": "string",
+     "required": false,
+     "desc": "static state line when steps give none"
+    },
+    "motion": {
+     "type": "object",
+     "required": false,
+     "desc": "optional motion hints: {camera: follow|wide|off, emphasis: circumscribe|flash|focus|none, payoff: true (Flash + FocusOn + others recede after this scene's step), create: false (no draw-on intro)}; explicit steps may carry do: indicate|flash|circumscribe|focus|wiggle|transform. Step motions end on the narration word that names them (align: false opts out)."
+    }
+   },
+   "example": {
+    "type": "fn_plot",
+    "title": "The Derivative",
+    "subtitle": "slope at a single point",
+    "fn": "x^3 - 3x",
+    "x": [
+     -2.5,
+     2.5
+    ],
+    "mode": "tangent",
+    "at": [
+     -2,
+     -1,
+     0,
+     1,
+     2
     ]
    }
   }
@@ -2763,6 +3561,14 @@
    "look": "bold high-contrast black/white with one loud yellow, heavy condensed caps",
    "good_for": "shorts, hooks, punchy one-idea videos",
    "fonts": "Avenir Next Condensed Heavy"
+  },
+  {
+   "name": "chalk",
+   "mode": "dark",
+   "bg": "flat",
+   "look": "near-black, Computer Modern serif titles, thin coloured strokes with fixed meanings (blue structure, amber focus, green kept, coral discarded), mono readouts",
+   "good_for": "vertical math / CS shorts (mathshort types), 3Blue1Brown-tradition explainers",
+   "fonts": "KaTeX Main (Computer Modern) + SF Mono"
   }
  ],
  "theme_aliases": {
@@ -2771,7 +3577,6 @@
   "math": "slate",
   "finance": "ledger",
   "paper": "editorial",
-  "chalk": "chalkboard",
   "board": "chalkboard",
   "neon": "poster",
   "sport": "poster",
@@ -2780,7 +3585,8 @@
   "space": "lecture",
   "dark": "lecture",
   "code": "terminal",
-  "mono": "terminal"
+  "mono": "terminal",
+  "chalkdust": "chalk"
  },
  "backgrounds": [
   "flat",
@@ -2925,5 +3731,143 @@
    "good_for": "explainers"
   }
  ],
- "voice_notes": "Kokoro v1.0 (local). Blend two voices with 'am_michael+bm_george'. speed 0.95–1.1 sounds natural; shorts 1.08–1.12; hour-long lectures 0.98–1.02."
+ "voice_notes": "Kokoro v1.0 (local). Blend two voices with 'am_michael+bm_george'. speed 0.95–1.1 sounds natural; shorts 1.08–1.12; hour-long lectures 0.98–1.02.",
+ "retired_types": [
+  {
+   "type": "rig2d",
+   "retired": true,
+   "hidden": true,
+   "replaced_by": "inkstory",
+   "retired_note": "Retired 2026-12-07 for quality: 2D stick-figure / flat character skits are no longer offered to users or directors. The renderer stays (engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js) so existing specs still render; new character shorts use scene3d (inkstory, duo, the low-poly presets).",
+   "use_for": "Shorts: hand-drawn 2D character skits (stick figures, bean/shape people, objects with faces). A set, a cast and a list of verb actions; timing comes from the voice. See spec.md 'rig2d'.",
+   "robust_for_local": true,
+   "robust_verbs": [
+    "say",
+    "walk_to",
+    "enter",
+    "exit",
+    "turn",
+    "react",
+    "emote",
+    "point",
+    "wave",
+    "shrug",
+    "facepalm",
+    "cheer",
+    "nod",
+    "jump",
+    "fall",
+    "get_up",
+    "sit",
+    "pick_up",
+    "throw",
+    "hit",
+    "sticker",
+    "cut",
+    "push_in",
+    "pull_out"
+   ],
+   "fields": {
+    "set": {
+     "type": "string",
+     "required": false,
+     "desc": "void | room | bedroom | classroom | office | street | park | kitchen | stage (or {kind, bg, floor, pieces:[{kind, x}]})."
+    },
+    "cast": {
+     "type": "array",
+     "required": true,
+     "desc": "[{id, name, style: stick|flat|bean|shape|toaster|mug|phone|plant|egg|toast|box|clock|sock|lamp, color, x (-300..300 or left|center|right|off_left|off_right), expression, hat: cap|beanie|top|party|bow|headband|crown, hair: spiky|bun|curly|swoop|bob|long|ponytail|mohawk|tuft, glasses: round|square|shades, mustache, tie, scarf, walk: bouncy|sluggish|stiff, scale, voice}]. 1-3 characters read best."
+    },
+    "props": {
+     "type": "array",
+     "required": false,
+     "desc": "[{id, kind: phone|mug|ball|sign|book|bag|umbrella|stick|laptop|sandwich|pizza|banana|peel|cake|flower|gift|pillow|paper|balloon|coffee|crust|remote|key, x, y | held_by}]."
+    },
+    "actions": {
+     "type": "array",
+     "required": true,
+     "desc": "[{who, do, ...args}] in story order. Lines (`say`) are matched to the narration words, so each action lands on the voice. Anchor with cue:'<word>' or at:<s>. Also accepted: 'pip.walk_to(120)' strings. Unknown verbs play a small beat and warn."
+    },
+    "continue": {
+     "type": "boolean",
+     "required": false,
+     "desc": "Carry cast, set, props and final positions/postures from the previous rig2d scene."
+    },
+    "camera": {
+     "type": "string",
+     "required": false,
+     "desc": "Default framing: wide (auto, follows the cast) — camera actions override."
+    },
+    "fps": {
+     "type": "number",
+     "required": false,
+     "desc": "Character frame rate (default 15 = animated on twos; 30 = smooth)."
+    },
+    "captions": {
+     "type": "boolean",
+     "required": false,
+     "desc": "false hides captions for this scene."
+    }
+   },
+   "example": {
+    "type": "rig2d",
+    "set": "kitchen",
+    "cast": [
+     {
+      "id": "pip",
+      "style": "stick",
+      "hat": "cap",
+      "color": "#e4572e",
+      "x": 150
+     },
+     {
+      "id": "dot",
+      "style": "stick",
+      "hair": "bun",
+      "x": -120,
+      "expression": "bored"
+     }
+    ],
+    "props": [
+     {
+      "id": "slice",
+      "kind": "pizza",
+      "x": -250,
+      "y": 138
+     }
+    ],
+    "actions": [
+     {
+      "who": "pip",
+      "do": "say",
+      "text": "Nobody touches the last slice."
+     },
+     {
+      "who": "pip",
+      "do": "point",
+      "target": "slice"
+     },
+     {
+      "who": "dot",
+      "do": "say",
+      "text": "Relax."
+     },
+     {
+      "who": "pip",
+      "do": "walk_to",
+      "x": -40
+     },
+     {
+      "who": "pip",
+      "do": "fall"
+     },
+     {
+      "who": "dot",
+      "do": "react",
+      "emotion": "shock"
+     }
+    ]
+   }
+  }
+ ]
 }

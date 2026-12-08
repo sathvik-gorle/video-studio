@@ -125,85 +125,18 @@ Use one when seeing the object in depth is part of the lesson: how gears mesh, w
           {"action":"orbit","el":40,"zoom":1.2,"cue":"closer"}]}
 ```
 
-## Shorts: skits, vignettes and text stories (`rig2d`, `chat`)
+## Shorts: text stories (`chat`) and character comedy
 For-fun vertical shorts. Characters are original and drawn by code: never copy a creator's characters, a game's sprites or a brand.
 
-- **Formats.** Two-person skit (setup → escalation ×2 → turn → tag). "In my X era" vignette (one object or character, deadpan, 3–4 lines). POV (`"POV: …"` as a `text` card, then the scene). An object with feelings (style `toaster`, `mug`, `plant`…). A text story (`chat`). A ranking gag (`rank`, or a `rig2d` with `sticker` text numbers).
+- **Characters are `scene3d` now.** The 2D stick-figure skit type (`rig2d`) was retired for quality on 2026-12-07; do not write new `rig2d` scenes (old projects that have them still render). Character comedy uses `scene3d` (the low-poly presets, or `"look": "ink"` for a hand-drawn cartoon feel); a true story uses the `inkstory` style; a two-voice explainer uses `duo`. The worked 3D examples are below.
 - **Comedy timing.**
-  - Each beat gets its own scene, joined with `continue: true`.
+  - Each beat gets its own scene.
   - Before the punchline: `pause` 0.3–0.6 s.
   - After it: hold the reaction 1–1.5 s, then cut. The video ends on a cut.
-  - The funny word goes last in its line, and the camera hits it: `cut`/`push_in` with `"cue": "<word>"`.
-- **Sound.** Add `"sfx": {"auto": true}`. Steps, thuds, bonks and whooshes land on the frame by themselves. Add at most 2–3 hero stingers (`boing`, `record_scratch`, `sad_trombone`) with `cue`, and do not stack them.
-- **Voices.** Give each character a Kokoro voice in a top-level `cast`, and write the narration as `lines`. The `say` actions use the same text, so the bubbles, lip-flap and speaker-coloured captions follow the right person.
-- **Captions.** Use `"captionStyle": "pop"`. Preview once with `"safeZone": true` to check that no bubble or face sits under the platform UI.
-- **Local models.** Stick to the bold verbs in spec.md: `say`, `walk_to`, `enter`, `exit`, `turn`, `react`, `emote`, the common gestures, `jump`, `fall`, `get_up`, `sit`, `pick_up`, `throw`, `hit`, `sticker`, and the camera verbs `cut`, `push_in` and `pull_out`. Use 1–3 characters and fewer than 12 actions per scene.
-
-### Example skit 1: "The Last Slice" (two voices, a fall, a punchline beat; ~32 s)
-```json
-{"title":"The Last Slice","format":"vertical","theme":"swiss","voice":{"voice":"am_puck","speed":1.05},
- "cast":{"pip":"am_puck","dot":"af_bella"},"turnGap":0.22,"music":{"mood":"upbeat","volume":0.08},
- "captionStyle":"pop","sfx":{"auto":true},"transition":"cut",
- "scenes":[
-  {"lines":[{"who":"pip","say":"Okay. House rule."},{"who":"pip","say":"Nobody touches the last slice."},
-            {"who":"dot","say":"Relax, I'm not even hungry."},{"who":"pip","say":"Good. Because I have been thinking about that slice all day."},
-            {"who":"dot","say":"You've been thinking about pizza since breakfast?"},{"who":"pip","say":"Since last Tuesday."},
-            {"who":"pip","say":"I named it."},{"who":"dot","say":"You named the pizza."},{"who":"pip","say":"Gerald."}],
-   "pause":4.0,
-   "visual":{"type":"rig2d","set":"kitchen",
-    "cast":[{"id":"pip","name":"Pip","style":"stick","color":"#e4572e","hat":"cap","x":105},
-            {"id":"dot","name":"Dot","style":"stick","color":"#2e86ab","hair":"bun","x":-105,"expression":"bored"}],
-    "props":[{"id":"slice","kind":"pizza","x":-205,"y":138},{"id":"peel","kind":"peel","held_by":"dot"}],
-    "actions":[
-     {"who":"pip","do":"say","text":"Okay. House rule."},{"who":"pip","do":"point","target":"slice"},
-     {"who":"pip","do":"say","text":"Nobody touches the last slice."},
-     {"who":"dot","do":"say","text":"Relax, I'm not even hungry."},{"who":"dot","do":"drop"},
-     {"who":"pip","do":"say","text":"Good. Because I have been thinking about that slice all day."},
-     {"who":"pip","do":"emote","emotion":"in_love"},{"who":"dot","do":"react","emotion":"confused"},
-     {"who":"dot","do":"say","text":"You've been thinking about pizza since breakfast?"},
-     {"who":"pip","do":"say","text":"Since last Tuesday."},{"who":"pip","do":"say","text":"I named it."},{"who":"pip","do":"nod"},
-     {"who":"dot","do":"say","text":"You named the pizza."},{"who":"dot","do":"facepalm"},
-     {"who":"pip","do":"say","text":"Gerald."},{"who":"pip","do":"cheer"},
-     {"who":"pip","do":"walk_to","x":-35},{"who":"pip","do":"fall","dir":"back"},
-     {"who":"dot","do":"react","emotion":"shock"}]}},
-  {"lines":[{"who":"dot","say":"You okay?"},{"who":"pip","say":"Totally fine."},{"who":"pip","say":"I meant to do that."}],
-   "pause":1.9,
-   "visual":{"type":"rig2d","continue":true,"actions":[
-     {"who":"dot","do":"say","text":"You okay?"},{"who":"pip","do":"say","text":"Totally fine."},
-     {"who":"pip","do":"say","text":"I meant to do that."},{"who":"pip","do":"thumbs_up"},
-     {"who":"dot","do":"emote","emotion":"smug"},{"who":"dot","do":"pick_up","prop":"slice"},{"who":"dot","do":"turn","to":"pip"}]}},
-  {"lines":[{"who":"dot","say":"Don't worry. I saved you the crust."},{"who":"pip","say":"Goodbye, Gerald."}],
-   "pause":1.3,
-   "visual":{"type":"rig2d","continue":true,"actions":[
-     {"who":"dot","do":"say","text":"Don't worry. I saved you the crust."},
-     {"who":"camera","do":"push_in","on":"dot","cue":"saved"},
-     {"who":"dot","do":"throw","prop":"crust","target":"pip","cue":"crust"},
-     {"who":"camera","do":"cut","shot":"close","on":"pip","cue":"Goodbye"},
-     {"who":"pip","do":"say","text":"Goodbye, Gerald."},{"who":"pip","do":"emote","emotion":"deadpan"}]}}]}
-```
-
-### Example skit 2: "Toaster Has Notes" (an object with feelings, deadpan vignette; ~14 s)
-```json
-{"title":"Toaster Has Notes","format":"vertical","theme":"swiss","voice":"am_michael",
- "music":{"mood":"upbeat","volume":0.07},"captionStyle":"pop","sfx":{"auto":true},"transition":"cut",
- "scenes":[
-  {"say":"In my toaster era. Bread goes in. Bread comes out. Nobody says thank you.","pause":0.5,
-   "visual":{"type":"rig2d","set":"kitchen",
-    "cast":[{"id":"tosti","name":"Tosti","style":"toaster","color":"#c9d1d9","x":0,"expression":"deadpan"},
-            {"id":"mug","style":"mug","color":"#f4a259","x":210,"expression":"bored","scale":0.7}],
-    "actions":[{"who":"camera","do":"push_in","on":"tosti","cue":"era"},
-     {"who":"tosti","do":"say","text":"In my toaster era."},{"who":"tosti","do":"say","text":"Bread goes in."},
-     {"who":"tosti","do":"jump"},{"who":"tosti","do":"say","text":"Bread comes out."},{"who":"camera","do":"pull_out"},
-     {"who":"tosti","do":"say","text":"Nobody says thank you."},{"who":"mug","do":"look_at","target":"tosti"},
-     {"who":"tosti","do":"react","emotion":"sad"}]}},
-  {"say":"Not the butter. Not the jam. Tuesday, someone said wow. To the jam.","pause":1.4,
-   "visual":{"type":"rig2d","continue":true,"actions":[
-     {"who":"tosti","do":"say","text":"Not the butter."},{"who":"tosti","do":"shake_head"},
-     {"who":"tosti","do":"say","text":"Not the jam."},{"who":"tosti","do":"say","text":"Tuesday, someone said wow."},
-     {"who":"tosti","do":"react","emotion":"in_love"},{"who":"camera","do":"snap_zoom","on":"tosti","cue":"To"},
-     {"who":"tosti","do":"say","text":"To the jam."},{"who":"tosti","do":"emote","emotion":"deadpan"},
-     {"who":"mug","do":"sticker","kind":"sweat"}]}}]}
-```
+  - The funny word goes last in its line, and the camera hits it (a shot change with `"cue": "<word>"`).
+- **Sound.** Add `"sfx": {"auto": true}`. Add at most 2–3 hero stingers (`boing`, `record_scratch`, `sad_trombone`) with `cue`, and do not stack them.
+- **Voices.** Give each character a Kokoro voice in a top-level `cast`, and write the narration as `lines`, so speaker-coloured captions follow the right person.
+- **Captions.** Use `"captionStyle": "pop"`. Preview once with `"safeZone": true` to check that nothing important sits under the platform UI.
 
 ### Text story (`chat`)
 Structure: a hook message, rising exchanges, a typing pause, then the twist with `"zoom": true`. Voice each sender with `cast` + `lines`. Messages appear as they are spoken, and the typing dots fill the gaps between them.

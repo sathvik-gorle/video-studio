@@ -12,6 +12,8 @@
   studio models [list|pull [name]|use <strong> [<fast>]]
 
 Progress on stdout: `[[progress]] {"stage":…,"pct":…,"msg":…}`; last line `[[done]] {"project":…,"video":…}`.
+Batches (shorts): per item `[[item]]` … `[[done]]` (one per made item), `[[skipped]] {"i","n","topic","reason"}` for an item
+that was refused (no sources, false premise, unsupported claims after repair) and a final `[[summary]] {...}` (not `[[done]]`).
 """
 import json
 import os
@@ -26,6 +28,7 @@ ENGINE = Path(__file__).resolve().parent.parent
 if str(ENGINE) not in sys.path:
     sys.path.insert(0, str(ENGINE))
 
+from director import facts as FX  # noqa: E402
 from director import llm as llmmod  # noqa: E402
 from director.pipeline import STAGES, Director  # noqa: E402
 
@@ -42,6 +45,30 @@ def fail(msg, code=1):
     say("[[error]] " + json.dumps({"msg": msg}))
     print("[studio] ERROR:", msg, file=sys.stderr, flush=True)
     sys.exit(code)
+
+
+RETIRED_TYPES = {"rig2d"}  # 2D stick-figure skits: cut for quality (2026-12-07); old specs still render
+
+
+def retired_styles():
+    """{short preset id: replacement} for presets moved to "retired_presets" in docs/research/shorts*-presets.json."""
+    out = {}
+    for fn in ("shorts-presets.json", "shorts-entertainment-presets.json"):
+        try:
+            d = json.loads((ENGINE.parent / "docs" / "research" / fn).read_text())
+        except Exception:
+            continue
+        for p in d.get("retired_presets") or []:
+            if isinstance(p, dict) and isinstance(p.get("id"), str):
+                out[p["id"]] = p.get("replaced_by") if isinstance(p.get("replaced_by"), str) else "inkstory"
+    return out
+
+
+def check_not_retired(style):
+    rep = retired_styles().get(style or "")
+    if rep:
+        fail(f"--style {style} is a retired style: 2D stick-figure shorts were cut for quality. "
+             f"Try --style {rep} (true stories) or a low-poly preset such as rule-town-3d.")
 
 
 def guess_mode(prompt, sources):
@@ -135,10 +162,36 @@ def style_options(args, block):
             o.pop("speed")
     if o.get("accent") and not re.match(r"^#[0-9a-fA-F]{6}$", str(o["accent"])):
         o.pop("accent")
+    if o.get("visual_bias"):  # a retired visual type (rig2d) is never favoured; warn and drop it
+        raw = o["visual_bias"] if isinstance(o["visual_bias"], list) else str(o["visual_bias"]).split(",")
+        vb = [str(x).strip() for x in raw if str(x).strip()]
+        gone = [x for x in vb if x in RETIRED_TYPES]
+        if gone:
+            say(f"[director] warning: {', '.join(gone)} is a retired visual type (2D stick figures, cut for quality); ignored")
+            vb = [x for x in vb if x not in RETIRED_TYPES]
+            if vb:
+                o["visual_bias"] = ",".join(vb)
+            else:
+                o.pop("visual_bias")
     return o
 
 
 # ----------------------------------------------------------------------------- handlers
+def skipped(i, n, topic, reason, pd):
+    """A refused/unusable item: an explicit per-item line (the app shows it as skipped with the reason) + a terminal progress event."""
+    say("[[skipped]] " + json.dumps({"i": i, "n": n, "topic": topic, "reason": str(reason)[:400], **({"project": str(pd)} if pd else {})}))
+    say("[[progress]] " + json.dumps({"short": i, "of": n, "stage": "skipped", "pct": 100, "msg": str(reason)[:160]}))
+
+
+def story_opts(args):
+    """--quality / --writer (> prefs.json llm.quality / llm.writer) and the staged story pipeline switch."""
+    p = (llmmod.load_prefs().get("llm") or {})
+    q = args.quality or str(p.get("quality") or "best").lower()
+    w = args.writer or str(p.get("writer") or "local").lower()
+    return {"quality": q if q in ("default", "best") else "best", "writer": w if w in ("local", "claude") else "local",
+            "story": not args.no_story, "allow_short": args.allow_short}
+
+
 def cmd_lowpoly(args, prompt):
     """Low-poly shorts on command: N distinct shorts, each its own project, sequentially (director/lowpoly.py)."""
     from director import lowpoly as LP
@@ -171,7 +224,7 @@ def cmd_lowpoly(args, prompt):
     cast_voices = [x.strip() for x in (args.cast or "").split(",") if x.strip()]
     opts = {"music": (re.sub(r"[^a-z0-9_]", "", args.music.lower()) or None) if args.music else None, "look": args.look, "cast_voices": cast_voices, "short_style": style, "premise": seed, "seconds": args.seconds, "series": args.series, "role": role,
             "punchup": args.punchup or "off", "dry_run": args.dry_run, "voice": args.voice, "speed": args.speed,
-            "caption_style": args.caption_style, "unload": False}
+            "caption_style": args.caption_style, "unload": False, **story_opts(args)}
     stamp = time.strftime("%Y-%m-%d-")
     plan_dir = HOME / "batches" / (stamp + style + time.strftime("-%H%M%S"))
     planner = LP.LowPoly(plan_dir, opts, llm, out=say, vocab=vocab)
@@ -196,6 +249,10 @@ def cmd_lowpoly(args, prompt):
             video, spec = d.run(premise=premise, premise_info=info)
         except llmmod.LLMUnavailable as e:
             fail(f"LLM became unavailable: {e}")
+        except FX.Refused as e:
+            skipped(k + 1, count, premise, e.reason, pd)
+            results.append({"project": str(pd), "video": None, "skipped": e.reason})
+            continue
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -209,8 +266,8 @@ def cmd_lowpoly(args, prompt):
         llm.unload()
     ok = [r for r in results if r.get("video") or args.dry_run]
     first = ok[0] if ok else (results[0] if results else {"project": None, "video": None})
-    say("[[done]] " + json.dumps({"summary": True, "project": first["project"], "video": first.get("video"), "videos": [r.get("video") for r in results],
-                                  "projects": [r["project"] for r in results], "items": results}))
+    say("[[summary]] " + json.dumps({"summary": True, "project": first["project"], "video": first.get("video"), "videos": [r.get("video") for r in results],
+                                     "projects": [r["project"] for r in results], "items": results}))
 
 
 def cmd_styleshort(args):
@@ -267,7 +324,7 @@ def cmd_styleshort(args):
             punch = "off"
         say(f"[director] writing model: {llm.model(role)}" + (f", punch-up: {llm.model(punch)}" if punch in ("fast", "strong") else ", punch-up: off"))
     opts = {"seconds": args.seconds, "series": args.series, "role": role, "punchup": punch, "dry_run": args.dry_run, "voice": args.voice,
-            "speed": args.speed, "music": music}
+            "speed": args.speed, "music": music, **story_opts(args)}
     try:
         planner = PL.StyleShort(style, opts, llm, out=say)
     except ValueError as e:
@@ -282,13 +339,21 @@ def cmd_styleshort(args):
     say(f"[director] {len(plans)} short(s) planned in {time.time() - t0:.0f}s:")
     for k, p in enumerate(plans):
         say(f"  {k + 1}. {p['topic']}" + (f"  [{p['format']}]" if p.get("format") else ""))
+    n_total = len(plans)
     if len(plans) < count and style != "mathshort":
         say(f"[director] only {len(plans)} of {count} topics were usable")
+        n_total = count
+        why = "no sources could be found for this topic (ink stories must be true and sourced)" if style == "inkstory" else "no usable distinct topic was found"
+        given = [t for t in topics if t.lower() != "auto"]
+        used = {p["topic"].lower() for p in plans}
+        left = [t for t in given if PL.spoken(t, 24).rstrip(".").lower() not in used]
+        for j in range(len(plans), count):   # explicit per-item lines, before the real items, so the last [[done]] is a real item
+            skipped(j + 1, count, left[j - len(plans)] if j - len(plans) < len(left) else None, why, None)
     batch_t = {f"batch_{k}": round(v / max(1, len(plans)), 1) for k, v in planner.timings.items()}
     _, avoid_h = planner.avoid_lists()
     stamp = time.strftime("%Y-%m-%d-")
     results = []
-    n = len(plans)
+    n = n_total
     for k, plan in enumerate(plans):
         base = PROJECTS / (stamp + style + "-" + slugify(plan["topic"]))
         pd, j = base, 2
@@ -304,6 +369,10 @@ def cmd_styleshort(args):
             video, spec = d.run_one(pd, (k + 1, n), plan)
         except llmmod.LLMUnavailable as e:
             fail(f"LLM became unavailable: {e}")
+        except FX.Refused as e:
+            skipped(k + 1, n, plan["topic"], e.reason, pd)
+            results.append({"project": str(pd), "video": None, "skipped": e.reason, "topic": plan["topic"]})
+            continue
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -318,13 +387,14 @@ def cmd_styleshort(args):
         llm.unload()
     ok = [r for r in results if r.get("video") or args.dry_run]
     first = ok[0] if ok else (results[0] if results else {"project": None, "video": None})
-    say("[[done]] " + json.dumps({"summary": True, "project": first["project"], "video": first.get("video"), "videos": [r.get("video") for r in results],
-                                  "projects": [r["project"] for r in results], "items": results}))
+    say("[[summary]] " + json.dumps({"summary": True, "project": first["project"], "video": first.get("video"), "videos": [r.get("video") for r in results],
+                                     "projects": [r["project"] for r in results], "items": results}))
     if not ok:
         sys.exit(1)
 
 
 def cmd_auto(args):
+    check_not_retired(args.short_style)
     if args.short_style in ("duo", "inkstory", "mathshort") and args.mode in (None, "short"):
         return cmd_styleshort(args)
     if args.short_style:
@@ -347,7 +417,8 @@ def cmd_auto(args):
     if args.short_style:
         from director import presets as _pm
         if args.short_style not in _pm.short_ids():
-            fail(f"unknown --style {args.short_style}; choose from: {', '.join(_pm.short_ids())}")
+            gone = retired_styles()
+            fail(f"unknown --style {args.short_style}; choose from: {', '.join(x for x in _pm.short_ids() if x not in gone)}")
     minutes = args.minutes if args.minutes else (args.seconds / 60 if args.seconds else None)
     pd = project_for(args, mode)
     llm = backend(args.llm or ("local" if mode == "short" else None), pd)
@@ -458,6 +529,10 @@ def register(sp):
     a.add_argument("--cast", help="low-poly shorts: Kokoro voices, comma list, narrator first (e.g. am_onyx,am_fenrir,af_bella)")
     a.add_argument("--fast", action="store_true", help="low-poly shorts: fast-model path (same as --model fast, the default)")
     a.add_argument("--punchup", choices=["off", "fast", "strong"], help="low-poly shorts: optional punch-up pass and the model for it (default off)")
+    a.add_argument("--quality", choices=["default", "best"], help="shorts writers: best (default for the staged story) = every pass on the strongest local model; default = fast drafts, strong judge/critic/verifier")
+    a.add_argument("--writer", choices=["local", "claude"], help="shorts writers: local models (default) or the claude CLI when it is already logged in (same gates; falls back to local)")
+    a.add_argument("--no-story", action="store_true", help="shorts: old one-shot script path instead of premise > beats > shots > critic")
+    a.add_argument("--allow-short", action="store_true", help="shorts: accept a script under 85%% of the target length without flagging it as a problem")
     a.add_argument("--mode", choices=MODES)
     a.add_argument("--minutes", type=float)
     a.add_argument("--theme")
@@ -465,7 +540,7 @@ def register(sp):
     a.add_argument("--llm", default=None, help="local | claude | openai | auto (default: local for --mode short, else prefs.json llm.backend, else auto)")
     a.add_argument("--project")
     a.add_argument("--seconds", type=float, help="length for shorts (alternative to --minutes)")
-    a.add_argument("--style", dest="short_style", help="short preset id (educational or entertainment), e.g. explain-45, stick-skit; see docs/research/shorts*-presets.json")
+    a.add_argument("--style", dest="short_style", help="short preset id: duo | inkstory | mathshort, a low-poly preset, or an educational / entertainment preset (e.g. explain-45, rule-town-3d); see docs/research/*-presets.json. The 2D stick-figure presets are retired")
     a.add_argument("--depth", help="overview | standard | deep")
     a.add_argument("--pace", "--pacing", dest="pacing", help="calm | steady | lively | fast")
     a.add_argument("--density", help="low | medium | high (on-screen text)")

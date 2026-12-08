@@ -78,6 +78,30 @@ def _free_port():
     s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 
+class Retired(unittest.TestCase):
+    """rig2d (2D stick-figure skits) is retired: never listed or offered; a request for it gets a clear message."""
+    GONE = ("stick-skit", "stick-action", "stick-scenario", "pov-skit", "in-my-x-deadpan")
+
+    def test_not_listed(self):
+        ids = {s["id"] for s in shorts.styles()}
+        self.assertFalse(ids & set(self.GONE), ids & set(self.GONE))
+        self.assertFalse({s["id"] for s in core.styles()["short"]} & set(self.GONE))
+        self.assertNotIn("rig2d", {t["type"] for t in core.catalog()["visual_types"]})
+        self.assertEqual(set(core.retired_styles()), set(self.GONE))
+
+    def test_factory_rejects_with_reason(self):
+        for sid in self.GONE:
+            with self.assertRaises(shorts.Bad) as cm:
+                plan(style=sid, premise="my roommate labels every shelf")
+            self.assertIn("retired style", str(cm.exception))
+            self.assertIn("inkstory", str(cm.exception))
+
+    def test_new_video_form(self):
+        with self.assertRaises(server.HTTPError) as cm:
+            server.build_auto({"mode": "short", "style": "stick-skit", "prompt": "my roommate labels every shelf"})
+        self.assertIn("retired style", str(cm.exception))
+
+
 class HTTP(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

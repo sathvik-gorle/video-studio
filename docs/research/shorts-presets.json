@@ -223,6 +223,32 @@
       "example_topics": ["Why Africa's borders are straight lines", "The 38 minutes Britain went to war with Zanzibar", "How a printing press error created a country name", "Why time zones are not straight"]
     },
     {
+      "id": "two-voice",
+      "name": "Two-voice dialogue explainer",
+      "description": "Two original flat characters: a curious one asks the viewer's question and a knowing one explains. Each line is a beat, with speaker-tinted captions. This is the code-drawn, policy-safe take on the character-dialogue trend.",
+      "length_s": [30, 45],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "The curious character blurts the question or misconception", "visual": "both characters on screen, speaker A mid-gesture"},
+        {"beat": "exchange", "start": 3, "end": 28, "purpose": "4-6 short alternating lines; the explainer uses one visual aid that appears between them", "visual": "characters bottom-third; diagram/stat in the main band"},
+        {"beat": "twist", "start": 28, "end": 36, "purpose": "The curious character lands the surprising implication", "visual": "reaction pose + highlight on the aid"},
+        {"beat": "loop", "start": 36, "end": 39, "purpose": "Punchline that sets up the opening question again", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["naive_question", "misconception_blurted", "wait_what"],
+      "caption_style": "speaker",
+      "pacing": {"words_total": [80, 105], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "switch focus per line (scale/brightness), no hard cuts"},
+      "visual_style": {"theme": "clean or sport", "bg": "solid", "look": "two original geometric characters (distinct silhouettes and colours), mouth flaps driven by audio amplitude, a shared visual aid", "visual_types": ["html", "diagram", "stat"]},
+      "voice": {"kokoro_voice": "am_puck", "speed": 1.08, "second_voice": {"kokoro_voice": "af_heart", "speed": 1.05}, "alternates": ["am_fenrir + bf_emma"]},
+      "music": {"mood": "upbeat", "volume": 0.08},
+      "sfx": ["tiny blip on speaker switch", "one comedic sting on the twist"],
+      "do": ["Lines under 15 words", "Give characters consistent personalities across a series but new situations each time", "Keep the explanation correct even when it is funny"],
+      "dont": ["Clone TV, game, or meme characters or their voices", "Present either character as a credentialed expert on health or finance", "Same joke structure every episode"],
+      "example_topics": ["Why can't we just print more money?", "Is a tomato a fruit?", "Why does ice float?", "What does a GPU actually do?"]
+    }
+  ],
+  "retired_presets_note": "Retired 2026-12-07: 2D stick-figure / flat rig2d skits were cut for quality. Not offered by the app, `studio auto --style` or the director; kept here only so old projects keep their metadata. The renderer (engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js) still renders existing specs. Use inkstory instead.",
+  "retired_presets": [
+    {
+      "retired": true, "replaced_by": "inkstory",
       "id": "stick-scenario",
       "name": "Stick-figure scenario",
       "description": "A simple SVG stick character with named poses acts out a 'what would you do if…' or a 'why your brain does X' scenario, step by step. Humour is allowed; the information must be real.",
@@ -244,28 +270,6 @@
       "do": ["Use a reusable character rig with consistent proportions", "Verify safety or psychology claims", "Keep props minimal and readable"],
       "dont": ["Same scenario skeleton every video", "Dangerous or medical advice without sources", "Copy known stick-figure characters or webcomic styles"],
       "example_topics": ["What to do if you fall through ice", "Why you procrastinate (and the 2-minute rule)", "How to survive a rip current", "Why you remember embarrassing moments"]
-    },
-    {
-      "id": "two-voice",
-      "name": "Two-voice dialogue explainer",
-      "description": "Two original flat characters: a curious one asks the viewer's question and a knowing one explains. Each line is a beat, with speaker-tinted captions. This is the code-drawn, policy-safe take on the character-dialogue trend.",
-      "length_s": [30, 45],
-      "structure": [
-        {"beat": "hook", "start": 0, "end": 3, "purpose": "The curious character blurts the question or misconception", "visual": "both characters on screen, speaker A mid-gesture"},
-        {"beat": "exchange", "start": 3, "end": 28, "purpose": "4-6 short alternating lines; the explainer uses one visual aid that appears between them", "visual": "characters bottom-third; diagram/stat in the main band"},
-        {"beat": "twist", "start": 28, "end": 36, "purpose": "The curious character lands the surprising implication", "visual": "reaction pose + highlight on the aid"},
-        {"beat": "loop", "start": 36, "end": 39, "purpose": "Punchline that sets up the opening question again", "visual": "hook frame"}
-      ],
-      "hook_patterns": ["naive_question", "misconception_blurted", "wait_what"],
-      "caption_style": "speaker",
-      "pacing": {"words_total": [80, 105], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "switch focus per line (scale/brightness), no hard cuts"},
-      "visual_style": {"theme": "clean or sport", "bg": "solid", "look": "two original geometric characters (distinct silhouettes and colours), mouth flaps driven by audio amplitude, a shared visual aid", "visual_types": ["html", "diagram", "stat"]},
-      "voice": {"kokoro_voice": "am_puck", "speed": 1.08, "second_voice": {"kokoro_voice": "af_heart", "speed": 1.05}, "alternates": ["am_fenrir + bf_emma"]},
-      "music": {"mood": "upbeat", "volume": 0.08},
-      "sfx": ["tiny blip on speaker switch", "one comedic sting on the twist"],
-      "do": ["Lines under 15 words", "Give characters consistent personalities across a series but new situations each time", "Keep the explanation correct even when it is funny"],
-      "dont": ["Clone TV, game, or meme characters or their voices", "Present either character as a credentialed expert on health or finance", "Same joke structure every episode"],
-      "example_topics": ["Why can't we just print more money?", "Is a tomato a fruit?", "Why does ice float?", "What does a GPU actually do?"]
     }
   ]
 }

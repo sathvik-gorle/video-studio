@@ -190,13 +190,14 @@ def styles():
     for m in info["director"]:
         out.append(_director_style(m, accepted))
     lk = set(looks())
+    retired = core.retired_styles()
     for fam, fn in (("lowpoly", "lowpoly-presets.json"), ("entertainment", "shorts-entertainment-presets.json"),
                     ("educational", "shorts-presets.json")):
         d = core.read_json(core.RESEARCH / fn, {}) or {}
         for p in d.get("presets") or []:
             if not isinstance(p, dict) or not STYLE_RE.match(str(p.get("id") or "")):
                 continue
-            if any(x["id"] == p["id"] for x in out):
+            if any(x["id"] == p["id"] for x in out) or p.get("retired") or p["id"] in retired:
                 continue
             v = p.get("voice") if isinstance(p.get("voice"), dict) else {}
             vv = p.get("voices") if isinstance(p.get("voices"), dict) else {}
@@ -483,6 +484,8 @@ def plan(d, voices_known=None, directors=None, dry=False):
         raise Bad("studio auto is not installed yet")
     sid = str(d.get("style") or "")
     st = style_by_id(sid) if STYLE_RE.match(sid) else None
+    if not st and core.retired_style_message(sid):
+        raise Bad(core.retired_style_message(sid))
     if not st:
         raise Bad("pick a style")
     if not st["accepted"]:

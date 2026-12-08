@@ -119,10 +119,27 @@ def _fallback(v, err):
     return new
 
 
+RETIRED_TYPES = {"rig2d": "inkstory"}  # retired visual type -> style to use instead (rig2d: 2D stick figures, cut for quality)
+
+
+def retired_warnings(scenes):
+    """One warning per retired visual type the spec uses. The scenes still render (old projects keep working)."""
+    used = {}
+    for i, sc in enumerate(scenes):
+        t = ((sc or {}).get("visual") or {}).get("type") if isinstance(sc, dict) else None
+        if t in RETIRED_TYPES:
+            used.setdefault(t, []).append(i + 1)
+    return [f"warning: retired style: scene{'s' if len(n) > 1 else ''} {', '.join(map(str, n[:8]))}{'…' if len(n) > 8 else ''} use '{t}' "
+            f"(2D stick-figure skits, cut for quality). It still renders, but make new shorts with --style {RETIRED_TYPES[t]} "
+            f"or a low-poly preset." for t, n in used.items()]
+
+
 def prebuild(spec, project_dir, render_dir):
     t0 = time.time()
     pd, rd = Path(project_dir), Path(render_dir)
     scenes = _scenes(spec)
+    for w_ in retired_warnings(scenes):
+        log(w_)
     found = []
     for i, sc in enumerate(scenes):
         _walk(sc.get("visual"), found, i)

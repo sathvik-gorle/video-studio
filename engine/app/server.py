@@ -733,7 +733,7 @@ def build_auto(d):
         st = {x["id"]: x for x in core.styles()["short"]}
         style = st.get(str(d["style"]))
         if not style:
-            raise HTTPError(400, "unknown short style")
+            raise HTTPError(400, core.retired_style_message(str(d["style"])) or "unknown short style")
         if style["premise_required"] and len(prompt) < 8:
             raise HTTPError(400, "this style starts from your premise: write one line describing the joke or situation")
         argv += ["--style", style["id"]]
@@ -787,7 +787,8 @@ def build_auto(d):
         raise HTTPError(400, "bad font")
     put("--font", font)
     types = {t["type"] for t in cat["visual_types"]}
-    vb = [str(x) for x in (d.get("visual_bias") or [])][:8]
+    # retired types (rig2d: 2D stick-figure skits) may linger in a saved draft: drop them instead of failing the job
+    vb = [str(x) for x in (d.get("visual_bias") or []) if str(x) not in core.RETIRED_TYPES][:8]
     if any(not NAME_RE.match(x) or (types and x not in types) for x in vb):
         raise HTTPError(400, "unknown visual type")
     put("--visual-bias", ",".join(vb))

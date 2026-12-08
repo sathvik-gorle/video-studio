@@ -453,7 +453,7 @@ async function pageNew() {
 
   function renderLeft() {
     const themes = S.catalog.themes.map((t) => [t.name, `${t.name} — ${t.look || ""}`]);
-    const prompt = premiseNeeded() ? h("input", { type: "text", class: "premise", maxlength: 300, placeholder: "e.g. A stick figure tries to return a library book that is 40 years overdue", "aria-label": "Premise", value: F.prompt,
+    const prompt = premiseNeeded() ? h("input", { type: "text", class: "premise", maxlength: 300, placeholder: "e.g. In this town, a library book that is 40 years overdue is a local hero", "aria-label": "Premise", value: F.prompt,
       oninput: (e) => { F.prompt = e.target.value; saveDraft(F); renderSummary(); } }) : h("textarea", { rows: 4, placeholder: F.mode === "lecture" ? "e.g. Midterm 2 review for CIS 1200: recursion, trees, OCaml higher-order functions. Emphasise what's likely on the exam." : F.mode === "paper" ? "e.g. Explain the core idea and why it works; assume I know transformers." : "What should this video do? Who is it for?", "aria-label": "Prompt",
       oninput: (e) => { F.prompt = e.target.value; saveDraft(F); renderSummary(); } }, F.prompt);
     prompt.value = F.prompt;
@@ -470,7 +470,7 @@ async function pageNew() {
         h("div", null, h("label", { class: "f" }, "Depth"), seg(["overview", "standard", "deep"], F.depth, (v) => { F.depth = v; F.analysis && F.analysis.status === "done" && (F.analysis = null); rerender(); }, "Depth")),
         h("div", null, h("label", { class: "f" }, "Pace"), seg(PACES, F.pacing, (v) => { F.pacing = v; rerender(); }, "Pace")),
         h("div", null, h("label", { class: "f" }, "On-screen text"), seg(DENSITIES, F.density, (v) => { F.density = v; rerender(); }, "Density"))),
-        h("div", { style: { gridColumn: "2" } }, h("label", { class: "f" }, "Favour these visuals"), chips(F.mode === "short" ? BIAS.concat([["rig2d", "stick figures"], ["chat", "chat / text story"]]) : BIAS, F.visual_bias, (v) => { F.visual_bias = v; saveDraft(F); renderSummary(); }))),
+        h("div", { style: { gridColumn: "2" } }, h("label", { class: "f" }, "Favour these visuals"), chips(F.mode === "short" ? BIAS.concat([["chat", "chat / text story"]]) : BIAS, F.visual_bias, (v) => { F.visual_bias = v; saveDraft(F); renderSummary(); }))),
       h("section", { class: "sect" }, h("h3", null, "Look"), h("div", null,
         h("div", { class: "grid2" },
           h("div", null, h("label", { class: "f" }, "Theme ", h("a", { href: "#/designs", class: "muted small" }, "open design picker →")), selectEl(themes, F.theme, (v) => { F.theme = v; rerender(); }, { "aria-label": "Theme" })),
@@ -997,7 +997,7 @@ async function pageVoices() {
     cast.length < 3 ? h("button", { class: "btn ghost", type: "button", onclick: () => { cast.push("bm_lewis"); drawCast(); } }, "+ Third character") : null);
   drawCast();
   page.append(h("section", { class: "vgroup" }, h("h3", null, "Cast for skits"), h("div", { class: "panel" },
-    h("p", { class: "small muted", style: { marginTop: 0 } }, "Pick contrasting voices for two- and three-character Shorts (stick skits, POV skits, two-voice explainers). Character A narrates when there's a narrator."),
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "Pick contrasting voices for two- and three-character Shorts (low-poly skits, two-voice explainers). Character A narrates when there's a narrator."),
     castBox,
     h("div", { class: "row", style: { marginTop: "12px" } },
       h("button", { class: "btn primary", type: "button", onclick: async () => {
