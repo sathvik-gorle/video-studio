@@ -284,6 +284,8 @@ def cmd_trust(pd, on=True, yes=False):
     """Never call this from automation (`studio auto`, the app): it is the user's decision."""
     if not _trust_store_ok(pd):
         die("refusing: the trust store would be inside the project (check STUDIO_HOME)")
+    if on and os.environ.get("STUDIO_AGENT"):
+        die("refusing: an agent session (STUDIO_AGENT is set) cannot trust a project — run `studio trust` yourself in a terminal")
     db, k = _trust_db(), str(Path(pd).resolve())
     if not on:
         if db.pop(k, None) is not None:
@@ -2782,6 +2784,10 @@ def main(argv=None):
     _PROG["on"] = bool(getattr(x, "progress_json", False))
     _TRUST["unsandboxed"] = bool(getattr(x, "allow_scripts_unsandboxed", False))
     _TRUST["flag"] = bool(getattr(x, "allow_scripts", False)) or _TRUST["unsandboxed"]
+    if os.environ.get("STUDIO_AGENT") and _TRUST["flag"]:
+        # headless agent runs (bin/vs) may not grant themselves script execution; only a prior `studio trust` counts
+        log("warning: --allow-scripts ignored in an agent session (STUDIO_AGENT is set)")
+        _TRUST["flag"] = _TRUST["unsandboxed"] = False
     if getattr(x, "low_power", False):
         os.environ["STUDIO_LOW_POWER"] = "1"
     if x.cmd in ("tts", "render", "make", "preview", "music", "mix") and low_power():
