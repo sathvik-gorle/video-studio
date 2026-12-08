@@ -40,7 +40,7 @@ class MetMe(unittest.TestCase):
             self.assertEqual(spec["voice"], {"preset": "cutscene-monologue"})
             self.assertEqual(spec["letterbox"], "4:5")
             self.assertEqual(spec["captionLook"], "cutscene")
-            self.assertEqual(spec["music"]["file"], "assets/sting.wav")
+            self.assertEqual(spec["audio"], "ps2cutscene"); self.assertNotIn("music", spec)
             self.assertNotIn("sfx", spec)  # no auto punchline dip under the sting
             self.assertTrue(sc[0]["visual"]["set"] and sc[0]["visual"]["look"] == "cinematic")
             self.assertEqual(sc[0]["visual"]["shots"][0]["shot"], "address")
@@ -393,7 +393,7 @@ class Make(unittest.TestCase):
             self.assertEqual((sc[0]["visual"]["look"], sc[0]["visual"]["castStyle"]), ("ps2real", "ps2real"), k)
             self.assertEqual(spec["captionLook"], "cutscene")   # captions, band, sting unchanged
             self.assertEqual(spec["letterbox"], "4:5")
-            self.assertEqual(spec["music"]["file"], "assets/sting.wav")
+            self.assertEqual(spec["audio"], "ps2cutscene"); self.assertNotIn("music", spec)
             models = {}
             for s in sc:
                 for c in s["visual"].get("cast") or []:

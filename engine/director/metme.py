@@ -456,10 +456,10 @@ def make_spec(script, seed=0, look=None):
     return {
         "title": title, "mode": "short", "format": "vertical", "theme": "poster", "fps": 30,
         "voice": {"preset": VOICE_PRESET},
-        "music": {"file": STING_FILE, "volume": 0.5},
+        "audio": "ps2cutscene",   # continuous original cutscene bed under the whole read (the profile fills music/sfx/pacing; the voice above wins)
         "captionStyle": "word", "captionWords": 3, "captionLook": "cutscene", "captionY": CAPTION_Y,
         "letterbox": LETTERBOX, "narrator": me["name"],
-        "transition": "cut", "progress": False, "chrome": {"chapter": False}, "end": "cut", "endTail": 4.0, "endHold": 4.0,
+        "transition": "cut", "progress": False, "chrome": {"chapter": False}, "end": "cut", "endTail": 1.2, "endHold": 1.2,
         "director": {"mode": "short", "style": "met-me", "x": S["x"], "seed": seed},
         "scenes": scenes,
     }
@@ -881,7 +881,11 @@ def make(d, log=print, progress=False, rounds=3, tag="met-me", sting=True):
     rc, tail = _run("tts", d, log, progress, env)
     if rc != 0:
         raise MakeError(f"studio tts failed (exit {rc}): {_why(tail)}")
-    if sting:   # (ps2cutscene's audio profile brings its own bed instead)
+    try:
+        _m = json.loads((d / "video.json").read_text()).get("music")
+    except Exception:
+        _m = None
+    if sting and isinstance(_m, dict) and _m.get("file") == STING_FILE:   # only specs that still ask for the sting file; the audio profile's bed otherwise
         sys.path.insert(0, str(ENGINE))
         import music_sting
         st, total = music_sting.closing_start(d)
