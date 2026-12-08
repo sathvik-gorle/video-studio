@@ -111,7 +111,8 @@ async function pageShorts() {
     const groups = [
       ["Studio originals", "host + robot sidekick explainers, sourced ink true stories, animated math", ss.styles.filter(studioStyle), true],
       ["Low-poly", "PS2-style parodies, mission HUDs, blocky rule-town stories — the 3D styles", ss.styles.filter(lowpolyGroup).sort((a, b) => b.accepted - a.accepted), true],
-      ["For fun", "skits, stories and loops", ss.styles.filter((s) => s.family === "entertainment" && !lowpolyGroup(s)), false],
+      // the older research presets: only the chat story is left (educational slides and 2D skits are retired); empty groups are not shown
+      ["Chat stories", "a story told in one full-screen text-message conversation", ss.styles.filter((s) => s.family === "entertainment" && !lowpolyGroup(s)), false],
       ["Educational", "teach one idea fast", ss.styles.filter((s) => s.family === "educational" && !lowpolyGroup(s)), false],
     ];
     put(wallEl, groups.filter((g) => g[2].length).map(([t, sub, list, big]) => h("div", { class: "sfam" + (big ? " lowpoly" : "") },

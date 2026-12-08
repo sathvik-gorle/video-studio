@@ -17,6 +17,145 @@
   },
   "presets": [
     {
+      "id": "text-story",
+      "name": "Animated text-message story",
+      "description": "A full-screen invented chat conversation tells the whole story through message bubbles, typing indicators and read receipts, with the twist on the last message. Every scene is the chat: no title, statement or outro cards. Fast to make and reliable.",
+      "length_s": [20, 45],
+      "structure": [
+        {"beat": "hook_message", "start": 0, "end": 2, "purpose": "First message is a strong hook", "visual": "chat UI, first bubble already on screen"},
+        {"beat": "exchanges", "start": 2, "end": 20, "purpose": "4-8 exchanges with rising stakes", "visual": "bubbles pop, auto-scroll, typing dots"},
+        {"beat": "typing_pause", "start": 20, "end": 22, "purpose": "Typing... appears and disappears (tension)", "visual": "typing indicator, slow push-in"},
+        {"beat": "twist", "start": 22, "end": 24, "purpose": "Twist message", "visual": "bubble pop + punch-in"},
+        {"beat": "tag", "start": 24, "end": 27, "purpose": "Reaction reply, 'Seen' gag, or block notice", "visual": "hold, cut"}
+      ],
+      "hook_patterns": ["shocking_first_message", "wrong_person_text", "mysterious_sender"],
+      "humor": {"structure": "hook -> rising exchanges -> tension pause -> twist -> tag", "devices": ["misdirection", "dramatic irony", "callback", "timing via typing indicator"]},
+      "cast": {"count": [2, 3], "hero": "two contact names with avatars (our own icons)", "extras": "group chat members"},
+      "caption_style": "none (bubbles are the text)",
+      "pacing": {"messages": [8, 16], "seconds_per_message": [1.2, 2.5], "typing_pause_s": [1.5, 2.5]},
+      "visual_style": {"engine": "chat", "visual_types": ["chat"], "frame": false, "look": "full-screen invented neutral chat UI (no phone body, no brand copy), large type (>=44 px), safe-zone aware; one continuous conversation across scenes", "camera": "gentle push-ins, shake on twist"},
+      "voice": {"kokoro_voice": "af_heart", "speed": 1.08, "alternates": ["two voices reading bubbles: am_michael + af_heart @1.08"]},
+      "music": {"mood": "subtle original loop, drops on typing pause"},
+      "sfx": ["blip_send / blip_receive", "typing_tick", "notification_ding", "deep_boom or record_scratch on twist (one)"],
+      "needs": ["chat_ui_visual", "sfx_synth"],
+      "do": ["Every scene uses visual_type chat (one conversation, same contact); the first message is on screen from the first frame", "Realistic typos and timing jokes", "Keep each message short", "Make the twist re-read earlier messages"],
+      "dont": ["Title, statement, outro or any other non-chat card", "A chat scene with no messages on screen", "Clone a real messenger's branding", "Real names or numbers", "Read every bubble aloud unless the preset variant asks"],
+      "example_topics": ["Texting mom 'what does LOL mean?'", "Landlord's increasingly unhinged messages", "Accidentally texting the boss instead of the group chat"]
+    }
+  ],
+  "retired_presets_note": "Retired 2026-12-07 for quality: these presets are not offered by the app, `studio auto --style` or the director (`studio auto` stops and names `replaced_by`). Kept only so old projects keep their metadata; their specs still render. rig2d (2D stick figures) renderer: engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js.",
+  "retired_presets": [
+    {
+      "retired": true, "replaced_by": "inkstory", "retired_reason": "2D stick-figure shorts were cut",
+      "id": "in-my-x-deadpan",
+      "name": "Deadpan 'In my X' vignette (2D)",
+      "description": "A flat 2D character narrates the absurd rules of their school, office, house or country, with three escalating examples and a turn that implicates the narrator. Short, dry and cheap to make.",
+      "length_s": [25, 40],
+      "structure": [
+        {"beat": "rule", "start": 0, "end": 3, "purpose": "'In my [school], [absurd rule].' Narrator on screen, deadpan face", "visual": "medium on narrator, set behind"},
+        {"beat": "example_1", "start": 3, "end": 9, "purpose": "Small, plausible instance", "visual": "cut to vignette with 1-2 extras"},
+        {"beat": "example_2", "start": 9, "end": 16, "purpose": "Bigger instance", "visual": "new angle, same set"},
+        {"beat": "example_3", "start": 16, "end": 24, "purpose": "Absurd extreme", "visual": "wide, sticker, camera kick"},
+        {"beat": "turn", "start": 24, "end": 30, "purpose": "Narrator reveals complicity or breaks the rule (0.4 s silence before)", "visual": "punch-in on narrator"},
+        {"beat": "tag", "start": 30, "end": 33, "purpose": "Callback to example 1", "visual": "hold >= 1 s, cut"}
+      ],
+      "hook_patterns": ["in_my_x_rule", "deadpan_statement"],
+      "humor": {"structure": "rule -> 3 escalating examples -> complicity turn -> callback tag", "devices": ["rule of three", "deadpan understatement", "escalation", "callback", "unreliable narrator"]},
+      "cast": {"count": [1, 4], "hero": "narrator with bored/deadpan default face", "extras": "simple bean or stick figures"},
+      "caption_style": "karaoke",
+      "pacing": {"wps": [2.8, 3.2], "shot_len_s": [2.0, 3.5], "visual_change_every_s": 2.5},
+      "visual_style": {"engine": "rig2d", "body_style": "flat or bean", "look": "2-3 flat colours plus ink, paper or solid background, simple set pieces", "camera": "static framing with punch-ins; one kick on example 3"},
+      "voice": {"kokoro_voice": "am_michael", "speed": 1.0, "alternates": ["bf_emma @1.0", "af_heart @0.98"], "note": "flat delivery; the flatness is the joke"},
+      "music": {"mood": "sparse plucked loop or none; drop entirely before the turn"},
+      "sfx": ["single blip per cut", "crickets or room tone under the turn", "rimshot-lite only if the tone is goofy"],
+      "needs": ["rig2d", "rig2d.expressions", "sets2d", "word_timestamps", "sfx_synth"],
+      "do": ["Make examples concrete with names and numbers", "Escalate by kind, not just size", "Keep the narrator's face mostly unchanged"],
+      "dont": ["Punch down at real countries or ethnic groups", "Explain the joke", "Exceed 40 s"],
+      "example_topics": ["In my school, the fire drill has a dress code", "In my house, the Wi-Fi password changes when you're rude", "In my office, meetings are scheduled to plan meetings"]
+    },
+    {
+      "retired": true, "replaced_by": "inkstory", "retired_reason": "2D stick-figure shorts were cut",
+      "id": "stick-skit",
+      "name": "Stick-figure relatable skit",
+      "description": "A two-character stick-figure gag about school, dorm, work or friendship, acted pose-to-pose with character voices or text bubbles, ending on a reaction hold.",
+      "length_s": [12, 25],
+      "structure": [
+        {"beat": "setup", "start": 0, "end": 3, "purpose": "A says the setup line; both visible, B mid-action", "visual": "two-shot, wide enough for body comedy"},
+        {"beat": "escalate_1", "start": 3, "end": 7, "purpose": "Misunderstanding or demand grows", "visual": "pose change, bubble"},
+        {"beat": "escalate_2", "start": 7, "end": 12, "purpose": "Bigger", "visual": "camera punch or kick"},
+        {"beat": "turn", "start": 12, "end": 15, "purpose": "Reversal after a 0.3-0.6 s beat", "visual": "snap zoom or cut to reveal"},
+        {"beat": "reaction_tag", "start": 15, "end": 18, "purpose": "Reaction hold, then a one-word tag", "visual": "hold 1-1.5 s, cut on tag"}
+      ],
+      "hook_patterns": ["mid_action_line", "relatable_situation_text", "tag_a_friend_premise"],
+      "humor": {"structure": "setup -> escalation x2 -> turn -> tag", "devices": ["misunderstanding", "status reversal", "physical comedy", "deadpan reaction", "rule of three (compressed)"]},
+      "cast": {"count": [2, 3], "hero": "two contrasting personalities (calm vs chaotic)", "extras": "rare"},
+      "caption_style": "speaker",
+      "pacing": {"lines": [4, 7], "words_per_line_max": 12, "key_poses_per_line": [1, 3], "shot_len_s": [1.5, 4]},
+      "visual_style": {"engine": "rig2d", "body_style": "stick (two-pass ink + fill)", "look": "white or single-tone background, ground line, 1-2 props, stickers for emotion", "camera": "wide by default; punch-in only on turn"},
+      "voice": {"kokoro_voice": "am_puck", "speed": 1.1, "second_voice": {"kokoro_voice": "af_bella", "speed": 1.08}, "alternates": ["text-only bubbles + music bed (language-neutral)"]},
+      "music": {"mood": "light original loop, ducks under lines, stops for the turn"},
+      "sfx": ["one sound per visible action", "pop on bubble", "thud/bonk/slap on contact (peak on frame)", "record_scratch or sad_trombone at most once"],
+      "needs": ["rig2d", "rig2d.lipflap", "bubbles", "sfx_synth", "multi_voice_tts"],
+      "do": ["Anticipation, overshoot and moving holds on every pose", "Reactions 6-8 f after the event, head first", "Hold after the punchline"],
+      "dont": ["Static characters while talking", "More than 3 characters", "Meme sound samples"],
+      "example_topics": ["Group project: one person did everything", "Roommate 'borrowing' food", "Asking the teacher 'is this on the test?'", "Friend who says '5 minutes away' from bed"]
+    },
+    {
+      "retired": true, "replaced_by": "inkstory", "retired_reason": "2D stick-figure shorts were cut",
+      "id": "stick-action",
+      "name": "Stick action burst",
+      "description": "A dialogue-free stick-figure fight or chase carried by an original track and layered impact SFX, with hit-stop, smears and an aftermath gag.",
+      "length_s": [15, 25],
+      "structure": [
+        {"beat": "calm", "start": 0, "end": 2, "purpose": "Two figures, tension pose; hook is an obvious imminent clash", "visual": "wide"},
+        {"beat": "inciting_hit", "start": 2, "end": 3, "purpose": "First strike with hit-stop", "visual": "kick camera, impact frame"},
+        {"beat": "exchanges", "start": 3, "end": 15, "purpose": "Three combos, each escalating (fists -> prop -> environment)", "visual": "follow camera, smears, speed lines"},
+        {"beat": "reversal", "start": 15, "end": 18, "purpose": "Underdog flips it", "visual": "snap zoom"},
+        {"beat": "finisher", "start": 18, "end": 20, "purpose": "Big hit, white flash, hit-stop 4 f", "visual": "impact frame + kick"},
+        {"beat": "aftermath_gag", "start": 20, "end": 23, "purpose": "Silly anticlimax", "visual": "wide, hold, cut"}
+      ],
+      "hook_patterns": ["imminent_clash", "absurd_opponent"],
+      "humor": {"structure": "escalation -> reversal -> anticlimax", "devices": ["escalation", "anticlimax", "physical comedy"]},
+      "cast": {"count": [2, 3], "hero": "two colour-coded stick figures", "extras": "none"},
+      "caption_style": "none",
+      "pacing": {"poses_per_second_action": [6, 12], "animate_on": "2s", "combo_pause_s": [0.3, 0.6], "hit_stop_frames": [2, 4]},
+      "visual_style": {"engine": "rig2d", "body_style": "stick", "look": "plain background, colour-coded fighters, smears and speed lines, impact stars", "camera": "follow + kicks; <=3 snap zooms"},
+      "voice": {"kokoro_voice": "none", "speed": 1.0},
+      "music": {"mood": "original driving loop, cuts out on the finisher, restarts for the gag"},
+      "sfx": ["swish_small per swing", "punch/slap/thud per contact (peak on frame)", "crash on environment", "deep_boom on finisher", "boing/bonk for anticlimax"],
+      "needs": ["rig2d", "rig2d.combat", "fx.smear", "fx.impact_frame", "camera.kick", "sfx_synth"],
+      "do": ["Keep moves inside the combat vocabulary", "Give readable pauses between combos", "Use camera and effects for energy"],
+      "dont": ["Gore", "Copy famous stick-fight characters or animations", "Unreadable blur"],
+      "example_topics": ["Fighting over the last slice of pizza", "Alarm clock vs sleeper", "Duel over the TV remote"]
+    },
+    {
+      "retired": true, "replaced_by": "inkstory", "retired_reason": "2D stick-figure shorts were cut",
+      "id": "pov-skit",
+      "name": "POV skit",
+      "description": "A first-person 'POV: …' text premise. A 2D character reacts to 'you'. Text carries the joke and the format is language-light.",
+      "length_s": [8, 20],
+      "structure": [
+        {"beat": "pov_text", "start": 0, "end": 2, "purpose": "'POV: [you did X]' in 3-4 short lines; character already reacting", "visual": "character facing camera, medium"},
+        {"beat": "escalate", "start": 2, "end": 8, "purpose": "Character's reaction escalates in 2 steps", "visual": "pose changes, sticker"},
+        {"beat": "turn", "start": 8, "end": 11, "purpose": "Unexpected reaction or reveal", "visual": "punch-in"},
+        {"beat": "hold", "start": 11, "end": 13, "purpose": "Reaction hold", "visual": "hold then cut"}
+      ],
+      "hook_patterns": ["pov_text", "how_i_feel_when"],
+      "humor": {"structure": "situation -> escalation -> turn", "devices": ["second-person identification", "exaggeration", "reaction comedy"]},
+      "cast": {"count": [1, 2], "hero": "expressive character", "extras": "none"},
+      "caption_style": "pov_text (white, 3-4 lines, top band) + optional speaker captions",
+      "pacing": {"shot_len_s": [1.5, 3], "visual_change_every_s": 1.5},
+      "visual_style": {"engine": "rig2d", "body_style": "flat or bean", "look": "simple set, strong expressions", "camera": "fixed first-person framing, punch-ins"},
+      "voice": {"kokoro_voice": "af_bella", "speed": 1.1, "alternates": ["none (text + music)"]},
+      "music": {"mood": "original short loop"},
+      "sfx": ["pop on text lines", "one stinger on turn"],
+      "needs": ["rig2d", "rig2d.expressions", "text_overlay"],
+      "do": ["Keep POV text under 15 words", "Make the reaction physical and readable muted"],
+      "dont": ["Ripped trending audio", "Long setups"],
+      "example_topics": ["POV: you told the group chat 'k'", "POV: you open the fridge for the 4th time", "POV: you said 'you too' to the waiter"]
+    },
+    {
+      "retired": true, "replaced_by": "town-rule-story", "retired_reason": "empty towns and text cards; the low-poly preset does it better",
       "id": "rule-town-3d",
       "name": "Rule-world story (3D blocky town)",
       "description": "Narrated absurd-rule story ('In this town, …') acted out by original blocky low-poly characters in a small toon-shaded 3D town. The camera glides between stations and shots change about every 2 s. This is the structure of the late-2026 trend, made with our own cast and worlds.",
@@ -46,6 +185,7 @@
       "example_topics": ["In this town, sleep is sold by the hour", "In this town, everyone's shadow has a job", "In this town, you must apologise to every door", "In this town, birthdays are cancelled if it rains"]
     },
     {
+      "retired": true, "replaced_by": "toy-storytime", "retired_reason": "no object with a face is ever drawn, only empty sets and text cards",
       "id": "object-faces",
       "name": "Objects with faces",
       "description": "An everyday object with procedural eyes, brows and a mouth delivers a sarcastic monologue about how it is treated. Flat 2D or low-poly 3D. A policy-safe answer to the photoreal talking-object trend.",
@@ -72,32 +212,7 @@
       "example_topics": ["The alarm clock on snooze #4", "The gym membership card", "The last slice of pizza", "The 'clean' clothes chair"]
     },
     {
-      "id": "text-story",
-      "name": "Animated text-message story",
-      "description": "An invented chat UI tells a story through message bubbles, typing indicators and read receipts, with the twist on the last message. Fast to make and reliable.",
-      "length_s": [20, 45],
-      "structure": [
-        {"beat": "hook_message", "start": 0, "end": 2, "purpose": "First message is a strong hook", "visual": "chat UI, first bubble already on screen"},
-        {"beat": "exchanges", "start": 2, "end": 20, "purpose": "4-8 exchanges with rising stakes", "visual": "bubbles pop, auto-scroll, typing dots"},
-        {"beat": "typing_pause", "start": 20, "end": 22, "purpose": "Typing... appears and disappears (tension)", "visual": "typing indicator, slow push-in"},
-        {"beat": "twist", "start": 22, "end": 24, "purpose": "Twist message", "visual": "bubble pop + punch-in"},
-        {"beat": "tag", "start": 24, "end": 27, "purpose": "Reaction reply, 'Seen' gag, or block notice", "visual": "hold, cut"}
-      ],
-      "hook_patterns": ["shocking_first_message", "wrong_person_text", "mysterious_sender"],
-      "humor": {"structure": "hook -> rising exchanges -> tension pause -> twist -> tag", "devices": ["misdirection", "dramatic irony", "callback", "timing via typing indicator"]},
-      "cast": {"count": [2, 3], "hero": "two contact names with avatars (our own icons)", "extras": "group chat members"},
-      "caption_style": "none (bubbles are the text)",
-      "pacing": {"messages": [8, 16], "seconds_per_message": [1.2, 2.5], "typing_pause_s": [1.5, 2.5]},
-      "visual_style": {"engine": "html", "look": "invented neutral chat UI (no brand copy), large type (>=44 px), safe-zone aware", "camera": "gentle push-ins, shake on twist"},
-      "voice": {"kokoro_voice": "none", "speed": 1.0, "alternates": ["two voices reading bubbles: am_michael + af_heart @1.08"]},
-      "music": {"mood": "subtle original loop, drops on typing pause"},
-      "sfx": ["blip_send / blip_receive", "typing_tick", "notification_ding", "deep_boom or record_scratch on twist (one)"],
-      "needs": ["chat_ui_visual", "sfx_synth"],
-      "do": ["Realistic typos and timing jokes", "Keep each message short", "Make the twist re-read earlier messages"],
-      "dont": ["Clone a real messenger's branding", "Real names or numbers", "Read every bubble aloud unless the preset variant asks"],
-      "example_topics": ["Texting mom 'what does LOL mean?'", "Landlord's increasingly unhinged messages", "Accidentally texting the boss instead of the group chat"]
-    },
-    {
+      "retired": true, "replaced_by": "cozy-diorama-loop", "retired_reason": "the same empty wall in every frame",
       "id": "diorama-loop",
       "name": "Low-poly diorama loop",
       "description": "A cozy isometric low-poly room or mini-world with small looping life and a slow orbit or day-night cycle. Seamless loop, no narration, optional one-line caption joke.",
@@ -122,6 +237,7 @@
       "example_topics": ["Rainy dorm room at 2 a.m.", "Tiny ramen stand island", "Lighthouse keeper's desk during a storm"]
     },
     {
+      "retired": true, "replaced_by": "ps2-day-in-the-life", "retired_reason": "text cards only",
       "id": "day-in-life-parody",
       "name": "Day-in-the-life parody",
       "description": "Timestamp cards follow an object, NPC, pet or absurd job through its escalating day, told by a deadpan first-person narrator.",
@@ -147,6 +263,7 @@
       "example_topics": ["Day in the life of a roomba", "Day in the life of the background NPC", "Day in the life of the office printer"]
     },
     {
+      "retired": true, "replaced_by": "lowpoly-ranking", "retired_reason": "text-only rank cards",
       "id": "ranking-gag",
       "name": "Countdown / ranking gag",
       "description": "'Top 5 …' with plausible entries, then a #1 that subverts the list or calls back to an earlier entry. Uses rank cards with short low-poly cameos.",
@@ -173,6 +290,7 @@
       "example_topics": ["Top 5 lies we tell ourselves at 11 p.m.", "Top 5 ways to pretend you're busy", "Top 5 worst places to sneeze"]
     },
     {
+      "retired": true, "replaced_by": "cozy-diorama-loop", "retired_reason": "text cards only, no rhythm or motion",
       "id": "rhythm-loop",
       "name": "Rhythm-synced motion loop",
       "description": "Characters, shapes or text hit every beat of an original procedural track in a seamless loop. Low priority, because the format is usually driven by trending audio we cannot use.",
@@ -195,118 +313,6 @@
       "do": ["Lock every transform to the beat grid"],
       "dont": ["Use trending commercial songs"],
       "example_topics": ["Blocky roommates doing chores to a beat", "Kitchen objects as a drum kit"]
-    }
-  ],
-  "retired_presets_note": "Retired 2026-12-07: 2D stick-figure / flat rig2d skits were cut for quality. Not offered by the app, `studio auto --style` or the director; kept here only so old projects keep their metadata. The renderer (engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js) still renders existing specs. Use inkstory instead.",
-  "retired_presets": [
-    {
-      "retired": true, "replaced_by": "inkstory",
-      "id": "in-my-x-deadpan",
-      "name": "Deadpan 'In my X' vignette (2D)",
-      "description": "A flat 2D character narrates the absurd rules of their school, office, house or country, with three escalating examples and a turn that implicates the narrator. Short, dry and cheap to make.",
-      "length_s": [25, 40],
-      "structure": [
-        {"beat": "rule", "start": 0, "end": 3, "purpose": "'In my [school], [absurd rule].' Narrator on screen, deadpan face", "visual": "medium on narrator, set behind"},
-        {"beat": "example_1", "start": 3, "end": 9, "purpose": "Small, plausible instance", "visual": "cut to vignette with 1-2 extras"},
-        {"beat": "example_2", "start": 9, "end": 16, "purpose": "Bigger instance", "visual": "new angle, same set"},
-        {"beat": "example_3", "start": 16, "end": 24, "purpose": "Absurd extreme", "visual": "wide, sticker, camera kick"},
-        {"beat": "turn", "start": 24, "end": 30, "purpose": "Narrator reveals complicity or breaks the rule (0.4 s silence before)", "visual": "punch-in on narrator"},
-        {"beat": "tag", "start": 30, "end": 33, "purpose": "Callback to example 1", "visual": "hold >= 1 s, cut"}
-      ],
-      "hook_patterns": ["in_my_x_rule", "deadpan_statement"],
-      "humor": {"structure": "rule -> 3 escalating examples -> complicity turn -> callback tag", "devices": ["rule of three", "deadpan understatement", "escalation", "callback", "unreliable narrator"]},
-      "cast": {"count": [1, 4], "hero": "narrator with bored/deadpan default face", "extras": "simple bean or stick figures"},
-      "caption_style": "karaoke",
-      "pacing": {"wps": [2.8, 3.2], "shot_len_s": [2.0, 3.5], "visual_change_every_s": 2.5},
-      "visual_style": {"engine": "rig2d", "body_style": "flat or bean", "look": "2-3 flat colours plus ink, paper or solid background, simple set pieces", "camera": "static framing with punch-ins; one kick on example 3"},
-      "voice": {"kokoro_voice": "am_michael", "speed": 1.0, "alternates": ["bf_emma @1.0", "af_heart @0.98"], "note": "flat delivery; the flatness is the joke"},
-      "music": {"mood": "sparse plucked loop or none; drop entirely before the turn"},
-      "sfx": ["single blip per cut", "crickets or room tone under the turn", "rimshot-lite only if the tone is goofy"],
-      "needs": ["rig2d", "rig2d.expressions", "sets2d", "word_timestamps", "sfx_synth"],
-      "do": ["Make examples concrete with names and numbers", "Escalate by kind, not just size", "Keep the narrator's face mostly unchanged"],
-      "dont": ["Punch down at real countries or ethnic groups", "Explain the joke", "Exceed 40 s"],
-      "example_topics": ["In my school, the fire drill has a dress code", "In my house, the Wi-Fi password changes when you're rude", "In my office, meetings are scheduled to plan meetings"]
-    },
-    {
-      "retired": true, "replaced_by": "inkstory",
-      "id": "stick-skit",
-      "name": "Stick-figure relatable skit",
-      "description": "A two-character stick-figure gag about school, dorm, work or friendship, acted pose-to-pose with character voices or text bubbles, ending on a reaction hold.",
-      "length_s": [12, 25],
-      "structure": [
-        {"beat": "setup", "start": 0, "end": 3, "purpose": "A says the setup line; both visible, B mid-action", "visual": "two-shot, wide enough for body comedy"},
-        {"beat": "escalate_1", "start": 3, "end": 7, "purpose": "Misunderstanding or demand grows", "visual": "pose change, bubble"},
-        {"beat": "escalate_2", "start": 7, "end": 12, "purpose": "Bigger", "visual": "camera punch or kick"},
-        {"beat": "turn", "start": 12, "end": 15, "purpose": "Reversal after a 0.3-0.6 s beat", "visual": "snap zoom or cut to reveal"},
-        {"beat": "reaction_tag", "start": 15, "end": 18, "purpose": "Reaction hold, then a one-word tag", "visual": "hold 1-1.5 s, cut on tag"}
-      ],
-      "hook_patterns": ["mid_action_line", "relatable_situation_text", "tag_a_friend_premise"],
-      "humor": {"structure": "setup -> escalation x2 -> turn -> tag", "devices": ["misunderstanding", "status reversal", "physical comedy", "deadpan reaction", "rule of three (compressed)"]},
-      "cast": {"count": [2, 3], "hero": "two contrasting personalities (calm vs chaotic)", "extras": "rare"},
-      "caption_style": "speaker",
-      "pacing": {"lines": [4, 7], "words_per_line_max": 12, "key_poses_per_line": [1, 3], "shot_len_s": [1.5, 4]},
-      "visual_style": {"engine": "rig2d", "body_style": "stick (two-pass ink + fill)", "look": "white or single-tone background, ground line, 1-2 props, stickers for emotion", "camera": "wide by default; punch-in only on turn"},
-      "voice": {"kokoro_voice": "am_puck", "speed": 1.1, "second_voice": {"kokoro_voice": "af_bella", "speed": 1.08}, "alternates": ["text-only bubbles + music bed (language-neutral)"]},
-      "music": {"mood": "light original loop, ducks under lines, stops for the turn"},
-      "sfx": ["one sound per visible action", "pop on bubble", "thud/bonk/slap on contact (peak on frame)", "record_scratch or sad_trombone at most once"],
-      "needs": ["rig2d", "rig2d.lipflap", "bubbles", "sfx_synth", "multi_voice_tts"],
-      "do": ["Anticipation, overshoot and moving holds on every pose", "Reactions 6-8 f after the event, head first", "Hold after the punchline"],
-      "dont": ["Static characters while talking", "More than 3 characters", "Meme sound samples"],
-      "example_topics": ["Group project: one person did everything", "Roommate 'borrowing' food", "Asking the teacher 'is this on the test?'", "Friend who says '5 minutes away' from bed"]
-    },
-    {
-      "retired": true, "replaced_by": "inkstory",
-      "id": "stick-action",
-      "name": "Stick action burst",
-      "description": "A dialogue-free stick-figure fight or chase carried by an original track and layered impact SFX, with hit-stop, smears and an aftermath gag.",
-      "length_s": [15, 25],
-      "structure": [
-        {"beat": "calm", "start": 0, "end": 2, "purpose": "Two figures, tension pose; hook is an obvious imminent clash", "visual": "wide"},
-        {"beat": "inciting_hit", "start": 2, "end": 3, "purpose": "First strike with hit-stop", "visual": "kick camera, impact frame"},
-        {"beat": "exchanges", "start": 3, "end": 15, "purpose": "Three combos, each escalating (fists -> prop -> environment)", "visual": "follow camera, smears, speed lines"},
-        {"beat": "reversal", "start": 15, "end": 18, "purpose": "Underdog flips it", "visual": "snap zoom"},
-        {"beat": "finisher", "start": 18, "end": 20, "purpose": "Big hit, white flash, hit-stop 4 f", "visual": "impact frame + kick"},
-        {"beat": "aftermath_gag", "start": 20, "end": 23, "purpose": "Silly anticlimax", "visual": "wide, hold, cut"}
-      ],
-      "hook_patterns": ["imminent_clash", "absurd_opponent"],
-      "humor": {"structure": "escalation -> reversal -> anticlimax", "devices": ["escalation", "anticlimax", "physical comedy"]},
-      "cast": {"count": [2, 3], "hero": "two colour-coded stick figures", "extras": "none"},
-      "caption_style": "none",
-      "pacing": {"poses_per_second_action": [6, 12], "animate_on": "2s", "combo_pause_s": [0.3, 0.6], "hit_stop_frames": [2, 4]},
-      "visual_style": {"engine": "rig2d", "body_style": "stick", "look": "plain background, colour-coded fighters, smears and speed lines, impact stars", "camera": "follow + kicks; <=3 snap zooms"},
-      "voice": {"kokoro_voice": "none", "speed": 1.0},
-      "music": {"mood": "original driving loop, cuts out on the finisher, restarts for the gag"},
-      "sfx": ["swish_small per swing", "punch/slap/thud per contact (peak on frame)", "crash on environment", "deep_boom on finisher", "boing/bonk for anticlimax"],
-      "needs": ["rig2d", "rig2d.combat", "fx.smear", "fx.impact_frame", "camera.kick", "sfx_synth"],
-      "do": ["Keep moves inside the combat vocabulary", "Give readable pauses between combos", "Use camera and effects for energy"],
-      "dont": ["Gore", "Copy famous stick-fight characters or animations", "Unreadable blur"],
-      "example_topics": ["Fighting over the last slice of pizza", "Alarm clock vs sleeper", "Duel over the TV remote"]
-    },
-    {
-      "retired": true, "replaced_by": "inkstory",
-      "id": "pov-skit",
-      "name": "POV skit",
-      "description": "A first-person 'POV: …' text premise. A 2D character reacts to 'you'. Text carries the joke and the format is language-light.",
-      "length_s": [8, 20],
-      "structure": [
-        {"beat": "pov_text", "start": 0, "end": 2, "purpose": "'POV: [you did X]' in 3-4 short lines; character already reacting", "visual": "character facing camera, medium"},
-        {"beat": "escalate", "start": 2, "end": 8, "purpose": "Character's reaction escalates in 2 steps", "visual": "pose changes, sticker"},
-        {"beat": "turn", "start": 8, "end": 11, "purpose": "Unexpected reaction or reveal", "visual": "punch-in"},
-        {"beat": "hold", "start": 11, "end": 13, "purpose": "Reaction hold", "visual": "hold then cut"}
-      ],
-      "hook_patterns": ["pov_text", "how_i_feel_when"],
-      "humor": {"structure": "situation -> escalation -> turn", "devices": ["second-person identification", "exaggeration", "reaction comedy"]},
-      "cast": {"count": [1, 2], "hero": "expressive character", "extras": "none"},
-      "caption_style": "pov_text (white, 3-4 lines, top band) + optional speaker captions",
-      "pacing": {"shot_len_s": [1.5, 3], "visual_change_every_s": 1.5},
-      "visual_style": {"engine": "rig2d", "body_style": "flat or bean", "look": "simple set, strong expressions", "camera": "fixed first-person framing, punch-ins"},
-      "voice": {"kokoro_voice": "af_bella", "speed": 1.1, "alternates": ["none (text + music)"]},
-      "music": {"mood": "original short loop"},
-      "sfx": ["pop on text lines", "one stinger on turn"],
-      "needs": ["rig2d", "rig2d.expressions", "text_overlay"],
-      "do": ["Keep POV text under 15 words", "Make the reaction physical and readable muted"],
-      "dont": ["Ripped trending audio", "Long setups"],
-      "example_topics": ["POV: you told the group chat 'k'", "POV: you open the fridge for the 4th time", "POV: you said 'you too' to the waiter"]
     }
   ]
 }

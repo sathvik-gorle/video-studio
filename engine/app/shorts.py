@@ -29,7 +29,7 @@ FB_TAG_LESSONS = {
     "voice": "shorts: the voice didn't fit; try a different Kokoro voice for this style",
 }
 FAMILY_ORDER = {"studio": -1, "lowpoly": 0, "entertainment": 1, "educational": 2}
-FAMILY_LABEL = {"studio": "Studio originals", "lowpoly": "Low-poly", "entertainment": "For fun", "educational": "Educational"}
+FAMILY_LABEL = {"studio": "Studio originals", "lowpoly": "Low-poly", "entertainment": "Chat stories", "educational": "Educational"}
 DIRECTOR_STYLES = ("duo", "inkstory", "mathshort")
 NAME_RE = re.compile(r"^[A-Z][a-z]{1,11}$")
 TOPIC_ID_RE = re.compile(r"^[a-z0-9_]{1,40}$")

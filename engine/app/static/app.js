@@ -61,7 +61,7 @@ const MODES = [
   { id: "paper", label: "Paper explainer", desc: "A research paper into an animated, intuitive walkthrough.", len: "10–20 min" },
   { id: "slides", label: "Slides → video", desc: "A deck narrated slide by slide, with motion.", len: "Auto · fits the deck" },
   { id: "explainer", label: "Explainer", desc: "Any topic, researched and explained clearly.", len: "5–15 min" },
-  { id: "short", label: "Short", desc: "Vertical: teach one idea, or a skit, story or loop for fun.", len: "10–120 s" },
+  { id: "short", label: "Short", desc: "Vertical: ink stories, duo explainers, animated math, low-poly comedy, chat stories.", len: "10–120 s" },
 ];
 const MODE_LABEL = Object.fromEntries(MODES.map((m) => [m.id, m.label]));
 const MOODS = ["calm", "focus", "upbeat", "tense", "epic", "wonder", "none"];
@@ -997,7 +997,7 @@ async function pageVoices() {
     cast.length < 3 ? h("button", { class: "btn ghost", type: "button", onclick: () => { cast.push("bm_lewis"); drawCast(); } }, "+ Third character") : null);
   drawCast();
   page.append(h("section", { class: "vgroup" }, h("h3", null, "Cast for skits"), h("div", { class: "panel" },
-    h("p", { class: "small muted", style: { marginTop: 0 } }, "Pick contrasting voices for two- and three-character Shorts (low-poly skits, two-voice explainers). Character A narrates when there's a narrator."),
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "Pick contrasting voices for two- and three-character Shorts (low-poly skits, duo explainers). Character A narrates when there's a narrator."),
     castBox,
     h("div", { class: "row", style: { marginTop: "12px" } },
       h("button", { class: "btn primary", type: "button", onclick: async () => {
@@ -1038,7 +1038,7 @@ async function pagePresets(mode) {
   const P = JSON.parse(JSON.stringify(S.prefs.presets[mode] || {}));
   P.theme = themeName(P.theme) || (mode === "short" ? "poster" : "lecture"); P.pacing = legacy(P.pacing, "steady"); P.density = legacy(P.density, "medium");
   const styleField = mode === "short"
-    ? h("div", { class: "field" }, h("label", { class: "f" }, "Default style"), selectEl([["", "Director's choice (rotates)"], ...S.styles.short.map((x) => [x.id, (x.family === "entertainment" ? "For fun · " : "Educational · ") + x.name])], P.style || "", (v) => (P.style = v)),
+    ? h("div", { class: "field" }, h("label", { class: "f" }, "Default style"), selectEl([["", "None — pick it in the Shorts factory"], ...S.styles.short.map((x) => [x.id, (x.family === "entertainment" ? "Chat story · " : "Educational · ") + x.name])], S.styles.short.some((x) => x.id === P.style) ? P.style : "", (v) => (P.style = v)),
       (P.cast || []).length > 1 ? h("p", { class: "small muted" }, "Cast: " + P.cast.join(", ") + " — ", h("a", { href: "#/voices" }, "edit on Voices")) : h("p", { class: "small muted" }, "Skits with two or three characters: ", h("a", { href: "#/voices" }, "pick a cast on Voices →")))
     : ((S.styles.longform || {})[mode] || []).length ? h("div", { class: "field" }, h("label", { class: "f" }, "Structure"), selectEl([["", "Automatic (fits the length)"], ...S.styles.longform[mode].map((x) => [x.id, x.name + (x.minutes_range ? ` (${x.minutes_range[0]}–${x.minutes_range[1]} min)` : "")])], P.structure || "", (v) => (P.structure = v))) : null;
   const themes = S.catalog.themes.map((t) => [t.name, `${t.name} — ${t.look || ""}`]);

@@ -283,22 +283,23 @@ RETIRED_TYPES = {"rig2d"}  # 2D stick-figure skits: cut for quality (2026-12-07)
 
 
 def retired_styles():
-    """{preset id: replacement} for short presets retired from the research files ("retired_presets"); never offered."""
+    """{preset id: {"replaced_by", "reason"}} for short presets retired from the research files ("retired_presets"); never offered."""
     out = {}
     for fn in ("shorts-presets.json", "shorts-entertainment-presets.json"):
         d = read_json(RESEARCH / fn, {}) or {}
         for p in d.get("retired_presets") or []:
             if isinstance(p, dict) and isinstance(p.get("id"), str):
-                out[p["id"]] = p.get("replaced_by") if isinstance(p.get("replaced_by"), str) else "inkstory"
+                out[p["id"]] = {"replaced_by": p.get("replaced_by") if isinstance(p.get("replaced_by"), str) else "inkstory",
+                                "reason": str(p.get("retired_reason") or "cut for quality")[:200]}
     return out
 
 
 def retired_style_message(sid):
     """A user-facing note for a retired short style id, or None."""
-    rep = retired_styles().get(sid)
-    if rep is None:
+    r = retired_styles().get(sid)
+    if r is None:
         return None
-    return f"'{sid}' is a retired style: 2D stick-figure shorts were cut for quality. Try the {rep} style instead."
+    return f"'{sid}' is a retired style ({r['reason']}). Try the {r['replaced_by']} style instead."
 
 
 def styles():
@@ -352,7 +353,7 @@ DEFAULT_PRESETS = {  # themes are catalog names; pace calm|steady|lively|fast; d
                   "density": "medium", "depth": "standard", "minutes": 8, "structure": "concept_deep_dive",
                   "visual_bias": ["diagram", "chart"], "captions": True, "caption_style": "", "extra_instructions": ""},
     "short": {"theme": "poster", "voice": "am_puck", "speed": 1.1, "music": "upbeat", "pacing": "lively", "density": "low",
-              "depth": "overview", "minutes": 1.0, "seconds": 45, "style": "explain-45", "cast": [], "visual_bias": [],
+              "depth": "overview", "minutes": 1.0, "seconds": 45, "style": "", "cast": [], "visual_bias": [],
               "captions": True, "caption_style": "karaoke", "extra_instructions": ""},
 }
 LEGACY = {"pacing": {"relaxed": "calm", "normal": "steady", "brisk": "lively"},

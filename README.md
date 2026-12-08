@@ -49,15 +49,16 @@ In Claude Code, ask in plain words, or use a slash command (Claude Code may show
 | A class review or exam cram, up to an hour | `/review ~/Courses/CIS1200/lectures 45 minutes, midterm 2` | `vs "45 minute midterm review" ~/Courses/CIS1200/lectures --minutes 45 --mode lecture` |
 | A paper explainer, 3Blue1Brown style | `/paper 1706.03762` | `vs "explain this paper" 1706.03762 --mode paper` |
 | Slides → narrated walkthrough | `/slides ~/Desktop/deck.pdf` | `vs "narrate my deck" ~/Desktop/deck.pdf --mode slides` |
-| A Short, educational or for fun | `/short rule-town-3d: my roommate labels every shelf in the fridge` | `vs "my roommate labels every shelf in the fridge" --mode short --style rule-town-3d` |
+| A Short, educational or for fun | `/short town-rule-story: my roommate labels every shelf in the fridge` | `vs "my roommate labels every shelf in the fridge" --mode short --style town-rule-story` |
 
 - Run `vs` with no arguments to record a voice prompt (press Enter to stop). It transcribes the recording and starts.
 - `vs memo.m4a` transcribes a voice memo.
 - Finished videos land in `~/VideoStudio/projects/<date>-<name>/out/`: the MP4, an `.srt`, a thumbnail and `chapters.txt` (YouTube chapter timestamps).
 
 **Shorts presets:**
-- Educational: `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts`, `myth-fact`, `paper-in-60`, `map-history`, `two-voice`.
-- For fun: `rule-town-3d` ("In this town…" low-poly stories), `object-faces`, `text-story`, `diorama-loop`, `day-in-life-parody`, `ranking-gag`, `rhythm-loop`.
+- Educational: `mathshort` (animated maths), `duo` (host + robot sidekick), `inkstory` (sourced true stories).
+- For fun: the 16 low-poly presets (`town-rule-story` "In this town…" stories, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, …) and `text-story` (a full-screen chat conversation).
+- Retired for quality (`--style` names the replacement): the 2D stick-figure presets, `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts`, `myth-fact`, `paper-in-60`, `map-history`, `two-voice`, `rule-town-3d`, `object-faces`, `diorama-loop`, `day-in-life-parody`, `ranking-gag`, `rhythm-loop`.
 
 Comedy shorts start from *your* premise: the studio doesn't invent jokes from nothing.
 

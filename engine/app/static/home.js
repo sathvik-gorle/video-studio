@@ -65,7 +65,7 @@ async function pageHome() {
     styles.length ? h("div", { class: "hshorts" }, styles.slice(0, 8).map((st) => h("button", { type: "button", class: "scard mini" + (st.accepted ? "" : " off"), onclick: () => pickShort(st), title: st.pitch || "" },
       previewTile(st, { size: "sm", render: true }),
       h("span", { class: "sbody" }, h("span", { class: "sn" }, st.name),
-        h("span", { class: "sm" }, [studioStyle(st) ? "studio original" : lowpolyGroup(st) ? "low-poly" : st.family === "entertainment" ? "for fun" : "educational", st.length_s ? `${st.length_s[0]}–${st.length_s[1]} s` : null].filter(Boolean).join(" · "),
+        h("span", { class: "sm" }, [studioStyle(st) ? "studio original" : lowpolyGroup(st) ? "low-poly" : st.family === "entertainment" ? "chat story" : "educational", st.length_s ? `${st.length_s[0]}–${st.length_s[1]} s` : null].filter(Boolean).join(" · "),
           st.accepted ? null : h("span", { class: "badge", style: { marginLeft: "6px" } }, "pending"))))))
       : h("p", { class: "muted small" }, "No short styles found — the factory reads them from the engine presets."),
     h("p", { class: "small muted", style: { margin: "12px 0 0" } }, "Pick a style to open it in the factory, or ", h("a", { href: "#/series" }, "start a series"), "."));

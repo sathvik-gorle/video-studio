@@ -2,21 +2,16 @@
 
 Distilled from `docs/research/shorts.md` and `shorts-presets.json`. Times are seconds.
 
-| Preset | Length | Beats | Visuals | Voice | Captions |
-|---|---|---|---|---|---|
-| `explain-45` | 40–50 | hook 0–3 · setup 3–10 · build 10–30 · twist 30–40 · payoff + loop 40–45 | one evolving canvas: `diagram`, `flow`, `stat`, `statement` | am_michael 1.08 | karaoke |
-| `guess-reveal` | 38–45 | hook 0–3.4 · setup 3.4–12 · quiz 12–15 (2.5 s "pause and guess") · reveal 15–32 · twist 32–39 · loop 39–42 | `quiz` (with `countdown`), `structure`, `stat`, Manim templates | am_puck 1.08 | karaoke |
-| `algo-race` | 35–45 | hook 0–3 · setup 3–9 · race 9–27 · why 27–37 · loop 37–41 | Manim `sorting` or `graph_traversal`, `structure`, `code` with highlights | am_michael 1.06 | minimal |
-| `visual-proof` | 35–55 | hook 0–3.5 · construct 3.5–18 · transform 18–35 · connect 35–44 · loop 44–48 | Manim `equation_chain`, `function_plot`, `counting_grid`; `derivation` | bf_emma 1.02 | minimal |
-| `number-hurts` | 35–45 | hook 0–3 · setup 3–10 · show 10–28 · twist 28–37 · loop 37–41 | `stat` counters, a line `chart`, `compare` | am_michael 1.06 | pop |
-| `myth-fact` | 22–35 | hook 0–2.5 · evidence 2.5–18 · fact 18–26 · loop 26–29 | `compare` (MYTH vs FACT), `statement`, one supporting graphic | am_fenrir 1.1 | pop |
-| `paper-in-60` | 45–60 | hook 0–3.5 · problem 3.5–13 · trick 13–35 · evidence 35–47 · loop 47–52 | `page` (ingested), `network` or `diagram`, `stat` or `chart` | bm_george 1.04 | karaoke |
-| `map-history` | 40–60 | hook 0–3.5 · context 3.5–14 · events 14–40 · twist 40–50 · loop 50–54 | `timeline`, `image` (credited), `diagram`; theme `editorial` | bm_george 1.04 | minimal |
-| `two-voice` | 30–45 | hook 0–3 · exchange 3–28 · twist 28–36 · loop 36–39 | two-voice `lines` over a shared `diagram` / `stat` (for on-screen characters use the `duo` style) | am_puck + af_heart 1.05–1.08 | speaker |
+**All the generic educational presets are retired** (2026-12-07, for quality: they rendered as static text slides). The app, `studio auto --style` and the director no longer offer them; `--style <id>` stops and names the replacement. Old projects still render.
 
-(`stick-scenario` is retired: 2D stick figures were cut for quality.)
+| Retired | Use instead |
+|---|---|
+| `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts` | `mathshort` (animated maths and algorithms) |
+| `myth-fact`, `paper-in-60`, `two-voice` | `duo` (host + robot sidekick explainer); for a whole paper use `--mode paper` |
+| `map-history` | `inkstory` (sourced true stories) |
+| `stick-scenario` | `inkstory` (2D stick figures were cut) |
 
-**Default:** `explain-45`. For math or CS prefer `guess-reveal`, `algo-race` or `visual-proof`. When the user hands over a paper, use `paper-in-60` (run `studio ingest` first).
+**Default:** `mathshort` for maths or CS, `duo` for any other explainer, `inkstory` for history and true stories. The hooks and craft notes below still apply to them.
 
 ## Hook patterns (rotate them)
 

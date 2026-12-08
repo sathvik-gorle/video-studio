@@ -79,27 +79,97 @@ def _free_port():
 
 
 class Retired(unittest.TestCase):
-    """rig2d (2D stick-figure skits) is retired: never listed or offered; a request for it gets a clear message."""
-    GONE = ("stick-skit", "stick-action", "stick-scenario", "pov-skit", "in-my-x-deadpan")
+    """Styles retired for quality (2D stick figures, the generic slide presets, the old 3D presets): never listed or
+    offered; a request for one gets a clear message that names its replacement."""
+    GONE = {"stick-skit": "inkstory", "stick-action": "inkstory", "stick-scenario": "inkstory", "pov-skit": "inkstory",
+            "in-my-x-deadpan": "inkstory",
+            "explain-45": "mathshort", "guess-reveal": "mathshort", "number-hurts": "mathshort", "algo-race": "mathshort",
+            "visual-proof": "mathshort", "myth-fact": "duo", "paper-in-60": "duo", "two-voice": "duo", "map-history": "inkstory",
+            "rule-town-3d": "town-rule-story", "object-faces": "toy-storytime", "diorama-loop": "cozy-diorama-loop",
+            "day-in-life-parody": "ps2-day-in-the-life", "rhythm-loop": "cozy-diorama-loop", "ranking-gag": "lowpoly-ranking"}
 
     def test_not_listed(self):
         ids = {s["id"] for s in shorts.styles()}
         self.assertFalse(ids & set(self.GONE), ids & set(self.GONE))
         self.assertFalse({s["id"] for s in core.styles()["short"]} & set(self.GONE))
         self.assertNotIn("rig2d", {t["type"] for t in core.catalog()["visual_types"]})
-        self.assertEqual(set(core.retired_styles()), set(self.GONE))
+        self.assertEqual({k: v["replaced_by"] for k, v in core.retired_styles().items()}, self.GONE)
+        for rep in set(self.GONE.values()):
+            self.assertIn(rep, ids, f"replacement {rep} must be a listed style")
+
+    def test_kept_styles(self):
+        st = shorts.styles()
+        ids = {s["id"] for s in st}
+        self.assertTrue({"duo", "inkstory", "mathshort", "text-story"} <= ids)
+        self.assertEqual(sum(1 for s in st if s["family"] == "lowpoly"), 16)
+        self.assertFalse([s for s in st if s["family"] == "educational"], "no generic educational preset is left")
 
     def test_factory_rejects_with_reason(self):
-        for sid in self.GONE:
-            with self.assertRaises(shorts.Bad) as cm:
+        for sid, rep in self.GONE.items():
+            with self.assertRaises(shorts.Bad, msg=sid) as cm:
                 plan(style=sid, premise="my roommate labels every shelf")
             self.assertIn("retired style", str(cm.exception))
-            self.assertIn("inkstory", str(cm.exception))
+            self.assertIn(f"Try the {rep} style", str(cm.exception))
 
     def test_new_video_form(self):
-        with self.assertRaises(server.HTTPError) as cm:
-            server.build_auto({"mode": "short", "style": "stick-skit", "prompt": "my roommate labels every shelf"})
-        self.assertIn("retired style", str(cm.exception))
+        for sid in ("stick-skit", "explain-45", "rule-town-3d"):
+            with self.assertRaises(server.HTTPError) as cm:
+                server.build_auto({"mode": "short", "style": sid, "prompt": "my roommate labels every shelf"})
+            self.assertIn("retired style", str(cm.exception))
+
+    def test_auto_cli_names_replacement(self):
+        sys.path.insert(0, str(ENGINE / "ext"))
+        import auto
+        self.assertEqual({k: v[0] for k, v in auto.retired_styles().items()}, self.GONE)
+
+
+class TextStory(unittest.TestCase):
+    """text-story is kept only as one full-screen chat: no title/outro cards, no empty chat frame."""
+
+    def test_chat_only(self):
+        sys.path.insert(0, str(ENGINE / "ext"))
+        import auto
+        chat = lambda msgs, **kw: {"type": "chat", "contact": kw.get("contact", "Boss"), "messages": msgs, "frame": True}
+        spec = {"chapters": [{"title": "a", "scenes": [
+            {"say": "Title card.", "visual": {"type": "title", "text": "OOPS"}},
+            {"say": "I meant the group chat.", "visual": chat([{"from": "me", "text": "he is SO boring", "cue": "meant"}, {"from": "Boss", "typing": 2}])},
+            {"say": "Then it got worse.", "pause": 0.6, "visual": {"type": "statement", "text": "worse"}}]},
+            {"title": "b", "scenes": [
+            {"say": "Typing...", "visual": chat([{"from": "them", "text": "My office. Now.", "zoom": True}], contact="Someone else")},
+            {"say": "Bye.", "visual": {"type": "outro", "text": "follow"}}]}]}
+        out, rep = auto.chat_only(spec)
+        scenes = [s for c in out["chapters"] for s in c["scenes"]]
+        self.assertEqual(len(out["chapters"]), 1)
+        self.assertEqual([s["visual"]["type"] for s in scenes], ["chat", "chat"])
+        self.assertTrue(all(s["visual"]["frame"] is False for s in scenes))
+        self.assertTrue(all(s["visual"]["contact"] == "Boss" for s in scenes))
+        a, b = (s["visual"]["messages"] for s in scenes)
+        self.assertEqual(a[0]["at"], 0)
+        self.assertNotIn("cue", a[0])
+        self.assertEqual(b[0]["text"], "he is SO boring")
+        self.assertEqual(b[0]["at"], -1)  # the earlier message is already on screen: never an empty chat
+        self.assertTrue(all(m.get("text") for m in a + b), "a text-less typing message must not become an empty bubble")
+        self.assertEqual(b[1].get("pause"), 2.0)  # ...it becomes a pause before the next message
+        self.assertNotIn("zoom", b[1])  # the punch-in zoom crops a full-bleed screen
+        again, _ = auto.chat_only(json.loads(json.dumps(out)))  # a resumed run folds again: same result
+        self.assertEqual(again, out)
+        self.assertTrue(scenes[1]["visual"].get("continue"))
+        self.assertIn("Title card.", scenes[0]["say"])
+        self.assertIn("Then it got worse.", scenes[0]["say"])
+        self.assertIn("Bye.", scenes[1]["say"])
+        self.assertEqual(scenes[0]["pause"], 0.6)
+        self.assertIn("5 scenes -> 2 chat scenes", rep)
+
+    def test_no_chat_fails(self):
+        sys.path.insert(0, str(ENGINE / "ext"))
+        import auto
+        out, rep = auto.chat_only({"scenes": [{"say": "x", "visual": {"type": "title"}},
+                                              {"say": "y", "visual": {"type": "chat", "messages": [{"from": "Boss", "typing": 2}]}}]})
+        self.assertIsNone(out)
+
+    def test_preset(self):
+        st = {s["id"]: s for s in shorts.styles()}
+        self.assertIn("text-story", st)
 
 
 class HTTP(unittest.TestCase):

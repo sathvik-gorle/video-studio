@@ -4,7 +4,8 @@
               [--series NAME] [--seconds S] [--music M] [--fast]
   studio auto --mode short --style <lowpoly preset> [--count N] [--premise "…" | --premise auto] [--series NAME]
               [--model fast|strong|<ollama name>] [--punchup off|fast|strong] [--seconds S] [--dry-run]
-  studio auto "<prompt>" [--sources f…] [--mode lecture|paper|slides|explainer|short] [--minutes N]
+  studio auto "<premise>" --mode short --style text-story [--seconds S]      (one full-screen chat conversation)
+  studio auto "<prompt>" [--sources f…] [--mode lecture|paper|slides|explainer] [--minutes N]
               [--theme T] [--voice V] [--llm local|claude|openai|auto] [--project slug]
               [--research auto|on|off] [--from STAGE] [--dry-run] [--no-render]
   studio feedback <project> "<free text>" [--rating 1-5] [--no-revise]
@@ -51,7 +52,7 @@ RETIRED_TYPES = {"rig2d"}  # 2D stick-figure skits: cut for quality (2026-12-07)
 
 
 def retired_styles():
-    """{short preset id: replacement} for presets moved to "retired_presets" in docs/research/shorts*-presets.json."""
+    """{short preset id: (replacement, reason)} for presets moved to "retired_presets" in docs/research/shorts*-presets.json."""
     out = {}
     for fn in ("shorts-presets.json", "shorts-entertainment-presets.json"):
         try:
@@ -60,15 +61,15 @@ def retired_styles():
             continue
         for p in d.get("retired_presets") or []:
             if isinstance(p, dict) and isinstance(p.get("id"), str):
-                out[p["id"]] = p.get("replaced_by") if isinstance(p.get("replaced_by"), str) else "inkstory"
+                out[p["id"]] = (p.get("replaced_by") if isinstance(p.get("replaced_by"), str) else "inkstory",
+                                str(p.get("retired_reason") or "cut for quality")[:200])
     return out
 
 
 def check_not_retired(style):
-    rep = retired_styles().get(style or "")
-    if rep:
-        fail(f"--style {style} is a retired style: 2D stick-figure shorts were cut for quality. "
-             f"Try --style {rep} (true stories) or a low-poly preset such as rule-town-3d.")
+    r = retired_styles().get(style or "")
+    if r:
+        fail(f"--style {style} is a retired style ({r[1]}). Use --style {r[0]} instead.")
 
 
 def guess_mode(prompt, sources):
@@ -393,6 +394,104 @@ def cmd_styleshort(args):
         sys.exit(1)
 
 
+CHAT_STYLES = ("text-story",)  # presets whose every scene is one full-screen chat conversation
+KEPT_SHORT_HINT = ("pick a short style: --style duo | inkstory | mathshort | text-story, or a low-poly preset "
+                   "(e.g. town-rule-story, ps2-mission, cozy-diorama-loop)")
+
+
+def chat_only(spec):
+    """text-story: turn the director's spec into ONE full-screen chat conversation.
+
+    Non-chat scenes (title / statement / outro cards) are folded into the neighbouring chat scene (their narration is
+    kept); every chat scene shows the earlier messages already on screen (at -1), so no frame is an empty chat; the
+    first message is on screen from frame 0; one contact, full-bleed (`frame: false`). Returns (spec, report)."""
+    chapters = spec.get("chapters") if isinstance(spec.get("chapters"), list) else None
+    scenes = [s for c in chapters for s in (c.get("scenes") or [])] if chapters else list(spec.get("scenes") or [])
+    is_chat = lambda s: isinstance(s, dict) and isinstance(s.get("visual"), dict) and s["visual"].get("type") == "chat" \
+        and any(str(m if isinstance(m, str) else (m.get("text") or m.get("msg") or m.get("message") or "") if isinstance(m, dict) else "").strip()
+                for m in s["visual"].get("messages") or [])
+    chats = [s for s in scenes if is_chat(s)]
+    if not chats:
+        return None, "no chat scene with messages"
+    out, pending = [], []
+    for s in scenes:
+        if is_chat(s):
+            s = json.loads(json.dumps(s))
+            if pending:  # leading cards: their narration opens the first chat scene
+                s["say"] = " ".join([x for x in pending if x] + [s.get("say") or ""]).strip()
+                pending = []
+            out.append(s)
+        else:
+            say = (s.get("say") or "").strip() if isinstance(s, dict) else ""
+            if out:
+                out[-1]["say"] = ((out[-1].get("say") or "") + " " + say).strip()
+                if isinstance(s, dict) and s.get("pause"):
+                    out[-1]["pause"] = max(float(out[-1].get("pause") or 0), float(s["pause"]))
+            else:
+                pending.append(say)
+    first = out[0]["visual"]
+    keep = {k: first[k] for k in ("contact", "group", "status", "mode", "accent", "time", "avatar", "avatarColor", "me") if k in first}
+    history, wait = [], 0.0  # wait: a typing pause carried to the next real message, even across scenes
+    for k, s in enumerate(out):
+        v = s["visual"]
+        raw = [m if isinstance(m, dict) else {"text": str(m)} for m in v.get("messages") or []]
+        # history shown at -1 came from an earlier fold (a resumed run): drop it, it is rebuilt below, so folding is idempotent
+        raw = [m for m in raw if not (isinstance(m.get("at"), (int, float)) and m["at"] < 0)]
+        msgs = []
+        for m in raw:  # a text-less "typing pause" message would render as an empty bubble: turn it into a pause
+            if not str(m.get("text") or m.get("msg") or m.get("message") or "").strip():
+                try:
+                    wait += float(m.get("typing") or m.get("pause") or 0)
+                except (TypeError, ValueError):
+                    pass
+                continue
+            # the 1.16x punch-in zoom crops a full-bleed (frame: false) screen's header and bubble edges
+            m = {kk: vv for kk, vv in m.items() if kk not in ("zoom", "twist")}
+            if wait and "at" not in m:
+                m = dict(m, pause=float(m.get("pause") or 0) + wait)
+            msgs.append(m)
+            wait = 0.0
+        if not history and msgs:
+            msgs[0] = dict(msgs[0], at=0)  # the hook message is on screen at once
+            msgs[0].pop("cue", None)
+        shown = [{key: m[key] for key in ("from", "who", "text", "reaction", "read") if key in m} | {"at": -1, "reactAt": -1, "readAt": -1}
+                 for m in history]
+        s["visual"] = dict({kk: vv for kk, vv in v.items() if kk not in ("messages", "contact", "group", "frame")}, **keep,
+                           frame=False, messages=shown + msgs, **({"continue": True} if k else {}))
+        history += msgs
+    if chapters:
+        spec["chapters"] = [dict(chapters[0], scenes=out)]
+    else:
+        spec["scenes"] = out
+    return spec, f"{len(scenes)} scenes -> {len(out)} chat scenes, {len(history)} messages"
+
+
+def run_chat_story(d, pd, args):
+    """Director to video.json (dry run), fold it into one full-screen chat, then voice + render as usual."""
+    d.o["dry_run"] = True
+    d.run()
+    f = pd / "video.json"
+    spec, rep = chat_only(json.loads(f.read_text()))
+    if spec is None:
+        fail(f"text-story: the director wrote {rep}; re-run with --from visuals to redo the scenes")
+    f.write_text(json.dumps(spec, indent=1, ensure_ascii=False))
+    say(f"[director] text-story: {rep} (full-screen chat only)")
+    if args.dry_run:
+        return None
+    # Voice + render the folded spec with the engine directly. The director's balance / preview-repair rounds rebuild
+    # video.json from its own (unfolded) chapter state, which would bring the title / outro cards back.
+    d.engine("tts", pd, stage="tts")
+    d.engine("preview", pd, stage="preview")
+    issues = pd / "qa" / "layout_issues.txt"
+    if issues.exists() and issues.read_text().strip():
+        say("[director] text-story: layout notes (not auto-repaired, see qa/layout_issues.txt):\n" + issues.read_text().strip()[:800])
+    if getattr(args, "no_render", False):
+        return None
+    d.engine("make", pd, stage="make")
+    outs = sorted((pd / "out").glob("*.mp4"), key=lambda p: p.stat().st_mtime)
+    return str(outs[-1]) if outs else None
+
+
 def cmd_auto(args):
     check_not_retired(args.short_style)
     if args.short_style in ("duo", "inkstory", "mathshort") and args.mode in (None, "short"):
@@ -419,6 +518,8 @@ def cmd_auto(args):
         if args.short_style not in _pm.short_ids():
             gone = retired_styles()
             fail(f"unknown --style {args.short_style}; choose from: {', '.join(x for x in _pm.short_ids() if x not in gone)}")
+    if mode == "short" and not args.short_style:  # the generic slide short was retired with explain-45 & co.
+        fail(f"--mode short needs a style: {KEPT_SHORT_HINT}")
     minutes = args.minutes if args.minutes else (args.seconds / 60 if args.seconds else None)
     pd = project_for(args, mode)
     llm = backend(args.llm or ("local" if mode == "short" else None), pd)
@@ -430,7 +531,7 @@ def cmd_auto(args):
     say(f"[director] project: {pd}  mode: {mode}")
     d = Director(pd, opts, llm, out=say)
     try:
-        video = d.run()
+        video = run_chat_story(d, pd, args) if args.short_style in CHAT_STYLES else d.run()
     except llmmod.LLMUnavailable as e:
         fail(f"LLM became unavailable: {e}. Re-run the same command to resume (finished stages are kept).")
     except Exception as e:
@@ -540,7 +641,7 @@ def register(sp):
     a.add_argument("--llm", default=None, help="local | claude | openai | auto (default: local for --mode short, else prefs.json llm.backend, else auto)")
     a.add_argument("--project")
     a.add_argument("--seconds", type=float, help="length for shorts (alternative to --minutes)")
-    a.add_argument("--style", dest="short_style", help="short preset id: duo | inkstory | mathshort, a low-poly preset, or an educational / entertainment preset (e.g. explain-45, rule-town-3d); see docs/research/*-presets.json. The 2D stick-figure presets are retired")
+    a.add_argument("--style", dest="short_style", help="short style: duo | inkstory | mathshort | text-story, or a low-poly preset (e.g. town-rule-story); see docs/research/*-presets.json. The educational slide presets and the 2D stick-figure / old for-fun presets are retired")
     a.add_argument("--depth", help="overview | standard | deep")
     a.add_argument("--pace", "--pacing", dest="pacing", help="calm | steady | lively | fast")
     a.add_argument("--density", help="low | medium | high (on-screen text)")

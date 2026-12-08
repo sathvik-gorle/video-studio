@@ -38,7 +38,35 @@
     "speaker": {"words": [2, 4], "case": "sentence", "weight": 800, "size_px": 72, "active_word": "accent", "tint": "per-speaker color", "spec_fallback": {"captionWords": 3, "captionStyle": ""}}
   },
   "presets": [
+  ],
+  "retired_presets_note": "Retired 2026-12-07 for quality: these presets are not offered by the app, `studio auto --style` or the director (`studio auto` stops and names `replaced_by`). Kept only so old projects keep their metadata; their specs still render. rig2d (2D stick figures) renderer: engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js.",
+  "retired_presets": [
     {
+      "retired": true, "replaced_by": "inkstory", "retired_reason": "2D stick-figure shorts were cut",
+      "id": "stick-scenario",
+      "name": "Stick-figure scenario",
+      "description": "A simple SVG stick character with named poses acts out a 'what would you do if…' or a 'why your brain does X' scenario, step by step. Humour is allowed; the information must be real.",
+      "length_s": [35, 50],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 3, "purpose": "The character already in the predicament ('You have 10 seconds before…')", "visual": "character in peak pose + scenario prop"},
+        {"beat": "setup", "start": 3, "end": 10, "purpose": "The stakes or the everyday behaviour", "visual": "character + 1-2 props, label chips"},
+        {"beat": "steps", "start": 10, "end": 34, "purpose": "3-4 numbered steps or causes, one pose each", "visual": "pose changes every ~2 s; numbered chips"},
+        {"beat": "twist", "start": 34, "end": 42, "purpose": "The step most people get wrong, or the surprising cause", "visual": "big X over the wrong move, then the right one"},
+        {"beat": "loop", "start": 42, "end": 45, "purpose": "One-line rule; character returns to hook pose", "visual": "hook frame"}
+      ],
+      "hook_patterns": ["what_would_you_do", "you_in_situation", "why_does_your_brain"],
+      "caption_style": "karaoke",
+      "pacing": {"words_total": [100, 125], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "pose swaps and small camera punches"},
+      "visual_style": {"theme": "paper or chalk", "bg": "paper or solid", "look": "black-ink stick figure with round head, one accent colour for the key object, draw-on lines, hand-written labels", "visual_types": ["html", "cards", "flow"]},
+      "voice": {"kokoro_voice": "af_bella", "speed": 1.08, "alternates": ["am_puck", "am_michael"]},
+      "music": {"mood": "upbeat", "volume": 0.1},
+      "sfx": ["pencil scratch on draw-on", "cartoon boing on the twist (one only)"],
+      "do": ["Use a reusable character rig with consistent proportions", "Verify safety or psychology claims", "Keep props minimal and readable"],
+      "dont": ["Same scenario skeleton every video", "Dangerous or medical advice without sources", "Copy known stick-figure characters or webcomic styles"],
+      "example_topics": ["What to do if you fall through ice", "Why you procrastinate (and the 2-minute rule)", "How to survive a rip current", "Why you remember embarrassing moments"]
+    },
+    {
+      "retired": true, "replaced_by": "mathshort", "retired_reason": "static text-and-slide cards with no real animation",
       "id": "explain-45",
       "name": "One idea, explained",
       "description": "A single concept explained on one evolving flat-vector canvas: a diagram or system builds up piece by piece, with a twist at the end. This is the default educational short.",
@@ -62,6 +90,7 @@
       "example_topics": ["Why the sky is blue but sunsets are red", "How a transformer pays attention", "Why planes don't fly over the Pacific in straight lines", "How noise-cancelling headphones work"]
     },
     {
+      "retired": true, "replaced_by": "mathshort", "retired_reason": "static text-and-slide cards with no real animation",
       "id": "guess-reveal",
       "name": "Pause and guess",
       "description": "A puzzle or counter-intuitive problem. The viewer is asked to commit to a guess before a stepwise visual reveal, then a twist. This format reliably drives comments.",
@@ -86,6 +115,7 @@
       "example_topics": ["Monty Hall", "The birthday paradox", "Multiply by 11 in your head", "Which rope burns first"]
     },
     {
+      "retired": true, "replaced_by": "mathshort", "retired_reason": "static text-and-slide cards with no real animation; no algorithm is animated",
       "id": "algo-race",
       "name": "Algorithm race / code in 40",
       "description": "Two methods race side by side, or one algorithm or code trick is stepped through with highlighted state. Satisfying, exact and code-native.",
@@ -109,6 +139,7 @@
       "example_topics": ["Bubble sort vs quicksort", "Binary search finds 1 in a million in 20 steps", "git reflog undoes anything", "Why hash maps are O(1)"]
     },
     {
+      "retired": true, "replaced_by": "mathshort", "retired_reason": "static text-and-slide cards with no real animation; the proof is never drawn",
       "id": "visual-proof",
       "name": "Visual proof",
       "description": "A Manim-style geometric or algebraic proof that makes a formula obvious. Calmer pacing; the animation is the explanation.",
@@ -132,6 +163,7 @@
       "example_topics": ["Sum of odd numbers is a square", "Pythagoras by rearrangement", "Why 1/2 + 1/4 + 1/8 ... = 1", "Area of a circle from pizza slices"]
     },
     {
+      "retired": true, "replaced_by": "mathshort", "retired_reason": "static text-and-slide cards with no real animation; charts overlap",
       "id": "number-hurts",
       "name": "The number that hurts",
       "description": "One shocking but true number (money, time, health statistics) is made physical with counters and curves. Framed as maths and evidence, never as personal advice.",
@@ -155,6 +187,7 @@
       "example_topics": ["How a 1% fee compounds over 30 years", "Minutes per day to hours per year", "Why the minimum payment keeps you in debt", "The real cost of a daily coffee, invested"]
     },
     {
+      "retired": true, "replaced_by": "duo", "retired_reason": "static text-and-slide cards with no real animation",
       "id": "myth-fact",
       "name": "Myth vs fact",
       "description": "A fast correction of a widely held belief: MYTH stamp, the evidence, FACT stamp. Short and punchy.",
@@ -177,6 +210,7 @@
       "example_topics": ["The Mercator map lies about Africa's size", "Goldfish memory is not 3 seconds", "Astronauts aren't weightless, they're falling", "Napoleon wasn't short"]
     },
     {
+      "retired": true, "replaced_by": "duo", "retired_reason": "static text-and-slide cards with no real animation; for a paper use `--mode paper`",
       "id": "paper-in-60",
       "name": "One paper, one idea",
       "description": "Takes the user's own research paper or notes (from ingest) and distils the single key idea: the problem, the trick, the result. Uses real figures and page crops. Because it comes from the user's sources, it is distinctive and policy-safe.",
@@ -200,6 +234,7 @@
       "example_topics": ["Attention is all you need in 50 seconds", "Why LoRA fine-tunes with 0.1% of the weights", "Diffusion models: noise in, image out", "The user's own lecture notes: one key theorem"]
     },
     {
+      "retired": true, "replaced_by": "inkstory", "retired_reason": "static text-and-slide cards with no real animation; no map is drawn",
       "id": "map-history",
       "name": "Map and timeline history",
       "description": "A history or geography story told with an animated map or timeline, with a camera that travels between moments. Documentary tone.",
@@ -223,6 +258,7 @@
       "example_topics": ["Why Africa's borders are straight lines", "The 38 minutes Britain went to war with Zanzibar", "How a printing press error created a country name", "Why time zones are not straight"]
     },
     {
+      "retired": true, "replaced_by": "duo", "retired_reason": "no characters on screen, only text cards",
       "id": "two-voice",
       "name": "Two-voice dialogue explainer",
       "description": "Two original flat characters: a curious one asks the viewer's question and a knowing one explains. Each line is a beat, with speaker-tinted captions. This is the code-drawn, policy-safe take on the character-dialogue trend.",
@@ -243,33 +279,6 @@
       "do": ["Lines under 15 words", "Give characters consistent personalities across a series but new situations each time", "Keep the explanation correct even when it is funny"],
       "dont": ["Clone TV, game, or meme characters or their voices", "Present either character as a credentialed expert on health or finance", "Same joke structure every episode"],
       "example_topics": ["Why can't we just print more money?", "Is a tomato a fruit?", "Why does ice float?", "What does a GPU actually do?"]
-    }
-  ],
-  "retired_presets_note": "Retired 2026-12-07: 2D stick-figure / flat rig2d skits were cut for quality. Not offered by the app, `studio auto --style` or the director; kept here only so old projects keep their metadata. The renderer (engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js) still renders existing specs. Use inkstory instead.",
-  "retired_presets": [
-    {
-      "retired": true, "replaced_by": "inkstory",
-      "id": "stick-scenario",
-      "name": "Stick-figure scenario",
-      "description": "A simple SVG stick character with named poses acts out a 'what would you do if…' or a 'why your brain does X' scenario, step by step. Humour is allowed; the information must be real.",
-      "length_s": [35, 50],
-      "structure": [
-        {"beat": "hook", "start": 0, "end": 3, "purpose": "The character already in the predicament ('You have 10 seconds before…')", "visual": "character in peak pose + scenario prop"},
-        {"beat": "setup", "start": 3, "end": 10, "purpose": "The stakes or the everyday behaviour", "visual": "character + 1-2 props, label chips"},
-        {"beat": "steps", "start": 10, "end": 34, "purpose": "3-4 numbered steps or causes, one pose each", "visual": "pose changes every ~2 s; numbered chips"},
-        {"beat": "twist", "start": 34, "end": 42, "purpose": "The step most people get wrong, or the surprising cause", "visual": "big X over the wrong move, then the right one"},
-        {"beat": "loop", "start": 42, "end": 45, "purpose": "One-line rule; character returns to hook pose", "visual": "hook frame"}
-      ],
-      "hook_patterns": ["what_would_you_do", "you_in_situation", "why_does_your_brain"],
-      "caption_style": "karaoke",
-      "pacing": {"words_total": [100, 125], "wps": 2.7, "visual_change_every_s": 2.0, "cuts": "pose swaps and small camera punches"},
-      "visual_style": {"theme": "paper or chalk", "bg": "paper or solid", "look": "black-ink stick figure with round head, one accent colour for the key object, draw-on lines, hand-written labels", "visual_types": ["html", "cards", "flow"]},
-      "voice": {"kokoro_voice": "af_bella", "speed": 1.08, "alternates": ["am_puck", "am_michael"]},
-      "music": {"mood": "upbeat", "volume": 0.1},
-      "sfx": ["pencil scratch on draw-on", "cartoon boing on the twist (one only)"],
-      "do": ["Use a reusable character rig with consistent proportions", "Verify safety or psychology claims", "Keep props minimal and readable"],
-      "dont": ["Same scenario skeleton every video", "Dangerous or medical advice without sources", "Copy known stick-figure characters or webcomic styles"],
-      "example_topics": ["What to do if you fall through ice", "Why you procrastinate (and the 2-minute rule)", "How to survive a rip current", "Why you remember embarrassing moments"]
     }
   ]
 }
