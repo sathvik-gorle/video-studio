@@ -386,7 +386,16 @@ def resolve_spec(pd, spec=None):
 
 def voice_cfg(spec):
     v = spec.get("voice", {})
-    return dict(v) if isinstance(v, dict) else {"voice": v}
+    d = dict(v) if isinstance(v, dict) else {"voice": v}
+    if d.get("preset") or d.get("voice") in _vglue().presets.PRESETS:  # named preset -> its voice settings
+        d = _vglue().over({}, d)
+    return d
+
+
+def _vglue():
+    """engine/voice (v2: whole-line Kokoro synthesis with model timings, normaliser, lexicon, presets, mastering)."""
+    from voice import glue
+    return glue
 
 
 # ----------------------------------------------------------------------------- text utils
@@ -520,11 +529,10 @@ class TTS:
 
 
 def resample(x, sr):
-    import numpy as np
     if sr == SR:
         return x
-    n = int(len(x) * SR / sr)
-    return np.interp(np.linspace(0, len(x) - 1, n), np.arange(len(x)), x).astype(np.float32)
+    from voice.dsp import resample as poly  # polyphase sinc (was linear interpolation: aliasing, dull highs)
+    return poly(x, sr, SR)
 
 
 def read_wav(p, sr_out=SR, mono=True):
@@ -559,13 +567,7 @@ def trim(x, thr=0.012, keep=0.03):
 # ----------------------------------------------------------------------------- tts
 def _voice_over(cfg, v):
     """cfg updated by a voice override: "am_puck" or {"voice":…, "speed":…, "style":…, "engine":…}."""
-    if not v:
-        return cfg
-    if isinstance(v, str):
-        return dict(cfg, voice=v)
-    if isinstance(v, dict):
-        return dict(cfg, **{k: v[k] for k in ("voice", "speed", "style", "engine", "voice_id", "model") if k in v})
-    return cfg
+    return _vglue().over(cfg, v)  # also accepts preset names ("duo-host") and pitch/pause/energy/fx/emote keys
 
 
 def scene_lines(spec, sc, base):
@@ -578,7 +580,7 @@ def scene_lines(spec, sc, base):
                 continue
             who = ln.get("who")
             cfg = _voice_over(_voice_over(base, sc.get("voice")), cast.get(who) if who is not None else None)
-            cfg = _voice_over(cfg, {k: ln[k] for k in ("voice", "speed", "style") if k in ln})
+            cfg = _voice_over(cfg, {k: ln[k] for k in ("voice", "speed", "style", "emote", "pitch", "lead") if k in ln})
             out.append((who, str(ln["say"]), cfg))
         return out
     return [(None, sc.get("say", ""), _voice_over(base, sc.get("voice")))] if sc.get("say") else []
@@ -597,17 +599,25 @@ def tts_plan(spec, quiet=True):
             keys[j] = tts.key() if cfg == base else TTS(cfg, quiet=True).key()
         return keys[j]
     pron = spec.get("pronounce", {})
+    vg = _vglue()
     per = []
     for sc in spec["scenes"]:
         ph = []
         for li, (who, text, cfg) in enumerate(scene_lines(spec, sc, base)):
-            ph += [(t, e, who, li if sc.get("lines") else None, cfg) for t, e in split_phrases(text)]
+            if vg.use_v2(cfg):  # v2: the whole line is one synthesis job; its caption phrases are cut from it
+                from voice.normalize import markup
+                phr = split_phrases(markup(text)[0])
+                if phr:
+                    job = vg.plan(spec, text, cfg, [t for t, _ in phr])
+                    ph += [(t, e, who, li if sc.get("lines") else None, cfg, job, i) for i, (t, e) in enumerate(phr)]
+                continue
+            ph += [(t, e, who, li if sc.get("lines") else None, cfg, None, 0) for t, e in split_phrases(text)]
         per.append(ph)
     flat = [p for ph in per for p in ph]
     plan, k = [], 0
     for ph in per:
         row = []
-        for ptext, endsent, who, li, cfg in ph:
+        for ptext, endsent, who, li, cfg, job, pi in ph:
             say = ptext
             for a, b in pron.items():
                 say = re.sub(r"\b" + re.escape(a) + r"\b", b, say)
@@ -615,7 +625,9 @@ def tts_plan(spec, quiet=True):
             nxt = flat[k + 1][0] if k + 1 < len(flat) else ""
             k += 1
             item = {"text": ptext, "end": endsent, "say": say, "prev": prev, "next": nxt,
-                    "h": hashlib.sha1((vkey(cfg) + "|" + say).encode()).hexdigest()[:16]}
+                    "h": job["phrases"][pi] if job else hashlib.sha1((vkey(cfg) + "|" + say).encode()).hexdigest()[:16]}
+            if job:
+                item["job"] = job
             if cfg != base:
                 item["cfg"] = cfg
             if li is not None:
@@ -657,13 +669,16 @@ def _tts_job(job):
 def synth_missing(pd, tts, plan, jobs=None):
     """Synthesize every phrase not yet in audio/cache (parallel processes for Kokoro, threads for APIs)."""
     cache = pd / "audio" / "cache"; cache.mkdir(parents=True, exist_ok=True)
+    v2 = [p["job"] for row in plan for p in row if p.get("job")]
+    n2 = _vglue().synth_jobs(cache, v2, write_wav, progress=lambda f, m: progress("tts", f * 0.95, m), log=log,
+                             workers=jobs, low_power=low_power()) if v2 else 0
     seen, missing = set(), []
     for row in plan:
         for p in row:
-            if p["h"] not in seen and not (cache / f"{p['h']}.wav").exists():
+            if not p.get("job") and p["h"] not in seen and not (cache / f"{p['h']}.wav").exists():
                 seen.add(p["h"]); missing.append((p["h"], p["say"], p["prev"], p["next"], p.get("cfg")))
     if not missing:
-        return 0
+        return n2
     total, done, t0 = len(missing), 0, time.time()
     log(f"synthesizing {total} new phrases…")
 
@@ -693,11 +708,12 @@ def synth_missing(pd, tts, plan, jobs=None):
         for j in missing:
             save(j[0], trim(_tts_for(j[4]).synth(j[1], j[2], j[3]))); done += 1; tick()
     log(f"  {total} phrases in {time.time() - t0:.0f}s")
-    return total
+    return total + n2
 
 
 def _cache_index(cache, keys):
-    """{hash: [n_samples, peak]} for cached phrase wavs, persisted so long scripts don't re-read every file."""
+    """{hash: [n_samples, peak(, lead, tail, joined)]} for cached phrase wavs, persisted so long scripts don't re-read
+    every file. v2 clips add lead/tail (silence around the words, s) and joined (cut from the same line as the next)."""
     import numpy as np
     idxf = cache / "index.json"
     idx = read_json(idxf, {}) or {}
@@ -706,6 +722,9 @@ def _cache_index(cache, keys):
         if h not in idx:
             a = read_wav(cache / f"{h}.wav")
             idx[h] = [int(len(a)), float(np.abs(a).max()) if len(a) else 0.0]
+            m = _vglue().meta(cache, h)
+            if m:
+                idx[h] += [m["lead"], m["tail"], bool(m["joined"])]
             dirty = True
     if dirty:
         write_json(idxf, idx)
@@ -775,7 +794,7 @@ def _tl_key(spec, tts, plan):
              [[sc.get("min"), sc.get("dur"), sc.get("pause") if sc.get("hold") is None else [sc.get("pause"), sc.get("hold")], sorted(find_cues(sc.get("visual", {}), set())), sc.get("id"), sc.get("_ch")] for sc in spec["scenes"]],
              float(spec.get("gapComma", 0.10)), float(spec.get("gapSentence", 0.24)), float(spec.get("sceneTail", 0.45)),
              float(spec.get("chapterPause", 0.6)) if spec.get("_paged") else 0.0, int(spec.get("fps", 30)),
-             int(spec.get("captionWords", 4 if fmt == "vertical" else 7)), spec["_chapters"], spec.get("_paged"), spec.get("endTail"), word_timing_mode(spec), "tl-3",
+             int(spec.get("captionWords", 4 if fmt == "vertical" else 7)), spec["_chapters"], spec.get("_paged"), spec.get("endTail"), word_timing_mode(spec), "tl-4",
              *([[[[p.get("who"), p.get("line")] for p in row] for row in plan], float(spec.get("turnGap", 0.12))] if any("line" in p for row in plan for p in row) else []))
 
 
@@ -803,7 +822,11 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
     maxw = int(spec.get("captionWords", 4 if fmt == "vertical" else 7))
     wmode = word_timing_mode(spec)
     aligned = {}
-    if wmode == "whisper":
+    v2 = bool(plan) and any(plan) and all(p.get("job") for row in plan for p in row)
+    want_ph = fmt == "vertical" or bool(spec.get("phonemes")) or any("line" in p for row in plan for p in row)
+    if v2:  # exact word times from the model's durations (written at synthesis): no whisper pass
+        wmode, aligned = "model", align_words(cache, plan, dry=True)
+    elif wmode == "whisper":
         try:
             aligned = align_words(cache, plan, dry=dry)
         except Exception as e:
@@ -814,20 +837,28 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
         start = tf / fps
         cur = head if si else 0.35
         ptl = []
+        gap = 0.0
         for pi, p in enumerate(plan[si]):
-            d = idx[p["h"]][0] / SR
+            ix = idx[p["h"]]
+            d = ix[0] / SR
+            lead, ptail, joined = (ix[2], ix[3], ix[4]) if len(ix) > 4 else (0.0, 0.0, False)
             if pi and "line" in p and p["line"] != plan[si][pi - 1].get("line"):
                 cur += turn_gap  # a breath between speakers
-            ent = {"text": p["text"], "start": round(cur, 3), "end": round(cur + d, 3), "_h": p["h"], "_d": d}
+            # v2 clips carry their own pauses (lead/tail silence); start/end are the first/last word
+            ent = {"text": p["text"], "start": round(cur + lead, 3), "end": round(cur + d - ptail, 3), "_h": p["h"],
+                   "_d": max(0.0, d - lead - ptail)}
             if "line" in p:
                 ent["who"], ent["line"] = p["who"], p["line"]
                 ent["voice"] = (p.get("cfg") or tts.cfg).get("voice")
+            if want_ph and len(ix) > 4:
+                ent["phonemes"] = (_vglue().meta(cache, p["h"]) or {}).get("phonemes", [])
             ptl.append(ent)
             chunks.append((start + cur, p["h"]))
-            cur += d + (gap_sent if p["end"] else gap_comma)
+            gap = 0.0 if joined else max(0.0, (gap_sent if p["end"] else gap_comma) - ptail)
+            cur += d + gap
         if plan[si]:
             last_tail = 0.3 if fmt == "vertical" and si == len(spec["scenes"]) - 1 else tail
-            cur = cur - (gap_sent if plan[si][-1]["end"] else gap_comma) + last_tail
+            cur = cur - gap + last_tail - (idx[plan[si][-1]["h"]][3] if len(idx[plan[si][-1]["h"]]) > 4 else 0.0)
         dur = max(cur, float(sc.get("min", 0)), float(sc.get("dur", 0)) if not plan[si] else 0) + float(sc.get("pause", 0)) + float(sc.get("hold", 0))
         if not plan[si] and not sc.get("dur"):
             dur = 3.0
@@ -858,7 +889,7 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
             nc = norm(cue)
             ct = [t for t in _toks(cue) if t]
             hit = None
-            if wmode == "whisper" and ct:
+            if wmode in ("whisper", "model") and ct:
                 for p in ptl:
                     tk = _toks(p["text"])
                     for j in range(len(tk) - len(ct) + 1):
@@ -891,6 +922,8 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
                 L = lines.setdefault(p["line"], {"line": p["line"], "who": p["who"], "voice": p["voice"], "start": p["start"], "end": p["end"], "words": []})
                 L["end"] = p["end"]
                 L["words"] += [{"w": w, "s": round(a, 3), "e": round(b, 3)} for w, (a, b) in zip(p["text"].split(), p["_w"])]
+                if "phonemes" in p:  # scene-local phoneme times for lip sync (phrase entries keep phrase-relative ones)
+                    L.setdefault("phonemes", []).extend({**q, "t0": round(p["start"] + q["t0"], 3), "t1": round(p["start"] + q["t1"], 3)} for q in p["phonemes"])
             ent["lines"] = [lines[k] for k in sorted(lines)]
         scenes_tl.append(ent)
         for p in ptl:
@@ -963,6 +996,9 @@ def load_timeline(pd, spec, check=True):
         if len(tl.get("scenes", [])) != len(spec["scenes"]) or "chapters" not in tl or tl.get("key") != _tl_key(spec, tts, plan):
             if all((pd / "audio" / "cache" / f"{p['h']}.wav").exists() for row in plan for p in row):
                 log("timeline refreshed (every phrase was already voiced)")  # e.g. engine/timing change; no synthesis needed
+                return cmd_tts(pd, spec)
+            if tl.get("wordTiming") != "model" and all(p.get("job") for row in plan for p in row):
+                log("re-voicing with the v2 voice pipeline (project was voiced by the previous engine)")
                 return cmd_tts(pd, spec)
             die("timeline is stale (narration changed) — run `studio tts` again")
     return tl
@@ -1103,13 +1139,16 @@ def _labels(scenes):
     return out
 
 
+UNITS_SHORT = 40  # short videos are cut into ~this many units: ≥4 per worker on a 10-worker machine, so the queue's tail is short
+
+
 def unit_frames(spec, tl, fps):
-    """Frames per render unit: 10 s for long videos; short videos use smaller units so every worker gets work."""
+    """Frames per render unit: 10 s for long videos; short videos use smaller units so every worker gets work and
+    all finish together. Depends only on the timeline (not on this machine's free memory or power state), so the
+    unit boundaries — and with them the render cache — stay stable between runs."""
     if spec.get("renderUnit"):
-        return max(fps, int(float(spec["renderUnit"]) * fps))
-    if tl["total"] >= 300:
-        return UNIT_SECONDS * fps
-    return int(max(1.0, min(UNIT_SECONDS, tl["total"] / (2 * default_workers()))) * fps)
+        return max(fps // 2, int(float(spec["renderUnit"]) * fps))
+    return int(max(0.75, min(UNIT_SECONDS, tl["total"] / UNITS_SHORT)) * fps)
 
 
 MIN_UNIT_SECONDS = 3.0  # scenes shorter than this share a unit with the next one (x264 + concat stay efficient)
@@ -1281,6 +1320,7 @@ def launch_browser(pw, gpu=None):
             "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows"]
     if not gpu:
         args.append("--disable-gpu")
+    args += [a for a in os.environ.get("STUDIO_CHROME_ARGS", "").split() if a.startswith("--")]  # experiments only
     err = None
     for kw in ({}, {"channel": "chrome"}, {"executable_path": os.environ.get("STUDIO_CHROME", "")}):
         if "executable_path" in kw and not kw["executable_path"]:
@@ -1432,15 +1472,60 @@ def contact_sheet(shots, out, w, h):
 
 
 # ----------------------------------------------------------------------------- render (parallel, cached, resumable)
+def _static_runs(mask, f0, fps):
+    """Static stretches (page-local frames, >= 2 s) for QA's "nothing moves for 20 s" check."""
+    if not mask:
+        return None
+    runs, k = [], 0
+    while k < len(mask):
+        j = k + 1
+        while j < len(mask) and mask[j]:
+            j += 1
+        if j - k >= 2 * fps:
+            runs.append([f0 + k, f0 + j])
+        k = j
+    return runs
+
+
+def _ff_finish(job, results):
+    """Wait for a unit's encoder, verify it, publish the segment and report the unit. Runs one unit behind the
+    capture loop, so x264's end-of-unit flush overlaps the next unit's capture instead of stalling the worker."""
+    ff, tmp, out, task, st, runs = job
+    a = time.perf_counter()
+    err = ff.stderr.read().decode(errors="replace")
+    if ff.wait() != 0:
+        raise RuntimeError("ffmpeg failed: " + err[-800:])
+    if not tmp.exists() or tmp.stat().st_size == 0:
+        raise RuntimeError(f"ffmpeg wrote no output for frames {task['f0']}–{task['f1']}")
+    st["prof"]["ffwait"] += time.perf_counter() - a
+    st["t"][1] = time.time()
+    write_json(out.with_suffix(".json"), {"f0": task["f0"], "f1": task["f1"], "runs": runs})
+    os.replace(tmp, out)
+    results.put(("ok", task["i"], st))
+
+
 def _rworker(tasks, results, counter, gpu, w, h):
-    """Long-lived render worker: one browser, pages reused per chapter; renders units pulled from `tasks`."""
+    """Long-lived render worker: one browser, pages reused per chapter; renders units pulled from `tasks`.
+    Every task gets exactly one result ("ok" only after its encoder exited 0 and the segment was published)."""
     import base64
     from playwright.sync_api import sync_playwright
     ppid = os.getppid()
     if os.environ.get("STUDIO_LOW_POWER") == "1":
         be_gentle()
+    t_boot0, boot_epoch = time.perf_counter(), time.time()
     pw = sync_playwright().start()
-    browser, cur = None, None
+    browser, cur, pending = None, None, None
+
+    def flush():
+        nonlocal pending
+        job, pending = pending, None
+        if job:
+            try:
+                _ff_finish(job, results)
+            except Exception as e:
+                if job[0].poll() is None:
+                    job[0].kill()
+                results.put(("err", job[3]["i"], f"{type(e).__name__}: {e}"[:2000]))
     try:
         browser = launch_browser(pw, gpu=gpu)
         while True:
@@ -1448,6 +1533,7 @@ def _rworker(tasks, results, counter, gpu, w, h):
             if task is None:
                 break
             ff = None
+            tp = time.perf_counter()
             try:
                 if cur is None or cur["html"] != task["html"]:
                     if cur:
@@ -1456,6 +1542,7 @@ def _rworker(tasks, results, counter, gpu, w, h):
                     cur = {"html": task["html"], "pg": pg, "cdp": pg.context.new_cdp_session(pg),
                            "static": pg.evaluate("typeof window.__staticUntil === 'function' ? 'until' : (typeof window.__isStatic === 'function' ? 'pair' : '')")}
                 pg, cdp, fps = cur["pg"], cur["cdp"], task["fps"]
+                t_open = time.perf_counter() - tp
                 f0, f1 = task["f0"], task["f1"]
                 out = Path(task["out"]); tmp = out.with_name(out.stem + ".part.mp4")
                 ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(fps), "-c:v", "png" if task["cap"] == "png" else "mjpeg", "-i", "-",
@@ -1472,20 +1559,34 @@ def _rworker(tasks, results, counter, gpu, w, h):
                     mask = pg.evaluate("([a, b, fps]) => { const r = [0]; for (let f = a + 1; f < b; f++) r.push(window.__isStatic((f - 1) / fps, f / fps) ? 1 : 0); return r; }",
                                        [f0, f1, fps])
                 shot_args = {"format": "png", "optimizeForSpeed": True} if task["cap"] == "png" else {"format": "jpeg", "quality": 92, "optimizeForSpeed": True}
+                if task.get("scale", 1) != 1:  # draft: same CSS layout, captured at scale x device pixels
+                    shot_args["clip"] = {"x": 0, "y": 0, "width": w, "height": h, "scale": task["scale"]}
                 prev, lasth, st = None, None, {"captured": 0, "reused": 0, "identical": 0}
+                pf = {"open": t_open, "seek": 0.0, "shot": 0.0, "pipe": 0.0, "ffwait": 0.0}
+                pc = time.perf_counter
                 for f in range(f0, f1):
                     if prev is not None and mask and mask[f - f0]:
                         data = prev; st["reused"] += 1
                     else:
+                        a = pc()
                         r = cdp.send("Runtime.evaluate", {"expression": f"window.seek({f / fps!r})", "awaitPromise": True})
                         if r.get("exceptionDetails"):
                             raise RuntimeError("seek failed: " + json.dumps(r["exceptionDetails"])[:500])
+                        b_ = pc()
                         data = base64.b64decode(cdp.send("Page.captureScreenshot", shot_args)["data"])
+                        pf["seek"] += b_ - a; pf["shot"] += pc() - b_
+                        if not data:
+                            raise RuntimeError(f"empty screenshot at frame {f}")
                         st["captured"] += 1
-                        hh = hashlib.md5(data).digest()
-                        st["identical"] += hh == lasth
-                        lasth = hh
-                    ff.stdin.write(data)
+                        st["identical"] += data == lasth  # memcmp: ~free, unlike hashing every frame
+                        lasth = data
+                    a = pc()
+                    try:
+                        ff.stdin.write(data)
+                    except BrokenPipeError:
+                        ff.wait(timeout=10)
+                        raise RuntimeError("ffmpeg exited early: " + ff.stderr.read().decode(errors="replace")[-800:])
+                    pf["pipe"] += pc() - a
                     prev = data
                     if (f - f0) % 10 == 9:
                         with counter.get_lock():
@@ -1493,27 +1594,18 @@ def _rworker(tasks, results, counter, gpu, w, h):
                         if os.getppid() != ppid:  # parent died: stop instead of rendering orphaned work
                             raise SystemExit(1)
                 ff.stdin.close()
-                err = ff.stderr.read().decode(errors="replace")
-                if ff.wait() != 0:
-                    raise RuntimeError("ffmpeg failed: " + err[-800:])
                 with counter.get_lock():
                     counter.value += (f1 - f0) % 10
-                runs = None
-                if mask:  # static stretches (page-local frames) for QA's "nothing moves for 20 s" check
-                    runs, k = [], 0
-                    while k < len(mask):
-                        j = k + 1
-                        while j < len(mask) and mask[j]:
-                            j += 1
-                        if j - k >= 2 * fps:
-                            runs.append([f0 + k, f0 + j])
-                        k = j
-                write_json(out.with_suffix(".json"), {"f0": f0, "f1": f1, "runs": runs})
-                os.replace(tmp, out)
-                results.put(("ok", task["i"], st))
+                st["prof"] = pf
+                st["t"] = [tp - t_boot0 + boot_epoch, 0.0, os.getpid()]  # wall-clock span of this unit (profiling)
+                job = (ff, tmp, out, task, st, _static_runs(mask, f0, fps))
+                ff = None
+                flush()  # previous unit's encoder has had a whole unit of capture time to finish
+                pending = job
             except BaseException as e:
                 if ff and ff.poll() is None:
                     ff.kill()
+                flush()
                 if isinstance(e, (SystemExit, KeyboardInterrupt)):
                     raise
                 results.put(("err", task["i"], f"{type(e).__name__}: {e}"[:2000]))
@@ -1522,7 +1614,10 @@ def _rworker(tasks, results, counter, gpu, w, h):
                 except Exception:
                     pass
                 cur = None
+        flush()
     finally:
+        if pending and pending[0].poll() is None:
+            pending[0].kill()
         try:
             browser and browser.close()
         except Exception:
@@ -1624,7 +1719,37 @@ def default_workers(kind="render"):
     return max(1, n)
 
 
-def cmd_render(pd, workers=None, chapters=None, force=False):
+def _count_frames(path):
+    """Video packet count from the container index (fast: no decoding); None if ffprobe is unavailable."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries", "stream=nb_read_packets",
+                            "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=120)
+        return int(r.stdout.strip().split(",")[0]) if r.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+# Draft profile (`--draft`): same layout, rasterized at 2/3 scale (1080x1920 -> 720x1280) with a lighter encode.
+# Its units live in render/units-draft under their own keys, so drafts never evict or mix with final units.
+DRAFT = {"scale": 2 / 3, "preset": "veryfast", "crf": "21", "v": 1}
+
+
+def _draft_plan(plan):
+    """The render plan for the draft profile: same units and frame ranges, smaller frames, separate cache keys."""
+    sc = float(os.environ.get("STUDIO_DRAFT_SCALE") or DRAFT["scale"])
+    prof = dict(DRAFT, scale=sc)
+    w, h = (int(round(plan["w"] * sc / 2)) * 2, int(round(plan["h"] * sc / 2)) * 2)
+    args = list(plan["encoder"]["args"])
+    for flag, val in (("-preset", prof["preset"]), ("-crf", prof["crf"])):
+        if flag in args:
+            args[args.index(flag) + 1] = val
+    enc = dict(plan["encoder"], args=args, draft=prof)
+    # the stage keeps its CSS size (identical layout); screenshots are taken at `scale`
+    return dict(plan, encoder=enc, scale=sc, out_w=w, out_h=h, units=[dict(u, key=H(u["key"], "draft", prof)) for u in plan["units"]],
+                video_key=H(plan["video_key"], "draft", prof))
+
+
+def cmd_render(pd, workers=None, chapters=None, force=False, draft=False):
     import multiprocessing as mp
     spec = resolve_spec(pd)
     tl = load_timeline(pd, spec)
@@ -1632,7 +1757,11 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
     plan = read_json(rd / "plan.json")
     if not plan or plan.get("tl_key") != tl.get("key"):
         die("render plan missing or stale — run `studio build` (or `studio make`)")
-    ud = rd / "units"; ud.mkdir(parents=True, exist_ok=True)
+    ud = rd / "units"
+    if draft:
+        plan, ud = _draft_plan(plan), rd / "units-draft"
+        log(f"draft profile: {plan['out_w']}x{plan['out_h']} (not a final render; run without --draft for {plan['w']}x{plan['h']})")
+    ud.mkdir(parents=True, exist_ok=True)
     for p in _safe_listdir(pd, ud):  # leftovers from a killed run
         if p.name.endswith(".part.mp4"):
             safe_rm(pd, p)
@@ -1644,20 +1773,22 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
                                int(round((tl["chapters"][c - 1]["start"] + tl["chapters"][c - 1]["dur"]) * fps)) > u["g0"] for c in sel)
             if hit and (ud / f"{u['key']}.mp4").exists():
                 safe_rm(pd, ud / f"{u['key']}.mp4")
-    todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, enc=plan["encoder"]["args"], cap=plan["encoder"].get("capture", "jpeg")) for k, u in enumerate(units)
+    todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, enc=plan["encoder"]["args"], cap=plan["encoder"].get("capture", "jpeg"), scale=plan.get("scale", 1)) for k, u in enumerate(units)
             if not (ud / f"{u['key']}.mp4").exists()]
     nframes = plan["frames"]
     tframes = sum(u["f1"] - u["f0"] for u in todo)
     t0 = time.time()
     stats = {"captured": 0, "reused": 0, "identical": 0}
+    prof, spans = {}, []
     if todo:
         workers = max(1, min(workers or default_workers(), len(todo)))
         pages_todo = sorted({u["page"] + 1 for u in todo})
-        log(f"rendering {tframes} frames @ {plan['w']}x{plan['h']} {fps}fps with {workers} workers… "
+        log(f"rendering {tframes} frames @ {plan.get('out_w', plan['w'])}x{plan.get('out_h', plan['h'])} {fps}fps with {workers} workers… "
             f"({len(todo)}/{len(units)} units stale; chapters {','.join(map(str, pages_todo)) if plan['pages'][0]['title'] else 'all'}; "
             f"{len(units) - len(todo)} cached)")
-        # longest-first, interleaving pages so workers mostly stay on one page
-        todo.sort(key=lambda u: (u["page"], u["f0"]))
+        # page by page (a worker switching pages pays a page load), longest units first within a page: the queue's
+        # tail is then made of short units, so workers finish together instead of a few stragglers (LPT scheduling)
+        todo.sort(key=lambda u: (u["page"], -(u["f1"] - u["f0"]), u["f0"]))
         ctx = mp.get_context("spawn")
         tasks, results, counter = ctx.Queue(), ctx.Queue(), ctx.Value("l", 0)
         for u in todo:
@@ -1681,8 +1812,12 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
                     if kind == "err":
                         errors.append(f"unit {i} (frames {units[i]['g0']}–{units[i]['g1']}): {payload}")
                         break
-                    for k in stats:
+                    for k in ("captured", "reused", "identical"):
                         stats[k] += payload[k]
+                    for k, v in payload.get("prof", {}).items():
+                        prof[k] = prof.get(k, 0.0) + v
+                    if "t" in payload:
+                        spans.append(payload["t"])
                 if time.time() - last > 2:
                     last = time.time()
                     fr = counter.value
@@ -1708,6 +1843,12 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
         el = time.time() - t0
         log(f"  {tframes} frames in {el:.0f}s = {tframes / max(el, 1e-6):.0f} fps "
             f"(captured {stats['captured']}, reused-static {stats['reused']}, byte-identical consecutive {stats['identical']})")
+        if os.environ.get("STUDIO_PROFILE") and prof:  # worker-seconds per stage, summed over workers
+            cap = max(1, stats["captured"])
+            log("  profile (ms per captured frame, per worker): " + "  ".join(f"{k} {v / cap * 1000:.1f}" for k, v in prof.items()))
+            if spans:
+                log(f"  profile: first unit starts {min(x[0] for x in spans) - t0:.2f}s, last unit ends {max(x[1] for x in spans) - t0:.2f}s, "
+                    f"first worker idle at {min(max(b for _, b, q in spans if q == p) for p in {q for *_, q in spans}) - t0:.2f}s")
     else:
         log(f"rendering 0 frames — all {len(units)} units cached")
     # assemble without re-encoding
@@ -1720,6 +1861,10 @@ def cmd_render(pd, workers=None, chapters=None, force=False):
         lst.write_text("".join(f"file '{u['key']}.mp4'\nduration {(u['f1'] - u['f0']) / plan['fps']:.9f}\n" for u in units))
         tmp = rd / "video.part.mp4"
         run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lst), "-c", "copy", str(tmp)])  # intermediate: mix remuxes with faststart
+        got = _count_frames(tmp)
+        if got is not None and got != nframes:  # a unit lost frames: never hand a short video to mix
+            safe_rm(pd, tmp)
+            die(f"render produced {got} frames, expected {nframes} — re-run with --force")
         os.replace(tmp, video)
         vk.write_text(plan["video_key"])
     live = {f"{u['key']}{x}" for u in units for x in (".mp4", ".json")}
@@ -2816,6 +2961,7 @@ def main(argv=None):
     a = sp.add_parser("untrust", help="remove the trust marker"); a.add_argument("project")
     a = sp.add_parser("preview", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--scenes"); a.add_argument("--chapters")
     a = sp.add_parser("render", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--chapters", help="force re-render of these chapters, e.g. 3,4"); a.add_argument("--force", action="store_true", help="ignore the render cache")
+    a.add_argument("--draft", action="store_true", help="fast draft profile: 720x1280 for vertical (2/3 scale), lighter encode; separate cache, never final quality")
     a = sp.add_parser("make", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--open", action="store_true")
     a.add_argument("--chapters", help="force re-render (and preview) of these chapters, e.g. 3,4; everything else comes from cache"); a.add_argument("--no-preview", action="store_true")
     a = sp.add_parser("status"); a.add_argument("project"); a.add_argument("--json", action="store_true")
@@ -2870,7 +3016,7 @@ def main(argv=None):
     if x.cmd == "preview":
         cmd_build(pd); return cmd_preview(pd, x.scenes, chapters=x.chapters)
     if x.cmd == "render":
-        cmd_build(pd); return cmd_render(pd, x.workers, chapters=x.chapters, force=x.force)
+        cmd_build(pd); return cmd_render(pd, x.workers, chapters=x.chapters, force=x.force, draft=x.draft)
     if x.cmd == "music":
         return cmd_music(pd)
     if x.cmd == "mix":

@@ -20,3 +20,9 @@ networkx
 sounddevice
 mlx-whisper ; sys_platform == "darwin" and platform_machine == "arm64"
 ocrmac ; sys_platform == "darwin"
+
+# --- optional extras (NOT in requirements.lock; the default install does not need them) ---
+# [phonon] optional second TTS engine (engine/voice/phonon_engine.py; "voice": {"engine": "phonon"}).
+#   Phonon 31M by Gradium, Apache-2.0 weights + voices, no torch. Install with:
+#   uv pip install --python ~/VideoStudio/.venv/bin/python "ptts==0.8.1"
+# ptts==0.8.1
