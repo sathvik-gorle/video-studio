@@ -2059,7 +2059,7 @@ def cmd_mix(pd, spec=None):
     vkey = (pd / "render" / "video.key").read_text() if (pd / "render" / "video.key").exists() else str(video.stat().st_mtime_ns)
     mkey = (pd / "audio" / "music.key").read_text() if use_music and (pd / "audio" / "music.key").exists() else None
     sfx = sfx_track(pd, spec, tl)
-    key = H("mix-4", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
+    key = H("mix-5", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
             (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None, meta.read_text(), total)
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
@@ -2081,19 +2081,29 @@ def cmd_mix(pd, spec=None):
         beds.append("[md]")
     else:
         fc += "[v]"
+    # programme = voice + music only: loudness is measured on this, so an effects/ambience bed can never set the
+    # master gain (a quiet noise bed lifted by +10..30 dB is what was audible as hiss)
+    prog_beds = list(beds)
+    prog_fc = fc + (f";[v]{''.join(prog_beds)}amix=inputs={1 + len(prog_beds)}:duration=first:normalize=0,apad,atrim=0:{total}" if prog_beds else f";[v]apad,atrim=0:{total}")
+    prog_inputs = list(inputs)
     if sfx:  # effects sit under the voice with no ducking
         inputs += ["-i", str(sfx)]
         fc += f";[{len(inputs) // 2 - 1}:a]aresample=48000,aformat=channel_layouts=stereo[fx]"
         beds.append("[fx]")
     fc += f";[v]{''.join(beds)}amix=inputs={1 + len(beds)}:duration=first:normalize=0,apad,atrim=0:{total}" if beds else f";[v]apad,atrim=0:{total}"
     # pass 1: integrated loudness of the pre-master (fast: ~10x cheaper than single-pass dynamic loudnorm)
-    r = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-loglevel", "info", *inputs, "-filter_complex", fc + ",ebur128=framelog=quiet[a]",
-                        "-map", "[a]", "-f", "null", "-"], capture_output=True, text=True)
-    mI = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", r.stderr)
-    if r.returncode != 0 or not mI:
-        die(f"loudness measure failed:\n{r.stderr[-1500:]}")
-    I = float(mI[-1]) if mI[-1] != "-inf" else -70.0
-    gain = max(-20.0, min(30.0, LOUD_TARGET - I))
+    def _lufs(ins, graph):
+        r = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-loglevel", "info", *ins, "-filter_complex", graph + ",ebur128=framelog=quiet[a]",
+                            "-map", "[a]", "-f", "null", "-"], capture_output=True, text=True)
+        mI = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", r.stderr)
+        if r.returncode != 0 or not mI:
+            die(f"loudness measure failed:\n{r.stderr[-1500:]}")
+        return float(mI[-1]) if mI[-1] != "-inf" else -70.0
+    I = _lufs(prog_inputs, prog_fc)
+    if I > -50:
+        gain = max(-20.0, min(30.0, LOUD_TARGET - I))
+    else:  # no voice or music (ambience-only loops): keep the bed quiet instead of normalizing noise to full level
+        gain = max(-20.0, min(12.0, -24.0 - _lufs(inputs, fc))) if sfx else 0.0
     # pass 2: linear gain, then a 4x-oversampled (true-peak) brickwall limiter; latency-compensated so A/V sync holds
     fc += (f",volume={gain:.2f}dB,aresample=192000,alimiter=limit={10 ** (LOUD_CEIL / 20):.4f}:attack=5:release=50:level=0:latency=1,"
            f"aresample=48000[a]")
