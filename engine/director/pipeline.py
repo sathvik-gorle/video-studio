@@ -1193,7 +1193,7 @@ class Director:
                 try:
                     nv = self.ask("layout_fix", prompt("layout_fix", say=s["say"], problems="; ".join(probs), visual=json.dumps(v, ensure_ascii=False)),
                                   schema, role="fast", max_tokens=1500, temperature=0.2)
-                    nv = V.sanitize(t, nv, s["say"])
+                    nv = V.secure(V.sanitize(t, nv, s["say"]), say=s["say"])
                     s["visual"] = nv if V.usable(t, nv, s["say"]) else self._shrink(v, s["say"])
                 except LLMError:
                     s["visual"] = self._shrink(v, s["say"])

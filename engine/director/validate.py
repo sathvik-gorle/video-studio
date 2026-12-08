@@ -375,6 +375,7 @@ def ceil(x):
 
 # ----------------------------------------------------------------------------- security (coordinator rule)
 PATH_KEYS = ("src", "path", "file", "url", "href", "poster", "frames")
+PAGE_SRC_RE = re.compile(r"assets/pages/[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png)")
 
 
 def secure(v, trusted=False, say=""):
@@ -390,14 +391,17 @@ def secure(v, trusted=False, say=""):
         v.pop(k, None)
     if v.get("type") == "manim":
         v.pop("code", None)
-    if not trusted:
-        for k in PATH_KEYS:
+    # The only path a generated visual may keep is the page image the director copied itself, and only at the
+    # top level. page/figure are addressed by pack ids (source/page/id), so they never need a path key.
+    keep_src = trusted and v.get("type") == "image" and isinstance(v.get("src"), str) and PAGE_SRC_RE.fullmatch(v["src"])
+    for k in PATH_KEYS:
+        if not (k == "src" and keep_src):
             v.pop(k, None)
     for k, x in list(v.items()):
         if isinstance(x, dict):
-            v[k] = secure(x, trusted, say)
+            v[k] = secure(x, False, say)
         elif isinstance(x, list):
-            v[k] = [secure(it, trusted, say) for it in x]
+            v[k] = [secure(it, False, say) for it in x]
     return v
 
 
@@ -409,8 +413,7 @@ def secure_spec(spec):
             if isinstance(v, dict) and v.get("type") == "html":
                 sc["visual"] = v = fallback(sc.get("say", ""))
             if isinstance(v, dict):
-                trusted = v.get("type") in ("page", "figure") or (v.get("type") == "image" and str(v.get("src", "")).startswith("assets/pages/"))
-                sc["visual"] = v = secure(v, trusted=trusted, say=sc.get("say", ""))
+                sc["visual"] = v = secure(v, trusted=v.get("type") == "image", say=sc.get("say", ""))
                 if (v.get("type") == "manim" and not v.get("template")) or (v.get("type") in ("image", "video", "clip") and not v.get("src") and not v.get("frames")):
                     sc["visual"] = secure(v.get("fallback") or fallback(sc.get("say", "")))
     return spec
