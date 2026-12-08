@@ -122,9 +122,14 @@ Request: $PROMPT"
 
 CL=(claude)
 if ! claude plugin list 2>/dev/null | grep -q 'studio@'; then CL+=(--plugin-dir "$PLUGIN_DIR"); fi
-for s in "${ABS[@]+"${ABS[@]}"}"; do [ -e "$s" ] && CL+=(--add-dir "$(dirname "$s")"); done
+# Sources are untrusted text (PDFs, web pages) that could try to steer the agent, so the session is kept narrow:
+#  - it starts in an empty scratch folder, not in the agent-writable projects folder, and loads user settings
+#    only, so nothing the agent writes (a .claude/ folder, CLAUDE.md, .mcp.json) can configure a later run;
+#  - source folders are not added as working directories: `studio ingest` reads the files itself.
+CL+=(--setting-sources user)
 mkdir -p "$STUDIO_HOME/projects"
-cd "$STUDIO_HOME/projects"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/vs-session.XXXXXX")"
+cd "$WORK"
 
 if [ "$INTERACTIVE" = 1 ]; then
   exec "${CL[@]}" "$FULL"
@@ -142,9 +147,18 @@ SUBS=(new ingest tts build preview render images music mix qa make status learn 
       doctor models clean manim-test)
 ALLOW=("Bash(mkdir *)")
 for s in "${SUBS[@]}"; do ALLOW+=("Bash(studio $s *)" "Bash($STUDIO $s *)"); done
-ALLOW+=("Edit(/$STUDIO_HOME/projects/**)" Read Glob Grep WebSearch WebFetch Skill)
+# Reads are limited to the studio home, the plugin and the exact source files named on the command line (Read
+# rules also govern Glob and Grep). No WebFetch: URLs go through `studio ingest`, which has its own safe fetcher,
+# and an agent that can read files and fetch arbitrary URLs could be talked into sending them somewhere.
+ALLOW+=("Edit(/$STUDIO_HOME/projects/**)" "Read(/$STUDIO_HOME/**)" "Read(/$PLUGIN_DIR/**)" WebSearch Skill)
+for s in "${ABS[@]+"${ABS[@]}"}"; do
+  if [ -f "$s" ]; then ALLOW+=("Read(/$s)"); elif [ -d "$s" ]; then ALLOW+=("Read(/$s/**)"); fi
+done
+DENY=("Edit(/$STUDIO_HOME/projects/**/.claude/**)" "Edit(/$STUDIO_HOME/projects/**/.mcp.json)"
+      "Edit(/$STUDIO_HOME/projects/**/CLAUDE.md)" "Edit(/$STUDIO_HOME/projects/.claude/**)"
+      "Edit(/$STUDIO_HOME/projects/.mcp.json)" "Edit(/$STUDIO_HOME/projects/CLAUDE.md)")
 echo "[vs] directing with Claude Code (headless). Project folder: $STUDIO_HOME/projects" >&2
-"${CL[@]}" -p "$FULL" --permission-mode acceptEdits --allowedTools "${ALLOW[@]}" \
+"${CL[@]}" -p "$FULL" --permission-mode default --allowedTools "${ALLOW[@]}" --disallowedTools "${DENY[@]}" \
     --output-format stream-json --verbose | "$PY" -u -c '
 import json, sys
 for line in sys.stdin:
