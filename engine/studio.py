@@ -2167,6 +2167,9 @@ def cmd_qa(pd):
         checks.append(("loudness", f"{m[-1]} LUFS (target -14)", abs(float(m[-1]) + 14) < 2.5))
     sil = [(float(s), float(e)) for s, e in zip(re.findall(r"silence_start: (-?[\d.]+)", r.stderr), re.findall(r"silence_end: ([\d.]+)", r.stderr))]
     planned = [(s["start"], s["start"] + s["dur"]) for s, sc in zip(tl["scenes"], spec["scenes"]) if not (sc.get("say") or "").strip() and not sc.get("lines")]
+    # a scene with a deliberate `pause`/`hold` (quiz think-time, a beat after a reveal) is planned quiet too
+    planned += [(s["start"], s["start"] + s["dur"]) for s, sc in zip(tl["scenes"], spec["scenes"])
+                if float(sc.get("pause") or 0) + float(sc.get("hold") or 0) >= 2]
     odd = [(s, e) for s, e in sil if not any(ps - 1 <= s and e <= pe + 1.5 for ps, pe in planned) and s > 1 and e < dur - 3]
     if spec.get("format") == "vertical":
         checks.append(("short length", f"{dur:.1f}s (hard max 180 s; ≤60 s is safest for Shorts/Reels/TikTok)", dur <= 180))
@@ -2176,7 +2179,7 @@ def cmd_qa(pd):
         last = spec["scenes"][-1] if spec.get("scenes") else {}
         hold = float(spec.get("endHold") or 0) or float(last.get("hold") or 0) + float(last.get("pause") or 0)
         if hold or _has_character_visuals(spec):  # deliberate beat after a punchline: allow the hold, capped
-            lim = max(lim, min(3.0, (hold or 1.0) + 0.9))
+            lim = max(lim, (min(12.0, hold) + 0.9) if hold else 1.9)  # an explicit hold/pause is the author's call
         checks.append(("ends after last word", f"{gap:.2f}s after the last word (≤{lim}s)", gap <= lim))
     # static stretches from the renderer (runtime __staticUntil); merged across render units
     plan = read_json(pd / "render" / "plan.json") or {}
