@@ -242,7 +242,7 @@ def spec_scripts(spec):
             continue
         if v.get("js"):
             n["js"] += 1
-        if v.get("code") and v.get("type") in ("manim", None, "code"):
+        if v.get("code") and v.get("type") == "manim":  # a `code` visual's code is text shown on screen, not run
             n["code"] += 1
     return n
 
