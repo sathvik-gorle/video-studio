@@ -171,9 +171,10 @@ function moTextMorph(el, fmt = s => rich(s)) {
     const now = [...el.querySelectorAll('.mo-now > .mo-t')], old = [...el.querySelectorAll('.mo-old > .mo-t')];
     const ref = el.getBoundingClientRect();
     const pos = e => { const r = e.getBoundingClientRect(); return [r.left - ref.left, r.top - ref.top]; };
-    const np = now.map(pos), op = old.map(pos);
-    const fresh = role.map((r, j) => r.k === 'new' ? j : -1).filter(j => j >= 0);
-    now.forEach((e, j) => { if (role[j].k === 'new') e.__w = moWriteEl(e); });
+    // positions by token index (a line break is a token without a span, so element order != token order)
+    const np = [], op = []; now.forEach(e => { np[+e.dataset.i] = pos(e); }); old.forEach(e => { op[+e.dataset.i] = pos(e); });
+    const fresh = role.map((r, j) => r.k === 'new' && nt[j] !== '\n' ? j : -1).filter(j => j >= 0);
+    now.forEach(e => { if (role[+e.dataset.i].k === 'new') e.__w = moWriteEl(e); });
     // a line count change must not resize the box (and the diagram beside it) in one frame: its height is tweened
     const dh = oH - ref.height;
     return { nt, ot, role, orole, now, old, np, op, fresh, H: ref.height, dh: Math.abs(dh) > .5 ? dh : 0 };
@@ -199,9 +200,9 @@ function moTextMorph(el, fmt = s => rich(s)) {
     const e = moSmooth(clamp(p / .85)), fo = moSmooth(clamp(p / .45)), wr = clamp((p - .35) / .65);   // old words mostly gone before new ones are written (no garbled overlap)
     const nf = plan.fresh.length;
     if (plan.dh) { el.style.boxSizing = 'border-box'; el.style.height = (plan.H + plan.dh * (1 - e)).toFixed(2) + 'px'; }
-    plan.now.forEach((t, j) => {
-      const r = plan.role[j];
-      if (r.k === 'keep' || r.k === 'roll') {
+    plan.now.forEach(t => {
+      const j = +t.dataset.i, r = plan.role[j];
+      if ((r.k === 'keep' || r.k === 'roll') && plan.op[r.o] && plan.np[j]) {
         const [ox, oy] = plan.op[r.o], [nx, ny] = plan.np[j], dx = (ox - nx) * (1 - e), dy = (oy - ny) * (1 - e);
         t.style.transform = Math.abs(dx) + Math.abs(dy) > .05 ? `translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px)` : '';
         if (r.k === 'roll') {
@@ -209,10 +210,10 @@ function moTextMorph(el, fmt = s => rich(s)) {
           const v = lerp(a, b, e), s = (r.b[1] || '') + v.toFixed(dec).replace('-', '−') + (r.b[3] || '');
           const html = fmt(s); if (t.__h !== html) { t.__h = html; t.innerHTML = html; }
         }
-      } else t.__w(moLag(wr, plan.fresh.indexOf(j), nf, .12));
+      } else if (t.__w) t.__w(moLag(wr, plan.fresh.indexOf(j), nf, .12));
     });
-    plan.old.forEach((t, i) => {
-      if (plan.orole[i].k === 'kept') { t.style.opacity = '0'; return; }
+    plan.old.forEach(t => {
+      if (plan.orole[+t.dataset.i].k === 'kept') { t.style.opacity = '0'; return; }
       t.style.opacity = String(+(1 - fo).toFixed(3)); t.style.transform = `translateY(${(-.28 * fo).toFixed(3)}em)`;
     });
   };

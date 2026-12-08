@@ -31,9 +31,12 @@ def log(*a):
     print("[studio]", *a, flush=True)
 
 
+MATH3D_TYPES = ("surface3d", "vectors3d", "neural_net3d", "points3d")
+
+
 def _walk(v, out, scene_idx):
     if isinstance(v, dict):
-        if v.get("type") in ("manim", "page", "figure", "image", "model3d", "scene3d"):
+        if v.get("type") in ("manim", "page", "figure", "image", "model3d", "scene3d") + MATH3D_TYPES:
             out.append((scene_idx, v))
         for k, x in v.items():
             if k in ("fallback",):
@@ -172,7 +175,7 @@ def prebuild(spec, project_dir, render_dir):
                 _do_image(v, pd, rd)
             elif kind == "model3d":
                 models.append((i, v, sc))
-            elif kind == "scene3d":
+            elif kind == "scene3d" or kind in MATH3D_TYPES:   # math3d (49-math3d.js) is procedural too: same vendored three.js
                 _do_scene3d(v, rd, i)
             else:
                 jobs.append((i, v, sc, st))

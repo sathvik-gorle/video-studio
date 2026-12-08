@@ -240,7 +240,28 @@ Eight native, deterministic diagrams for 3Blue1Brown-tradition vertical shorts. 
 {"type": "linmap", "title": "What a Matrix Does", "subtitle": "watch where î and ĵ land", "matrix": [[1, 1], [0, 1]], "show": ["det"], "titleStyle": "rule"}
 ```
 
-Whole shorts without an LLM: `python3 engine/director/mathshort.py --list`, `--topic binary_search --seed 2 --seconds 40 --out <project>`, `--batch 10 --outdir <dir>` (49 topics; seeds vary hook, ending, layout, title treatment, data and wording; `--seconds 61` adds a worked-example / common-mistake beat and a recap).
+#### 3D math types (`engine/runtime/src/49-math3d.js`, WebGL via the vendored three.js)
+
+For ideas that need depth (loss surfaces, networks, point clouds, 3D linear algebra). Same chalk look, head, readout, state line, `span`/`cues`, layouts and colour meanings as above; the diagram is a WebGL stage (supersampled, MSAA, depth fog to the background) with a slow eased orbit camera that always fits the subject, and labels drawn as a 2D overlay projected from 3D (escaped, ≥ 34 px on vertical, faded where they would overlap or sit behind a surface). Numbers are clamped, enums whitelisted, colours are palette roles or `#hex` only; a surface is a named function, never a formula. Optional on every type: `az`, `el` (camera degrees), `orbit` (`sway` default | `spin` | `off`), `orbitRate`, `quality` (supersampling 1–2.5, default 2), `fog` (0–0.9).
+
+| type | data | steps (auto-generated if omitted) |
+|---|---|---|
+| `surface3d` | `fn` bowl valley saddle two_minima rosenbrock ripples, `a`, `b`, `rot`, `domain` disc/square, `height`, `grid`, `iters` (≤ 120), `lr`, `momentum`, `noise` (SGD, seeded), `seed`, `start` [x,y], `runs` [{lr, momentum, noise, start, label, color}] (≤ 4: step-size / optimiser comparisons), `contours` | `it` (iteration, or one per run), `grad` (1 = gradient arrows + tangent plane), `focus`, `on` |
+| `vectors3d` | `mode` vectors span transform cross project eigen, `vectors` [{v: [x,y,z], label, color}] (≤ 6), `matrix` 3×3, `names` (axis labels) | `on`, `t` (0..1 how far the matrix acted), `basis`, `cube`, `span`, `cross`, `proj`, `eig`, `guide`, `sum` |
+| `neural_net3d` | `layers` (2–6 layers of 1–8), `input`, `inputs`/`outputs` (labels), `activation` relu sigmoid tanh, `target`, `lr`, `seed` (weights), `mode` forward backprop both | `f` (layers lit), `b` (backprop reached), `hl` [layer, neuron], `upd` (one gradient step) |
+| `points3d` | `mode` cloud kmeans pca classify knn, `points` [[x,y,z,class]] (≤ 300) or `clusters` [{center, n, spread}] (≤ 5), `n`, `seed`, `k`, `init`, `sd` (pca), `query`, `kn`, `classes` (names) | `km` (k-means: 0 centroids, odd assign, even move), `pc`, `plane`, `flat`, `norm`, `side`, `q`, `nn`, `vote` |
+
+```json
+{"type": "surface3d", "title": "Gradient Descent in 3D", "fn": "valley", "lr": 0.12, "start": [2.2, 1.5], "iters": 14}
+{"type": "surface3d", "title": "The Learning Rate", "fn": "bowl", "b": 3, "start": [-2, 1], "runs": [{"lr": 0.03}, {"lr": 0.35}, {"lr": 0.8}]}
+{"type": "neural_net3d", "title": "Backpropagation", "layers": [3, 4, 4, 2], "inputs": ["ears", "fur", "size"], "outputs": ["cat", "dog"], "target": 1}
+{"type": "points3d", "title": "PCA", "mode": "pca"}
+{"type": "vectors3d", "title": "Matrices in 3D", "mode": "transform", "matrix": [[1.5, 1, 0], [0, 1, 0], [0, 0.5, 1.2]]}
+```
+
+The 3D catalogue (`engine/director/math3d.py`, registered into `mathshort.py`): gradient_descent_3d learning_rate_3d momentum_3d saddle_points loss_landscape forward_pass backprop pca kmeans linear_classifier embeddings_knn linear_map_3d cross_product eigenvectors_3d — e.g. `studio auto --mode short --style mathshort --topic pca`. Every narrated outcome (lands / crawls / blows up / stuck in a local minimum, determinants, eigenvalues, areas) is re-simulated in Python when the spec is built.
+
+Whole shorts without an LLM: `python3 engine/director/mathshort.py --list`, `--topic binary_search --seed 2 --seconds 40 --out <project>`, `--batch 10 --outdir <dir>` (63 topics incl. the 14 3D ones; seeds vary hook, ending, layout, title treatment, data and wording; `--seconds 61` adds a worked-example / common-mistake beat and a recap).
 
 ### Shorts options (video level)
 

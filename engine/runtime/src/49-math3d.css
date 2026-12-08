@@ -1,0 +1,4 @@
+/* ===================== math3d (49-math3d.js): the WebGL stage under the shared mathshort layout ===================== */
+.ms-cam > .m3-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.ms-cam > .m3-lab { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.m3-root .m3-err { position: absolute; left: 6%; right: 6%; top: 40%; text-align: center; font: italic 400 calc(var(--k)*36) / 1.2 var(--ms-serif); color: var(--muted); }

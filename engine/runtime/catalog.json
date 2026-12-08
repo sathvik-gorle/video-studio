@@ -3479,6 +3479,496 @@
      2
     ]
    }
+  },
+  {
+   "type": "surface3d",
+   "use_for": "3D loss surface with balls doing gradient descent: learning-rate comparisons, momentum, SGD noise, saddle points, local minima (math shorts, chalk theme, WebGL).",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "fn": {
+     "type": "string",
+     "required": false,
+     "desc": "bowl | valley | saddle | two_minima | rosenbrock | ripples (named functions only, never a formula)"
+    },
+    "lr": {
+     "type": "number",
+     "required": false,
+     "desc": "learning rate (single run)"
+    },
+    "momentum": {
+     "type": "number",
+     "required": false,
+     "desc": "0–0.99"
+    },
+    "noise": {
+     "type": "number",
+     "required": false,
+     "desc": "SGD gradient noise (seeded)"
+    },
+    "start": {
+     "type": "array",
+     "required": false,
+     "desc": "[x, y] start in [-3, 3]"
+    },
+    "iters": {
+     "type": "number",
+     "required": false,
+     "desc": "≤ 120"
+    },
+    "runs": {
+     "type": "array",
+     "required": false,
+     "desc": "≤ 4 runs [{lr, momentum, noise, start, label, color}] compared on one surface"
+    },
+    "a": {
+     "type": "number",
+     "required": false,
+     "desc": "curvature 1"
+    },
+    "b": {
+     "type": "number",
+     "required": false,
+     "desc": "curvature 2"
+    },
+    "rot": {
+     "type": "number",
+     "required": false,
+     "desc": "valley rotation (rad)"
+    },
+    "seed": {
+     "type": "number",
+     "required": false,
+     "desc": "noise seed"
+    },
+    "az": {
+     "type": "number",
+     "required": false,
+     "desc": "camera azimuth, degrees (default per type)"
+    },
+    "el": {
+     "type": "number",
+     "required": false,
+     "desc": "camera elevation, degrees"
+    },
+    "orbit": {
+     "type": "string",
+     "required": false,
+     "desc": "sway (default) | spin | off — slow eased camera motion"
+    },
+    "quality": {
+     "type": "number",
+     "required": false,
+     "desc": "supersampling 1–2.5 (default 2)"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit steps (else generated from the data); see spec.md"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    }
+   },
+   "example": {
+    "type": "surface3d",
+    "title": "Gradient Descent in 3D",
+    "fn": "valley",
+    "lr": 0.12,
+    "start": [
+     2.2,
+     1.5
+    ],
+    "iters": 14
+   }
+  },
+  {
+   "type": "vectors3d",
+   "use_for": "3D vectors: components, span (a plane), 3×3 matrix moving the grid and unit cube (determinant = volume), cross product, projection, eigenvectors (math shorts, chalk theme, WebGL).",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "mode": {
+     "type": "string",
+     "required": true,
+     "desc": "vectors | span | transform | cross | project | eigen"
+    },
+    "vectors": {
+     "type": "array",
+     "required": false,
+     "desc": "≤ 6 [{v: [x,y,z], label, color}] (|entries| ≤ 9)"
+    },
+    "matrix": {
+     "type": "array",
+     "required": false,
+     "desc": "3×3 numbers (|entries| ≤ 20)"
+    },
+    "names": {
+     "type": "array",
+     "required": false,
+     "desc": "axis labels"
+    },
+    "az": {
+     "type": "number",
+     "required": false,
+     "desc": "camera azimuth, degrees (default per type)"
+    },
+    "el": {
+     "type": "number",
+     "required": false,
+     "desc": "camera elevation, degrees"
+    },
+    "orbit": {
+     "type": "string",
+     "required": false,
+     "desc": "sway (default) | spin | off — slow eased camera motion"
+    },
+    "quality": {
+     "type": "number",
+     "required": false,
+     "desc": "supersampling 1–2.5 (default 2)"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit steps (else generated from the data); see spec.md"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    }
+   },
+   "example": {
+    "type": "vectors3d",
+    "title": "Matrices in 3D",
+    "mode": "transform",
+    "matrix": [
+     [
+      1.5,
+      1,
+      0
+     ],
+     [
+      0,
+      1,
+      0
+     ],
+     [
+      0,
+      0.5,
+      1.2
+     ]
+    ]
+   }
+  },
+  {
+   "type": "neural_net3d",
+   "use_for": "Small fully connected network in depth: forward pass lighting neurons, weights as line width/colour, backprop flowing back, one neuron opened up, a gradient step (math shorts, chalk theme, WebGL).",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "layers": {
+     "type": "array",
+     "required": false,
+     "desc": "2–6 layers of 1–8 neurons"
+    },
+    "inputs": {
+     "type": "array",
+     "required": false,
+     "desc": "input labels"
+    },
+    "outputs": {
+     "type": "array",
+     "required": false,
+     "desc": "output labels"
+    },
+    "input": {
+     "type": "array",
+     "required": false,
+     "desc": "input values"
+    },
+    "activation": {
+     "type": "string",
+     "required": false,
+     "desc": "relu | sigmoid | tanh"
+    },
+    "target": {
+     "type": "number",
+     "required": false,
+     "desc": "index of the right answer"
+    },
+    "mode": {
+     "type": "string",
+     "required": false,
+     "desc": "forward | backprop | both"
+    },
+    "seed": {
+     "type": "number",
+     "required": false,
+     "desc": "weights seed"
+    },
+    "az": {
+     "type": "number",
+     "required": false,
+     "desc": "camera azimuth, degrees (default per type)"
+    },
+    "el": {
+     "type": "number",
+     "required": false,
+     "desc": "camera elevation, degrees"
+    },
+    "orbit": {
+     "type": "string",
+     "required": false,
+     "desc": "sway (default) | spin | off — slow eased camera motion"
+    },
+    "quality": {
+     "type": "number",
+     "required": false,
+     "desc": "supersampling 1–2.5 (default 2)"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit steps (else generated from the data); see spec.md"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    }
+   },
+   "example": {
+    "type": "neural_net3d",
+    "title": "Backpropagation",
+    "layers": [
+     3,
+     4,
+     4,
+     2
+    ],
+    "inputs": [
+     "ears",
+     "fur",
+     "size"
+    ],
+    "outputs": [
+     "cat",
+     "dog"
+    ],
+    "target": 1
+   }
+  },
+  {
+   "type": "points3d",
+   "use_for": "Point clouds in 3D: k-means, PCA (axes → plane → flatten), a linear classifier's plane, k nearest neighbours / embeddings (math shorts, chalk theme, WebGL).",
+   "robust_for_local": true,
+   "family": "mathshort",
+   "fields": {
+    "mode": {
+     "type": "string",
+     "required": true,
+     "desc": "cloud | kmeans | pca | classify | knn"
+    },
+    "points": {
+     "type": "array",
+     "required": false,
+     "desc": "≤ 300 [x,y,z,class]"
+    },
+    "clusters": {
+     "type": "array",
+     "required": false,
+     "desc": "≤ 5 [{center, n, spread}]"
+    },
+    "k": {
+     "type": "number",
+     "required": false,
+     "desc": "k-means clusters"
+    },
+    "sd": {
+     "type": "array",
+     "required": false,
+     "desc": "pca spreads"
+    },
+    "query": {
+     "type": "array",
+     "required": false,
+     "desc": "knn query point"
+    },
+    "kn": {
+     "type": "number",
+     "required": false,
+     "desc": "neighbours"
+    },
+    "classes": {
+     "type": "array",
+     "required": false,
+     "desc": "class names"
+    },
+    "seed": {
+     "type": "number",
+     "required": false,
+     "desc": "data seed"
+    },
+    "az": {
+     "type": "number",
+     "required": false,
+     "desc": "camera azimuth, degrees (default per type)"
+    },
+    "el": {
+     "type": "number",
+     "required": false,
+     "desc": "camera elevation, degrees"
+    },
+    "orbit": {
+     "type": "string",
+     "required": false,
+     "desc": "sway (default) | spin | off — slow eased camera motion"
+    },
+    "quality": {
+     "type": "number",
+     "required": false,
+     "desc": "supersampling 1–2.5 (default 2)"
+    },
+    "steps": {
+     "type": "array",
+     "required": false,
+     "desc": "explicit steps (else generated from the data); see spec.md"
+    },
+    "title": {
+     "type": "string",
+     "required": false,
+     "desc": "serif title at the top (shared by every scene of the short)"
+    },
+    "subtitle": {
+     "type": "string",
+     "required": false,
+     "desc": "small italic line under the title"
+    },
+    "kicker": {
+     "type": "string",
+     "required": false,
+     "desc": "mono label above the title (titleStyle kicker)"
+    },
+    "titleStyle": {
+     "type": "string",
+     "required": false,
+     "desc": "classic | kicker | rule"
+    },
+    "layout": {
+     "type": "string",
+     "required": false,
+     "desc": "a (readout above diagram) | b (readout below) | c (left-aligned)"
+    },
+    "span": {
+     "type": "array",
+     "required": false,
+     "desc": "[f0, f1] fraction of the generated steps this scene plays (snapped to step groups); or from/to step indices"
+    },
+    "cues": {
+     "type": "array",
+     "required": false,
+     "desc": "one narration phrase per step in this scene's window"
+    }
+   },
+   "example": {
+    "type": "points3d",
+    "title": "PCA",
+    "mode": "pca"
+   }
   }
  ],
  "themes": [
