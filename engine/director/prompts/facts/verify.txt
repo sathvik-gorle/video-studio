@@ -1,0 +1,8 @@
+STATEMENT (data): <<<DATA <<statement>> DATA>>>
+
+EVIDENCE QUOTES (data):
+<<<DATA
+<<evidence>>
+DATA>>>
+
+Label the statement supported, unsupported or contradicted by these quotes only, and give the reason.

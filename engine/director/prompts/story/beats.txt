@@ -1,0 +1,14 @@
+Write the BEAT SHEET for this <<seconds>>-second <<style_name>> short (<<n_min>>-<<n_max>> beats).
+
+PREMISE CARD:
+<<card>>
+STYLE: <<style_notes>>
+<<facts_block>>
+Beats in this order: hook (1), setup (1), escalation (2-3, each bigger than the last and playing the same rule), turn (1), payoff (1), button (1).
+For every beat give:
+- "kind": hook | setup | escalation | turn | payoff | button
+- "happens": what happens, one plain sentence (who does what to what).
+- "changes": what is DIFFERENT after this beat (the situation, a character's goal, what the viewer knows). A beat that changes nothing is cut.
+- "setup_for": for hook/setup/escalation beats, which later beat pays this off (a kind) or "" if none.
+The payoff must use something the hook or setup established. The button is one short line that lands the joke or the fact a last time.
+<<extra_rules>>

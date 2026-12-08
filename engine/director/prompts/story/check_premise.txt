@@ -1,0 +1,10 @@
+Does this premise card hold together as a short story? Judge it as an editor, not a pedant.
+
+<<card>>
+
+THE FORMAT (judge the card inside it; its fixed set, cast and props are given, not flaws): <<style_notes>>
+
+"ok" is true when: each field is present and concrete; the ending is CAUSED by the want, the obstacle and the rule (a twist is
+welcome if it comes out of the rule or the obstacle; an ending that depends on something never set up is not); the rule is one
+clear idea a viewer gets from the first line; the title promises what actually happens.
+Give "problems": a short list of concrete problems, only ones that would confuse a viewer (empty when ok).

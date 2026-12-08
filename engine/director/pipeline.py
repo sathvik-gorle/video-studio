@@ -1322,8 +1322,8 @@ TYPE_NOTES = {
 # director (lowpoly.py), whose history / series / music helpers are reused.
 # =============================================================================================================================
 STYLE_SHORTS = ("duo", "inkstory", "mathshort")
-DUO_WPS = 2.75        # measured: the hash-table demo, 85 words -> 30.7 s
-INK_WPS = 3.5
+DUO_WPS = 2.65        # measured words per second of finished video (length.RATES; 4 duo shorts @1.08)
+INK_WPS = 2.52        # measured (inkstory @1.10-1.12); the old 3.5 was a speech-only rate and made targets ~35 % too long
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏ -‮⁦-⁩﻿]")
 _URL = re.compile(r"\b(?:https?|ftp|file|javascript|vbscript|data)\s*:\S*|\bwww\.\S+", re.I)
 _PATH = re.compile(r"(?:^|(?<=\s))(?:\.{1,2}/|~/|/)(?:[\w.\-]+/)*[\w.\-]*|\b[A-Za-z]:\\\S*|\b[\w\-]+\.(?:json|js|mjs|py|sh|bash|zsh|html?|exe|bat|mp4|png|jpe?g|txt|env|plist)\b", re.I)
@@ -1351,9 +1351,11 @@ PROTECTED = re.compile(
     r"gays?|lesbians?|trans(?:gender)?|queers?|disabled|autistic|retard\w*|cripple\w*|midgets?|"
     r"(?:women|men|girls|boys|old people|boomers|millennials)\s+(?:are|always|never|can't|cannot|just)|"
     r"(?:chinese|indian|french|german|american|british|russian|japanese|korean|italian|irish|polish|nigerian)\s+(?:people|guys|folks|are|always|never))\b", re.I)
-GREETING = re.compile(r"^\s*(?:hey\b|hi\b|hello\b|welcome\b|what'?s up\b|today\b|in this (?:video|short)\b|so,|okay\b|ok\b|alright\b|let'?s (?:talk|dive|look)\b|"
+GREETING = re.compile(r"^\s*(?:hey\b|hi\b|hello\b|welcome\b|what'?s up\b|today\b|in this (?:video|short|clip)\b|so,|okay\b|ok\b|alright\b|let'?s (?:talk|dive|look|see|watch)\b|"
+                      r"watch\b|look at\b|here'?s\b|here is\b|this is\b|meet\b|imagine\b|"
                       r"let me\b|did you know\b|have you ever wondered\b|ever wondered\b|quick question\b)", re.I)
 CLAIM = re.compile(r"\d|%|\b(?:never|nobody|no one|nothing|every|everyone|everything|always|actually|wrong|myth|secret|most|only|least|fastest|slowest|"
+                   r"bet|think|thinks|guess|believe|expect|can't|cannot|won't|isn't|doesn't|zero|two|three|four|five|six|seven|eight|nine|ten|twenty|"
                    r"biggest|smallest|first|last|impossible|lie|lies|lying|truth|really|billion|million|thousand|hundred|half|twice|times|zero|"
                    r"faster|slower|hotter|colder|heavier|lighter|more|less|melted|exploded|broke|backwards|instantly)\b", re.I)
 
@@ -1453,7 +1455,7 @@ def hook_problems(say):
     if len(w) > 12:
         p.append(f"line 1 is the hook: at most 12 words (it has {len(w)})")
     if GREETING.match(say):
-        p.append("the hook must start the topic immediately: no greeting, no 'today', no 'did you know'")
+        p.append("the hook must start the topic immediately: no greeting, no 'watch…', 'here's', 'today', 'in this video' or 'did you know'")
     if "?" not in say and not CLAIM.search(say):
         p.append("the hook must ask a sharp question or state a specific, surprising claim")
     return p
@@ -1514,9 +1516,11 @@ def duo_schema(n):
     gest = duo.GESTURES + ["count:1", "count:2", "count:3"]
     line = {"type": "object", "properties": {
         "who": {"type": "string", "enum": ["host", "sidekick"]}, "say": {"type": "string"},
+        "stance": {"type": "string", "enum": ["assert", "myth", "guess", "question", "reaction"]},
+        "facts": {"type": "array", "maxItems": 4, "items": {"type": "string"}},
         "emote": {"type": "string", "enum": duo.EMOTES}, "gesture": {"type": "string", "enum": gest}, "icon": {"type": "string", "enum": duo.ICONS},
         "sticker": {"type": "object", "properties": {"text": {"type": "string"}, "tone": {"type": "string", "enum": duo.TONES}}, "required": ["text"]}},
-        "required": ["who", "say"]}
+        "required": ["who", "say", "stance", "facts"]}
     return {"type": "object", "properties": {"title": {"type": "string"},
                                              "lines": {"type": "array", "minItems": n, "maxItems": n + 1, "items": line},
                                              "caption": {"type": "string"}, "hashtags": {"type": "array", "items": {"type": "string"}, "maxItems": 6}},
@@ -1560,6 +1564,11 @@ def repair_duo(raw, beats, host, bot, avoid_hooks=(), final=False, words=None):
         if who not in ("host", "sidekick"):
             who = b["who"]
         L = {"who": who, "say": say}
+        if isinstance(ln.get("facts"), list):
+            L["facts"] = [str(x).strip().upper()[:4] for x in ln["facts"][:4] if re.fullmatch(r"\s*[Ff]\d{1,2}\s*", str(x))]
+        st0 = str(ln.get("stance") or "").lower()
+        if st0 in ("assert", "myth", "guess", "question", "reaction"):
+            L["stance"] = st0
         em = str(ln.get("emote") or "").lower()
         L["emote"] = em if em in duo.EMOTES else b.get("emote", "neutral")
         g = str(ln.get("gesture") or "").lower()
@@ -1590,12 +1599,12 @@ def repair_duo(raw, beats, host, bot, avoid_hooks=(), final=False, words=None):
         whos = [l["who"] for l in out]
         if "sidekick" not in whos or "host" not in whos:
             probs.append("both the host and the sidekick must speak")
-    seen = set()
+    seen = []
     for i, l in enumerate(out):
         k = re.sub(r"\W+", " ", l["say"].lower()).strip()
-        if k in seen:
+        if k in seen or (len(k.split()) > 4 and near_dup(k, seen, 0.8)):
             probs.append(f"line {i + 1} repeats an earlier line")
-        seen.add(k)
+        seen.append(k)
     tot = sum(len(l["say"].split()) for l in out)
     if words and out and tot < 0.72 * words:
         probs.append(f"far too short: {tot} spoken words; write about {words} (host lines 10-16 words with a concrete fact, sidekick lines 4-10)")
@@ -1678,7 +1687,9 @@ def mass_casualty(text):
     return bool(re.search(r"\b(?:\d[\d,]*|several|many|hundreds|thousands|dozens|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+"
                           r"(?:people|persons|workers|passengers|residents|men|women|children|lives)?\s*(?:were\s+|had\s+)?(?:killed|died|dead|lost their lives)\b|"
                           r"\b(?:killed|killing|claimed)\s+(?:at least\s+|about\s+|some\s+|over\s+|more than\s+|an estimated\s+)?\d[\d,]*|"
-                          r"\b(?:death toll|fatalities|deaths of \d|\d[\d,]* deaths)\b", t, re.I))
+                          r"\b(?:death toll|fatalities|deaths of (?:around |about |some |over |more than |at least |an estimated )?\d|\d[\d,]* deaths)\b|"
+                          r"\b(?:perished|drowned|were killed|was killed|lost their lives|loss of life|died within|survivors? of the|"
+                          r"massacre|crash(?:ed)? killing)\b", t, re.I))
 
 
 def _grams(words, n=3):
@@ -1887,6 +1898,7 @@ class StyleShort:
         self.timings = {}
         self.pd = None
         self.item = None
+        self.plan_auto, self.retopic, self.length = False, None, None
 
     # ------------------------------------------------------------ plumbing
     def log(self, *a):
@@ -1940,10 +1952,12 @@ class StyleShort:
         listing = "\n".join(f"- {t}" for t in avoid_t[-30:]) or "(none)"
         t0 = time.time()
         if self.style == "duo":
-            sch = {"type": "object", "properties": {"topics": {"type": "array", "minItems": n, "maxItems": k + 2, "items": {"type": "string"}}}, "required": ["topics"]}
+            sch = {"type": "object", "properties": {"topics": {"type": "array", "minItems": n, "maxItems": k + 2, "items": {
+                "type": "object", "properties": {"topic": {"type": "string"}, "wikipedia": {"type": "string"}}, "required": ["topic", "wikipedia"]}}}, "required": ["topics"]}
             r = self.ask("topic", prompt("styles/duo_topics", n=k, seconds=int(self.seconds), seed_block=sb, avoid=listing), sch, role=self.topic_role(),
-                         max_tokens=80 + 40 * k, temperature=0.9)
-            cands = [{"topic": x} for x in r.get("topics") or [] if isinstance(x, str)]
+                         max_tokens=80 + 60 * k, temperature=0.9)
+            cands = [x if isinstance(x, dict) else {"topic": x} for x in r.get("topics") or [] if isinstance(x, (str, dict))]
+            cands = [c for c in cands if isinstance(c.get("topic"), str)]
         else:
             sch = {"type": "object", "properties": {"stories": {"type": "array", "minItems": n, "maxItems": k + 2, "items": {
                 "type": "object", "properties": {"topic": {"type": "string"}, "wikipedia": {"type": "string"}}, "required": ["topic", "wikipedia"]}}}, "required": ["stories"]}
@@ -1999,8 +2013,11 @@ class StyleShort:
             name, text = extract(t)
             if len(text) < 1200 or not re.search(r"\b(1[5-9]\d\d|20[0-2]\d)\b", text[:6000]):
                 continue  # a story needs a real event: an article of substance with a date in it
-            words = set(_norm_txt(name + " " + text[:5000]).split())
-            score = len(tw & words) / max(1, len(tw))
+            from . import facts as FX
+            score = FX.relevance(topic, name + " " + text[:8000])   # stemmed key words (wobbles ~ wobble), generic words ignored
+            about = {w[:5] for w in FX.key_words(name)} & {w[:5] for w in FX.key_words(topic)}
+            if t != title and not about and score < 0.8:
+                continue   # a search hit must be ABOUT the topic (its title shares a key word), not merely mention its words
             if score >= 0.5 and (best is None or score > best[0]):
                 best = (score, name, text)
             if score >= 0.8:
@@ -2023,6 +2040,181 @@ class StyleShort:
             pass
         self.timings["research"] = round(self.timings.get("research", 0) + time.time() - t0, 1)
         return {"title": name, "text": " ".join(text.split()[:1600]), "urls": urls[:5]}
+
+    # ------------------------------------------------------------ staged story (premise -> beats -> shots -> critic -> compile)
+    def roles(self):
+        """Who writes: quality-first by default for the staged story (every pass on the strongest local model)."""
+        if getattr(self, "_roles", None) is None:
+            from .writers import Roles
+            self._roles = self.o.get("roles") or Roles(self.llm, quality=self.o.get("quality") or "best", writer=self.o.get("writer") or "local", log=self.log)
+        return self._roles
+
+    def fact_sheet(self, topic, wiki_title=None, fallback=None):
+        """Sources -> fact sheet -> premise check. Raises facts.Refused (offline, no sources, false premise)."""
+        from . import facts as FX
+        t0 = time.time()
+        fn = self.o.get("sources_fn") or FX.gather
+        try:
+            srcs = fn(topic, wiki_title=wiki_title, log=self.log)
+        except Exception as e:
+            self.log(f"facts: source search failed ({str(e)[:100]})")
+            srcs = []
+        if not srcs and fallback and fallback.get("text"):
+            text, dropped = FX.sanitize(fallback["text"])
+            srcs = [{"id": "S1", "url": (fallback.get("urls") or [""])[0], "title": "Wikipedia: " + str(fallback.get("title") or topic), "text": text,
+                     "kind": "wiki", "dropped": dropped}]
+        self.timings["sources"] = round(self.timings.get("sources", 0) + time.time() - t0, 1)
+        if not srcs:
+            from . import research as R
+            why = "the machine is offline" if not R.online() else "no source about exactly this topic was found"
+            raise FX.Refused(f"{why}: factual shorts are never written without sources")
+        t0 = time.time()
+        sheet = FX.FactSheet.build(self.roles(), topic, srcs, log=self.log)
+        try:
+            sheet.premise(self.roles(), topic, log=self.log)
+        except FX.Refused as e:
+            # a model-proposed topic whose wording overreaches its own source: retell the source's subject instead (the user's
+            # own topics are never rewritten, they are refused)
+            alt = re.sub(r"^Wikipedia:\s*", "", next((x["title"] for x in srcs if x.get("kind") == "wiki"), "")).strip()
+            if not (self.plan_auto and alt) or alt.lower() == topic.lower():
+                raise
+            self.log(f"facts: the proposed wording is not supported ({e.reason[:140]}); retelling the source's subject instead: {alt}")
+            sheet.premise(self.roles(), alt, log=self.log)
+            sheet.topic = alt
+            self.retopic = alt
+        self.timings["fact_sheet"] = round(self.timings.get("fact_sheet", 0) + time.time() - t0, 1)
+        return sheet
+
+    def gate_shots(self, sheet, topic, shots, allow_names, min_lines, max_line, extra_numbers=()):
+        """Run the fact gate over the shot lines; rewritten lines go back into their shots, cut lines drop their shot."""
+        from . import facts as FX
+        t0 = time.time()
+        idx = [i for i, s in enumerate(shots) if s.get("line")]
+        lines = [dict(shots[i]["line"]) for i in idx]
+        listing = "\n".join(f"{k + 1}. {l['who']}: {l['say']}" for k, l in enumerate(lines))
+        sch = {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "object", "properties": {
+            "n": {"type": "integer"}, "say": {"type": "string"}, "facts": {"type": "array", "items": {"type": "string"}}}, "required": ["n", "say", "facts"]}}},
+            "required": ["lines"]}
+
+        def rewrite(items):
+            flagged = "\n".join(f"{it['i'] + 1}. \"{it['say']}\" (cites {', '.join(it['facts']) or 'nothing'}): {it['problems']}" for it in items)
+            r = self.roles().ask("rewrite", FX.P("system"), FX.P("rewrite", topic=topic, facts=sheet.listing(), script=listing, flagged=flagged,
+                                                                  rules=f"at most {max_line} words per line; the same speaker; plain spoken words; keep the line's job in the story (a question stays a question, a reaction stays a reaction); never repeat or paraphrase another line of the script"),
+                                 sch, temperature=0.3, max_tokens=200 + 90 * len(items), tag="facts-rewrite")
+            return {int(x["n"]) - 1: {"say": V.clip_words(spoken(x.get("say"), max_line), max_line), "facts": x.get("facts") or []}
+                    for x in r.get("lines") or [] if isinstance(x, dict) and isinstance(x.get("n"), int)}
+
+        def can_cut(i, ls, gone):
+            return 0 < i < len(ls) - 1 and len(ls) - len(gone) - 1 >= min_lines
+        out, res = FX.Gate(self.roles(), sheet, log=self.log, allow_names=allow_names, extra_numbers=extra_numbers).run(lines, rewrite, can_cut)
+        cut = {c["n"] - 1 for c in res["cut"]}
+        it = iter(out)
+        new = []
+        for i, s in enumerate(shots):
+            if i not in idx:
+                new.append(s)
+                continue
+            li = idx.index(i)
+            if li in cut:
+                continue
+            l = next(it)
+            new.append(dict(s, line=dict(s["line"], say=l["say"], facts=l.get("facts") or [], stance=l.get("stance"), verdict=l.get("verdict"))))
+        # fact repairs tend to converge on the fact's own wording: a line that now restates an earlier one is cut (never the hook)
+        from . import story as ST
+        dedup, seen = [], []
+        for k, s in enumerate(new):
+            say = (s.get("line") or {}).get("say")
+            if k and say and any(ST.sim(say, x) > 0.7 for x in seen) and len([x for x in new if x.get("line")]) - (len(new) - len(dedup)) > min_lines:
+                self.log(f"facts: cut a repeated line after repair: {say[:80]}")
+                res.setdefault("cut", []).append({"n": k + 1, "say": say, "reason": "repeats an earlier line after the fact repair"})
+                continue
+            if say:
+                seen.append(say)
+            dedup.append(s)
+        new = dedup
+        for k, s in enumerate(new):
+            s["n"] = k + 1
+        self.timings["fact_gate"] = round(self.timings.get("fact_gate", 0) + time.time() - t0, 1)
+        return new, res
+
+    def _story_finish(self, st, card, beats, shots, best, sheet=None, res=None):
+        from . import story as ST
+        dd = self.pd / "director"
+        st.save(dd, card, beats, shots, best, extra={"facts_result": res} if res else None)
+        if sheet is not None:
+            sheet.write(self.pd, res)
+        self.timings.update({f"story_{k}": v for k, v in st.timings.items()})
+        probs = [f"shot {p['n']}: {p['msg']}" for p in best["deterministic"] + best["critic"]][:12]
+        lst = best["length_status"]
+        n = sum(len(ST.words((s.get("line") or {}).get("say"))) for s in shots)
+        self.length = dict(lst, words=n, ratio=round(n / max(1, lst["target"]), 2))
+        if self.length["ratio"] < 0.85:
+            self.length["flag"] = f"short: {n} words for a {lst['target']}-word target ({self.length['ratio']:.0%})"
+            if not self.o.get("allow_short"):
+                probs.append(self.length["flag"])
+        return probs
+
+    def story_duo(self, topic, fmt, host, bot, avoid_hooks, wiki_title=None):
+        from . import duo
+        from . import story as ST
+        sheet = self.fact_sheet(topic, wiki_title=wiki_title)
+        topic = self.retopic or topic
+        F = duo.FORMATS[fmt]
+        cat = ST.Catalog("duo")
+        fixed = [{"name": host, "kind": "host", "role": "host: explains, warm and precise"},
+                 {"name": bot, "kind": "robot sidekick", "role": "sidekick: curious, gets it wrong first, funny"}]
+        notes = (f"Explainer duo on one studio set: {host} (the host) and {bot} (a small robot sidekick) are both on screen in every shot. "
+                 f"Format '{F['title']}': {F['prompt'].format(topic='the topic')}Its beats: " + "; ".join(f"{b['who']}: {b['beat']}" for b in F["beats"]) +
+                 f". Every shot has exactly one line, said by {host} or {bot} (no narrator), at most 16 words. A prop appears as an icon on the "
+                 f"sidekick's screen ({', '.join(duo.ICONS)}) or as a 1-2 word sticker; 'text' is a 1-2 word sticker. Humour comes from the two "
+                 "characters, never from groups of people.")
+        fb = ("FACT SHEET (the ONLY facts you may state; copy numbers, dates, names and units exactly; every factual line cites the ids it uses in "
+              "line.facts with stance 'assert'; a myth or guess is framed as a belief, stance 'myth'/'guess'; questions and reactions use stance "
+              "'question'/'reaction'):\n" + sheet.listing())
+        target = int(self.seconds * DUO_WPS)
+        st = ST.Story("duo", cat, self.roles().ask, log=self.log, seconds=self.seconds, style_name="explainer duo", style_notes=notes, rate_key="duo",
+                      speed=1.08, quality_axis="clear_and_funny", facts_block=fb, with_facts=True, max_line=16, fixed_cast=fixed,
+                      n_shots=max(7, min(14, round(target / 9.5))), progress=self.progress)
+        card, beats, shots, best = st.run(topic, avoid=avoid_hooks)
+        shots, res = self.gate_shots(sheet, topic, shots, allow_names=[host, bot], min_lines=5, max_line=16)
+        probs = self._story_finish(st, card, beats, shots, best, sheet, res)
+        lines = ST.compile_duo(card, shots, host, bot)
+        raw = {"title": card.get("title"), "caption": card.get("want"), "card": card}
+        return raw, lines, best["scores"], probs
+
+    def story_ink(self, topic, src, avoid_hooks):
+        from . import stage3d as S3
+        from . import story as ST
+        sheet = self.fact_sheet(topic, wiki_title=src.get("title"), fallback=src)
+        topic = self.retopic or topic
+        cat = ST.Catalog("inkstory")
+        setd, kw, warn = S3.setting_for(src.get("text") or "", topic, cat.vocab)
+        sug = setd.get("kind") if setd.get("kind") in cat.sets else "town"
+        notes = ("A TRUE story told as a hand-drawn ink cartoon in one world. A narrator tells it (line.who \"narrator\") while 2-3 invented characters "
+                 "named by their role (Driver, Clerk, Engineer, Reporter; never real people's names) act it out on screen; a character may say a short line "
+                 f"instead of the narrator. Suggested set: {sug}" + (f" ({warn})" if warn else "") + ". Shape: hook (the surprising true claim), setting, "
+                 "2-3 escalating beats, a snap (the moment it peaks), the consequence, a callback to the hook. Lines 8-22 words; the hook at most 12. "
+                 "Every number, date and place comes from the fact sheet.")
+        fb = ("FACT SHEET (the ONLY facts you may state; copy numbers, dates, names and units exactly; every factual line cites its ids in line.facts "
+              "with stance 'assert'; jokes and reactions use stance 'reaction'):\n" + sheet.listing())
+        st = ST.Story("inkstory", cat, self.roles().ask, log=self.log, seconds=self.seconds, style_name="ink true story", style_notes=notes, rate_key="inkstory",
+                      speed=1.11, quality_axis="surprising_and_funny", facts_block=fb, with_facts=True, max_line=22,
+                      cast_hint="2-3 role names (Driver, Clerk, Engineer...); kind: a person type", n_shots=max(8, min(12, round(self.seconds / 4))),
+                      progress=self.progress)
+        card, beats, shots, best = st.run(topic, avoid=avoid_hooks)
+        shots, res = self.gate_shots(sheet, topic, shots, allow_names=[c["name"] for c in card["cast"]], min_lines=6, max_line=22)
+        probs = self._story_finish(st, card, beats, shots, best, sheet, res)
+        ink_beats, props = ST.compile_ink(card, beats, shots, cat)
+        setting = card.get("setting") or sug
+        cast = [{"name": c["name"], **({"role": "hero"} if i == 0 else {})} for i, c in enumerate(card["cast"])]
+        factual = [l for l in res["lines"] if l["verdict"] not in ("n/a",)]
+        outline = {"title": card.get("title"), "set": {"kind": setting, "time": "day"} if setting not in ("town", "room") else dict(setd),
+                   "cast": cast, "hero": cast[0]["name"] if cast else None, "beats": ink_beats,
+                   "grounded": (res["verified"], max(1, len(factual)))}
+        if warn:
+            probs.append(warn)
+        raw = {"title": card.get("title"), "caption": card.get("want"), "card": card}
+        return raw, outline, best["scores"], probs, (cat, props)
 
     # ------------------------------------------------------------ writing
     def write_duo(self, topic, fmt, host, bot, avoid_hooks):
@@ -2161,21 +2353,43 @@ class StyleShort:
                 continue
         sch = {"type": "object", "properties": {"type": {"type": "string", "enum": [t.split(" ")[1] for t in types]}, "data": {"type": "object"},
                                                 "title": {"type": "string"}, "subtitle": {"type": "string"}, "hook": {"type": "string"},
-                                                "beats": {"type": "array", "minItems": 4, "maxItems": 6, "items": {"type": "string"}}, "ending": {"type": "string"}},
-               "required": ["type", "data", "title", "hook", "beats"]}
+                                                "hook_facts": {"type": "array", "items": {"type": "string"}},
+                                                "beats": {"type": "array", "minItems": 4, "maxItems": 6, "items": {"type": "object", "properties": {
+                                                    "say": {"type": "string"}, "facts": {"type": "array", "items": {"type": "string"}},
+                                                    "stance": {"type": "string", "enum": ["assert", "example"]}}, "required": ["say", "facts", "stance"]}},
+                                                "ending": {"type": "string"}},
+               "required": ["type", "data", "title", "hook", "hook_facts", "beats"]}
+        sheet = self.fact_sheet(topic)   # free-text math topics are factual: same gate as duo / inkstory (Refused without sources)
+
+        def bsay(b):
+            return b.get("say") if isinstance(b, dict) else b
 
         def check(o):
             p = hook_problems(spoken(o.get("hook")))
             for i, b in enumerate(o.get("beats") or []):
-                if len(spoken(b).split()) > 24:
+                if len(spoken(bsay(b)).split()) > 24:
                     p.append(f"beat {i + 1} is too long (max 22 words)")
-                p += [f"beat {i + 1} {f}" for f in text_flags(b)]
+                p += [f"beat {i + 1} {f}" for f in text_flags(bsay(b))]
             return p
-        o = self.ask("script", prompt("styles/math_outline", topic=topic, seconds=int(self.seconds), types="\n".join(types)), sch,
-                     role="strong" if self.role == "strong" else self.role, max_tokens=1400, temperature=0.5, check=check)
-        out = {"type": o.get("type"), "data": clean_math_data(o.get("data") or {}) or {}, "title": spoken(o.get("title"), 6).rstrip("."),
-               "subtitle": spoken(o.get("subtitle"), 10).rstrip("."), "hook": fix_hook(scrub(spoken(o.get("hook"), 14))),
-               "beats": [scrub(spoken(b, 22)) for b in o.get("beats") or [] if spoken(b)][:7], "seconds": self.seconds, "seed": 1}
+        from . import length as Lmod
+        o = self.roles().ask("draft", prompt("styles/system"), prompt("styles/math_outline", topic=topic, seconds=int(self.seconds), types="\n".join(types),
+                                                                      words=Lmod.target_words(self.seconds, "mathshort"), facts=sheet.listing()),
+                             sch, max_tokens=1600, temperature=0.5, check=check, tag="mathshort-script")
+        data = clean_math_data(o.get("data") or {}) or {}
+        hook = fix_hook(scrub(spoken(o.get("hook"), 14)))
+        pseudo = [{"n": 1, "line": {"who": "narrator", "say": hook, "facts": o.get("hook_facts") or [], "stance": "question" if "?" in hook else "assert"}}]
+        for b in o.get("beats") or []:
+            if isinstance(b, dict) and spoken(b.get("say")):
+                pseudo.append({"n": len(pseudo) + 1, "line": {"who": "narrator", "say": scrub(spoken(b["say"], 22)), "facts": b.get("facts") or [],
+                                                             "stance": "example" if b.get("stance") == "example" else "assert"}})
+        from . import facts as FX
+        nums = sorted(FX.numbers(json.dumps(data)))
+        self._math_extra_numbers = nums
+        gated, res = self.gate_shots(sheet, topic, pseudo, allow_names=[], min_lines=4, max_line=22, extra_numbers=nums)
+        sheet.write(self.pd, res)
+        out = {"type": o.get("type"), "data": data, "title": spoken(o.get("title"), 6).rstrip("."),
+               "subtitle": spoken(o.get("subtitle"), 10).rstrip("."), "hook": gated[0]["line"]["say"] if gated and gated[0]["n"] == 1 else hook,
+               "beats": [g["line"]["say"] for g in gated[1:]][:7], "seconds": self.seconds, "seed": 1}
         if o.get("ending"):
             out["ending"] = scrub(spoken(o["ending"], 18))
         if self.o.get("voice"):
@@ -2190,6 +2404,11 @@ class StyleShort:
         dd = self.pd / "director"
         dd.mkdir(parents=True, exist_ok=True)
         self.timings = {k: v for k, v in (plan.get("batch_timings") or {}).items()}
+        self.length = None
+        self.plan_auto, self.retopic = bool(plan.get("auto")), None
+        for f in ("premise.json", "beats.json", "shots.json", "critic.json", "facts.json", "sources.json", "readthrough.txt"):
+            if (dd / f).exists():
+                (dd / f).unlink()   # stale files from an earlier run of this project would mislead
         T0 = time.time()
         topic = plan.get("topic")
         (dd / "request.json").write_text(json.dumps({"style": self.style, "plan": {k: v for k, v in plan.items() if k != "batch_timings"},
@@ -2200,7 +2419,11 @@ class StyleShort:
             from . import duo
             host, bot = plan["host"], plan["sidekick"]
             self.progress("script", 8, f"script ({plan['format']})…")
-            raw, lines, scores, probs = self.write_duo(topic, plan["format"], host, bot, plan.get("avoid_hooks") or [])
+            if self.o.get("story", True):
+                raw, lines, scores, probs = self.story_duo(topic, plan["format"], host, bot, plan.get("avoid_hooks") or [], plan.get("wikipedia"))
+                topic = self.retopic or topic
+            else:
+                raw, lines, scores, probs = self.write_duo(topic, plan["format"], host, bot, plan.get("avoid_hooks") or [])
             warns += probs
             if len(lines) < 4:
                 raise ValueError("the model's script was unusable after repairs: " + "; ".join(probs[:4]))
@@ -2213,7 +2436,12 @@ class StyleShort:
             from . import inkstory
             src = plan["source"]
             self.progress("script", 8, "script from sources…")
-            raw, outline, scores, probs = self.write_ink({"topic": topic}, src, plan.get("avoid_hooks") or [])
+            ink_props = None
+            if self.o.get("story", True):
+                raw, outline, scores, probs, ink_props = self.story_ink(topic, src, plan.get("avoid_hooks") or [])
+                topic = self.retopic or topic
+            else:
+                raw, outline, scores, probs = self.write_ink({"topic": topic}, src, plan.get("avoid_hooks") or [])
             warns += probs
             g, f = outline.pop("grounded")
             if f and g / f < 0.5:
@@ -2227,6 +2455,10 @@ class StyleShort:
                 outline["speed"] = float(self.o["speed"])
             spec = inkstory.make_spec(outline, plan.get("seed", 0))
             warns += spec["director"].pop("warnings", [])
+            if ink_props:
+                from . import story as ST
+                extra_props = ST.place_ink_props(spec, ink_props[1], ink_props[0], outline.get("hero"))
+                spec["director"]["props"] = extra_props
             spec["music"] = self.LP.pick_music({"mood": "sitcom", "volume": 0.07, "fallback": ["upbeat", "calm"]}, self.o.get("music"))
             hook = outline["beats"][0]["say"]
             sources = src["urls"]
@@ -2253,15 +2485,22 @@ class StyleShort:
         d.update({"mode": "short", "style": self.style, "short_preset": self.style, "family": "studio", "topic": topic, "premise": topic, "hook": hook,
                   "series": self.series_name, "llm": self.llm.describe() if self.llm and raw is not None else "none (catalogue)",
                   "generated": time.strftime("%Y-%m-%d %H:%M"), **({"format": plan["format"]} if plan.get("format") else {}),
-                  **({"sources": sources} if sources else {}), **extra})
+                  **({"sources": sources} if sources else {}), **extra,
+                  **({"length": self.length} if getattr(self, "length", None) else {}),
+                  **({"pipeline": "story (premise > beats > shots > critic)", "writer": self.roles().describe()} if self.o.get("story", True) and self.style != "mathshort" else {})})
         spec["director"] = d
         spec = V.secure_spec(spec)
         (self.pd / "video.json").write_text(json.dumps(spec, indent=1, ensure_ascii=False))
         if raw is not None:
             (dd / "outline.raw.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False))
-        (dd / "premise.json").write_text(json.dumps({"premise": topic, "data": {"premise": topic}, "plan": {k: v for k, v in plan.items() if k not in ("source", "batch_timings")}},
-                                                    indent=1, ensure_ascii=False))
-        if plan.get("source"):
+        pj = {"premise": topic, "data": {"premise": topic}, "plan": {k: v for k, v in plan.items() if k not in ("source", "batch_timings", "avoid_hooks")}}
+        if getattr(self, "length", None) and (dd / "premise.json").exists():   # the staged story wrote its premise card: keep it, add the plan
+            try:
+                pj = dict(json.loads((dd / "premise.json").read_text()), **{k: v for k, v in pj.items() if k != "premise"})
+            except Exception:
+                pass
+        (dd / "premise.json").write_text(json.dumps(pj, indent=1, ensure_ascii=False))
+        if plan.get("source") and not (dd / "sources.json").exists():
             (dd / "sources.json").write_text(json.dumps({"title": plan["source"]["title"], "urls": plan["source"]["urls"]}, indent=1, ensure_ascii=False))
         self.write_caption(raw or {}, spec, topic)
         self.write_brief(spec, topic, scores, warns, plan)
@@ -2400,7 +2639,8 @@ class StyleShort:
                     f = min(DUO_ROTATE, key=lambda x: (x in last[-1:], used.get(x, 0), DUO_ROTATE.index(x)))
                     used[f] = used.get(f, 0) + 1
                     last.append(f)
-                plans.append({"topic": c["topic"], "format": f, "host": host, "sidekick": sidekick, "seed": len(h) + k + 1})
+                plans.append({"topic": c["topic"], "format": f, "host": host, "sidekick": sidekick, "seed": len(h) + k + 1, "auto": auto,
+                              **({"wikipedia": c["wikipedia"]} if c.get("wikipedia") else {})})
             return plans
         # inkstory: each story needs sources before it is planned
         for c in pool:
@@ -2419,7 +2659,7 @@ class StyleShort:
             if any(p["source"]["title"] == src["title"] for p in plans) or any(_norm_txt(src["title"]) == _norm_txt(x.get("source_title") or "") for x in h[-60:] + eps):
                 self.log(f"skipped (same story as an earlier one): {src['title']}")
                 continue
-            plans.append({"topic": c["topic"], "source": src, "seed": len(h) + len(plans) + 1})
+            plans.append({"topic": c["topic"], "source": src, "seed": len(h) + len(plans) + 1, "auto": auto})
             self.log(f"sources for '{c['topic']}': Wikipedia '{src['title']}' (+{len(src['urls']) - 1} web)")
         return plans
 

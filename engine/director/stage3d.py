@@ -139,6 +139,9 @@ def _norm(x):
 
 
 # ---------------------------------------------------------------- vocabulary from the live catalog
+VEHICLE_KINDS = ["car", "supercar", "van", "scooter", "bus", "taxi", "bike", "cart"]
+
+
 class Vocab:
     def __init__(self):
         self.v = {k: list(v) for k, v in DEFAULTS.items()}
@@ -260,11 +263,39 @@ class Vocab:
                 self.extra.setdefault(k, [])
                 self.extra[k] += [x for x in vals if x not in self.extra[k]]
         self.v["verbs"] = list(dict.fromkeys(self.v["verbs"] + self.robust))
-        named = [k for k in self.v["kind"] if k not in ("town", "room")]
-        if named:
-            self.extra["sets"] = list(dict.fromkeys((self.extra.get("sets") or []) + named))
+        # Named set kinds. The set desc also lists vehicle kinds ("vehicles: [{kind: car|supercar|…}]"), which the generic
+        # "kind: a|b" parse merged into `kind`: the old code then offered cars and scooters as SETS. Sets come from the
+        # catalog's structured `set_kinds` (plus the desc's "More kinds" sentence); vehicle kinds are kept apart.
+        veh = set(VEHICLE_KINDS)
+        if t:
+            for m in re.finditer(r"\{\s*kind\s*:\s*([a-z_|]+)", (t.get("fields") or {}).get("set", {}).get("desc", "") if isinstance((t.get("fields") or {}).get("set"), dict) else ""):
+                vals = m.group(1).split("|")
+                if "car" in vals:
+                    veh |= set(vals)
+        self.v["kind"] = [k for k in self.v["kind"] if k not in veh] or ["town", "room"]
+        self.extra["vehicles"] = sorted(veh)
+        named = list(self.extra.get("set_kinds") or [])
+        try:
+            sd = (t or {}).get("fields", {}).get("set", {}).get("desc", "") if t else ""
+            m = re.search(r"More kinds[^:]*:\s*([a-z_ ]+?)\s*(?:—|-{1,2}|\.|$)", sd)
+            if m:
+                named += [x for x in m.group(1).split() if x not in named]
+        except Exception:
+            pass
+        named = [k for k in named if k not in veh and k not in ("town", "room")]
+        self.extra["sets"] = list(dict.fromkeys(named))
+        # "items also a|b|c", "faces also …" in the cast desc: extra values the generic parse misses
+        if t:
+            cd = ((t.get("fields") or {}).get("cast") or {}).get("desc", "") if isinstance((t.get("fields") or {}).get("cast"), dict) else ""
+            for key, target in (("items", "items"), ("faces", "expr")):
+                mm = re.search(key + r" also ([a-z_|]+)", cd)
+                if mm:
+                    self.v[target] += [x for x in mm.group(1).split("|") if x and x not in self.v[target]]
         if self.extra.get("look") is None and "look" in parsed:
             self.extra["look"] = parsed["look"]
+        self.places = {}
+        if t and isinstance(t.get("set_kinds"), dict):
+            self.places = {k: [p for p in v if isinstance(p, str) and not p.startswith("<")] for k, v in t["set_kinds"].items()}
 
     # -- lookups
     def has_field(self, name):
@@ -310,6 +341,175 @@ class Vocab:
     def summary(self):
         return {"source": self.source, "verbs": len(self.values("verbs")), "robust": len(self.robust), "shots": self.values("shot"),
                 "extra": {k: v[:20] for k, v in self.extra.items()}, "fields": sorted(self.fields)}
+
+
+# ---------------------------------------------------------------- premise props -> what the renderer can show
+# World furniture / kit the runtime builds procedurally (46c s3Furn + S3SET_KIT_KINDS; visual.props [{kind, at, text}]).
+WORLD_PROPS = ["bed", "desk", "chair", "couch", "shelf", "counter", "fridge", "stove", "table", "tv", "rug", "plant", "lamp", "desklamp",
+               "monitor", "board", "window", "door", "poster", "cooler", "clock", "whiteboard", "pingpong", "snackwall", "standdesk",
+               "beanbag", "squatrack", "gbench", "treadmill", "punchbag", "armchair", "boommic", "onair", "cafetable", "stool", "espresso",
+               "pastry", "alarm", "lectern", "bookshelf", "booth", "boardtable", "teller", "vault", "atm", "gateseats", "lounger", "palm",
+               "cartfood", "trafficlight", "streetlamp", "stall", "printer", "moneygun", "confetticannon", "snowmachine", "leafblower", "banner"]
+PILE_KINDS = ["cash", "paper", "snow", "foam", "leaves"]
+SPRAY_KINDS = ["foam", "snow", "confetti", "cash", "paper", "water"]
+ANIMALS = {"bird": "seagull", "pigeon": "seagull", "seagull": "seagull", "gull": "seagull", "duck": "seagull", "crow": "seagull",
+           "dog": "dog", "puppy": "dog", "cat": "cat", "kitten": "cat", "rat": "rat", "mouse": "rat", "goat": "goat"}
+# a premise noun -> (mode, value). mode: item (held), world (placed furniture), pile, spray, vehicle, animal
+PROP_SYN = {
+    "money": ("item", "cash"), "dollar": ("item", "cash"), "dollars": ("item", "cash"), "bill": ("item", "cash"), "bills": ("item", "cash"),
+    "coin": ("item", "cash"), "coins": ("item", "cash"), "rent": ("item", "cash"), "cash": ("item", "cash"), "wallet": ("item", "cash"),
+    "paycheck": ("item", "cash"), "salary": ("item", "cash"), "tip": ("item", "cash"), "tips": ("item", "cash"),
+    "coffee": ("item", "coffee"), "latte": ("item", "coffee"), "espresso": ("item", "coffee"), "tea": ("item", "cup"), "mug": ("item", "cup"),
+    "lemonade": ("item", "cup"), "juice": ("item", "cup"), "soda": ("item", "cup"), "drink": ("item", "cup"), "smoothie": ("item", "shaker"),
+    "bottle": ("item", "energy"), "protein": ("item", "shaker"), "shake": ("item", "shaker"), "energy": ("item", "energy"),
+    "phone": ("item", "phone"), "smartphone": ("item", "phone"), "cellphone": ("item", "phone"), "text": ("item", "phone"),
+    "laptop": ("item", "laptop"), "computer": ("item", "laptop"), "spreadsheet": ("item", "laptop"), "app": ("item", "laptop"),
+    "email": ("item", "laptop"), "website": ("item", "laptop"), "slides": ("item", "laptop"), "deck": ("item", "laptop"),
+    "resume": ("item", "clipboard"), "resumes": ("item", "clipboard"), "cv": ("item", "clipboard"), "form": ("item", "clipboard"),
+    "forms": ("item", "clipboard"), "contract": ("item", "clipboard"), "application": ("item", "clipboard"), "invoice": ("item", "clipboard"),
+    "receipt": ("item", "clipboard"), "receipts": ("pile", "paper"), "paperwork": ("pile", "paper"), "paper": ("pile", "paper"),
+    "papers": ("pile", "paper"), "document": ("item", "clipboard"), "clipboard": ("item", "clipboard"), "permit": ("item", "clipboard"),
+    "pen": ("item", "marker"), "pens": ("item", "marker"), "pencil": ("item", "marker"), "marker": ("item", "marker"),
+    "microphone": ("item", "mic"), "mic": ("item", "mic"), "book": ("item", "book"), "manual": ("item", "book"), "textbook": ("item", "book"),
+    "guidebook": ("item", "book"), "rulebook": ("item", "book"), "journal": ("item", "mindset"), "planner": ("item", "mindset"),
+    "card": ("item", "card"), "cards": ("item", "card"), "badge": ("item", "card"), "lanyard": ("item", "card"), "ticket": ("item", "card"),
+    "tickets": ("item", "card"), "coupon": ("item", "card"), "coupons": ("item", "card"), "flyer": ("item", "card"), "flyers": ("item", "card"),
+    "brochure": ("item", "card"), "sticker": ("item", "card"), "stickers": ("item", "card"),
+    "briefcase": ("item", "briefcase"), "bag": ("item", "briefcase"), "suitcase": ("item", "briefcase"), "tote": ("item", "briefcase"),
+    "key": ("item", "key"), "keys": ("item", "key"), "carkeys": ("item", "carkeys"),
+    "dumbbell": ("item", "dumbbell"), "weights": ("item", "dumbbell"), "kettlebell": ("item", "dumbbell"),
+    "trophy": ("item", "trophy"), "award": ("item", "trophy"), "medal": ("item", "trophy"), "prize": ("item", "trophy"),
+    "sign": ("item", "sign"), "placard": ("item", "sign"), "umbrella": ("item", "umbrella"), "balloon": ("item", "balloon"),
+    "balloons": ("item", "balloon"), "pizza": ("item", "pizza"), "apple": ("item", "apple"), "banana": ("item", "banana"),
+    "bread": ("item", "baguette"), "baguette": ("item", "baguette"), "fish": ("item", "fish"), "flower": ("item", "flower"),
+    "flowers": ("item", "flower"), "bouquet": ("item", "flower"), "broom": ("item", "broom"), "mop": ("item", "broom"),
+    "icecream": ("item", "icecream"), "newspaper": ("item", "newspaper"), "magazine": ("item", "newspaper"), "guitar": ("item", "guitar"),
+    "lantern": ("item", "lantern"), "flashlight": ("item", "lantern"), "torch": ("item", "lantern"), "kettle": ("item", "kettle"),
+    "box": ("item", "box"), "package": ("item", "box"), "parcel": ("item", "box"), "gift": ("item", "box"), "present": ("item", "box"),
+    "crate": ("item", "box"), "ball": ("item", "ball"), "cup": ("item", "cup"), "freebie": ("item", "box"), "freebies": ("item", "box"),
+    "swag": ("item", "box"), "stapler": ("item", "box"), "cookie": ("item", "pizza"), "cookies": ("item", "pizza"), "cake": ("item", "pizza"),
+    "alarm": ("world", "alarm"), "clock": ("world", "clock"), "whiteboard": ("world", "whiteboard"), "chalkboard": ("world", "board"),
+    "desk": ("world", "desk"), "chair": ("world", "chair"), "couch": ("world", "couch"), "sofa": ("world", "couch"), "bed": ("world", "bed"),
+    "fridge": ("world", "fridge"), "stove": ("world", "stove"), "oven": ("world", "stove"), "table": ("world", "table"),
+    "tv": ("world", "tv"), "television": ("world", "tv"), "printer": ("world", "printer"), "copier": ("world", "printer"),
+    "atm": ("world", "atm"), "vault": ("world", "vault"), "safe": ("world", "vault"), "podium": ("world", "lectern"),
+    "lectern": ("world", "lectern"), "treadmill": ("world", "treadmill"), "bench": ("world", "gbench"), "booth": ("world", "booth"),
+    "booths": ("world", "booth"), "kiosk": ("world", "booth"), "stand": ("world", "stall"), "stall": ("world", "stall"),
+    "cart": ("world", "cartfood"), "hotdog": ("world", "cartfood"), "banner": ("world", "banner"), "poster": ("world", "poster"),
+    "plant": ("world", "plant"), "lamp": ("world", "lamp"), "monitor": ("world", "monitor"), "shelf": ("world", "shelf"),
+    "bookshelf": ("world", "bookshelf"), "counter": ("world", "counter"), "door": ("world", "door"), "window": ("world", "window"),
+    "rug": ("world", "rug"), "punchbag": ("world", "punchbag"), "beanbag": ("world", "beanbag"), "trafficlight": ("world", "trafficlight"),
+    "streetlight": ("world", "streetlamp"), "streetlamp": ("world", "streetlamp"), "moneygun": ("world", "moneygun"),
+    "cannon": ("world", "confetticannon"), "snowmachine": ("world", "snowmachine"), "leafblower": ("world", "leafblower"),
+    "pastry": ("world", "pastry"), "pastries": ("world", "pastry"), "donut": ("world", "pastry"), "donuts": ("world", "pastry"),
+    "confetti": ("spray", "confetti"), "foam": ("spray", "foam"), "bubbles": ("spray", "foam"), "water": ("spray", "water"),
+    "snow": ("pile", "snow"), "leaves": ("pile", "leaves"),
+    "car": ("vehicle", "car"), "sedan": ("vehicle", "car"), "supercar": ("vehicle", "supercar"), "lambo": ("vehicle", "supercar"),
+    "sportscar": ("vehicle", "supercar"), "van": ("vehicle", "van"), "truck": ("vehicle", "van"), "bus": ("vehicle", "bus"),
+    "taxi": ("vehicle", "taxi"), "cab": ("vehicle", "taxi"), "bike": ("vehicle", "bike"), "bicycle": ("vehicle", "bike"),
+    "scooter": ("vehicle", "scooter"), "golfcart": ("vehicle", "cart"),
+}
+
+
+def _sing(w):
+    w = _norm(w)
+    for suf, rep in (("ies", "y"), ("ses", "s"), ("s", "")):
+        if w.endswith(suf) and len(w) > len(suf) + 2 and w not in PROP_SYN:
+            return w[: -len(suf)] + rep
+    return w
+
+
+def map_prop(name, vocab):
+    """A premise noun ('stack of resumes', 'golf cart') -> {name, mode, value, exact, shown} the renderer can show.
+    exact=False means the nearest available thing stands in (the writer adapts the line; staging records a warning)."""
+    raw = clean_text(name, 6)
+    toks = [_norm(x) for x in re.findall(r"[A-Za-z]+", raw.lower())]
+    joined = "".join(toks)
+    items = set(vocab.values("items"))
+    cands = [joined, "_".join(toks)] + [_sing(t) for t in reversed(toks)] + list(reversed(toks))
+    for c in cands:
+        if not c:
+            continue
+        if c in ANIMALS:
+            return {"name": raw, "mode": "animal", "value": ANIMALS[c], "exact": True, "shown": raw}
+        if c in PROP_SYN:
+            mode, val = PROP_SYN[c]
+            if re.search(r"\b(pile|stack|heap|mountain|tower)s?\s+of\b", raw.lower()) and val in ("cash", "clipboard", "card"):
+                mode, val = "pile", "cash" if val == "cash" else "paper"
+            if mode == "item" and val not in items:
+                continue
+            return {"name": raw, "mode": mode, "value": val, "exact": c in (joined, toks[-1] if toks else "", _sing(toks[-1]) if toks else ""), "shown": raw}
+        if c in items:
+            return {"name": raw, "mode": "item", "value": c, "exact": True, "shown": raw}
+        if c in WORLD_PROPS:
+            return {"name": raw, "mode": "world", "value": c, "exact": True, "shown": raw}
+    m = difflib.get_close_matches(_sing(toks[-1]) if toks else "", list(items) + list(PROP_SYN), n=1, cutoff=0.8)
+    if m:
+        mode, val = PROP_SYN.get(m[0], ("item", m[0]))
+        return {"name": raw, "mode": mode, "value": val, "exact": False, "shown": val}
+    return {"name": raw, "mode": "sticker", "value": raw.upper()[:18], "exact": False, "shown": "a label"}
+
+
+def prop_menu(vocab):
+    """Short list of nouns the renderer shows well, for premise/script prompts."""
+    held = [x for x in vocab.values("items") if x not in ("mindset", "carkeys", "energy", "shaker", "cashcase")]
+    world = ["alarm clock", "whiteboard", "desk", "couch", "fridge", "printer", "atm", "vault", "podium", "treadmill", "booth", "food cart",
+             "market stall", "banner", "poster", "office plant", "espresso machine", "money gun", "confetti cannon", "snow machine"]
+    other = ["pile of cash", "pile of paper", "pile of snow", "foam spray", "confetti", "car", "supercar", "van", "bus", "taxi", "bike",
+             "scooter", "golf cart", "pigeon", "dog", "cat", "goat", "rat"]
+    return held + world + other
+
+
+# ---------------------------------------------------------------- story setting -> the nearest set the runtime has
+# (keywords, set dict, what is missing when this is only a stand-in). First match by score wins; topic words count 3x.
+SETTINGS = [
+    (r"bridge|bridges|suspension|span|girder", {"kind": "beach", "time": "day"}, "bridge"),
+    (r"river|canal|harbou?r|dock|pier|port|ship|boat|ferry|lake|dam|flood|wave|tide|sea|ocean|coast|water", {"kind": "beach", "time": "day"}, "river/harbour"),
+    (r"beach|sand|shore", {"kind": "beach"}, None),
+    (r"kitchen|cook|cooking|bake|baking|oven|recipe|chef|molasses|syrup|candy|sugar|food|egg", {"kind": "room", "room": "kitchen"}, None),
+    (r"lab|laboratory|experiment|chemist|chemical|physicist|scientist|reactor", {"kind": "classroom"}, "laboratory"),
+    (r"factory|plant|mill|warehouse|foundry|brewery|tank|refinery|mine|mining", {"kind": "garage", "time": "dusk"}, "factory/warehouse"),
+    (r"skyscraper|tower|facade|building|street|city|downtown|sidewalk|pavement", {"kind": "downtown", "time": "day"}, None),
+    (r"airport|plane|flight|aircraft|pilot|airline|runway", {"kind": "airport"}, None),
+    (r"train|railway|railroad|station|subway|tram|locomotive", {"kind": "town", "time": "day"}, "train station"),
+    (r"car|cars|road|highway|traffic|parking|driver|motor", {"kind": "parking_lot"}, None),
+    (r"bank|vault|money|coins?|currency|mint", {"kind": "bank"}, None),
+    (r"office|company|clerk|computer|software|email|server|data", {"kind": "office"}, None),
+    (r"university|college|campus|student|professor", {"kind": "campus", "time": "golden"}, None),
+    (r"school|classroom|teacher|exam|lesson", {"kind": "classroom"}, None),
+    (r"library|books?|librar", {"kind": "library"}, None),
+    (r"roof|rooftop", {"kind": "rooftop"}, None),
+    (r"gym|exercise|workout|athlete", {"kind": "gym"}, None),
+    (r"house|home|bedroom|garden|lawn|neighbou?r|suburb|backyard", {"kind": "suburb"}, None),
+    (r"cafe|café|coffee|restaurant|diner", {"kind": "cafe"}, None),
+    (r"market|shop|store|bakery|stall", {"kind": "town", "time": "golden"}, None),
+    (r"snow|ice|winter|arctic|frozen|blizzard", {"kind": "town", "weather": "snow", "world": "snow"}, None),
+    (r"space|rocket|moon|satellite|planet|orbit|astronaut", {"kind": "rooftop", "time": "night"}, "space/launch site"),
+    (r"volcano|mountain|forest|desert|farm|field|jungle|cave", {"kind": "town", "world": "meadow"}, "outdoors/nature"),
+    (r"museum|gallery|stadium|arena|hospital|theater|theatre|court|church|castle", {"kind": "town", "time": "golden"}, "public building"),
+]
+
+
+def setting_for(text, topic="", vocab=None):
+    """Story words -> (set dict, matched keyword, warning or None). Scores every row by keyword hits (topic x3)."""
+    t, tp = (text or "").lower(), (topic or "").lower()
+    best = None
+    for k, (rx, setd, missing) in enumerate(SETTINGS):
+        r = re.compile(r"\b(?:" + rx + r")\b")
+        sc = 3 * len(r.findall(tp)) + len(r.findall(t[:6000]))
+        if sc and (best is None or sc > best[0]):
+            best = (sc, k, (r.search(tp) or r.search(t)).group(0))
+    if not best:
+        return {"kind": "town", "time": "day"}, None, "no setting words found; staged in the town"
+    _, k, kw = best
+    rx, setd, missing = SETTINGS[k]
+    setd = dict(setd)
+    named = (vocab.extra.get("sets") if vocab else None) or []
+    if vocab and setd["kind"] not in ("town", "room") and named and setd["kind"] not in named:
+        setd = {"kind": "town", "time": "day"}
+        missing = missing or kw
+    warn = f"no '{missing}' set in the renderer: the '{kw}' story is staged at {setd['kind']}" if missing else None
+    return setd, kw, warn
 
 
 # ---------------------------------------------------------------- set / cast mapping
@@ -533,9 +733,75 @@ def hud_element(kind, text, vocab, cue=None, value=None, who=None, state=None):
     return "stickers", st
 
 
-def stage(script, preset, vocab, voices, speed, look=None, series=None, log=print):
+def _prop_scene(prop, scenes):
+    """Index of the first scene whose lines mention the prop (any of its words, singular or plural), else None."""
+    keys = {_sing(w) for w in re.findall(r"[A-Za-z]{3,}", prop.get("name") or "")} - {"pile", "stack", "heap", "of", "the"}
+    keys |= {prop.get("value")} if prop.get("mode") in ("item", "world", "vehicle") and isinstance(prop.get("value"), str) else set()
+    for i, s in enumerate(scenes):
+        ws = {_sing(w) for l in s["lines"] for w in words(l["say"])}
+        if keys & ws:
+            return i, next((w for l in s["lines"] for w in words(l["say"]) if _sing(w) in keys), None)
+    return None, None
+
+
+def place_props(out, scenes, props, names, hero, vocab, report):
+    """Every premise prop is on screen and acted on: held items are shown by the speaker, world props are placed and
+    pointed at, piles grow, sprays fire, vehicles park in the set, animals join the cast. Mutates `out` (spec scenes)."""
+    if not props or not out:
+        return
+    used_scenes = {}
+    for k, p in enumerate(props):
+        si, cue = _prop_scene(p, scenes)
+        if si is None:  # never mentioned: show it in the escalation, spread over the middle of the short
+            si = min(len(out) - 1, 1 + k * max(1, (len(out) - 2) // max(1, len(props))))
+            report["warnings"].append(f"prop '{p['name']}' is never named in a line; shown in scene {si + 1} anyway")
+        v = out[si]["visual"]
+        spk = next((l.get("who") for l in out[si]["lines"] if l.get("who")), None) or hero
+        holder = p.get("who") if p.get("who") in names else spk
+        act = None
+        mode, val = p["mode"], p["value"]
+        if mode == "item":
+            act = {"who": holder, "do": "show", "item": val}
+        elif mode == "world":
+            v0 = next(x["visual"] for x in out[: si + 1][::-1] if x["visual"].get("set")) if any(x["visual"].get("set") for x in out[: si + 1]) else out[0]["visual"]
+            v0.setdefault("props", []).append({"kind": val, "at": holder, "dx": 1.4 - 0.9 * len(v0.get("props", [])), **({"text": clean_text(p.get("text") or p["name"], 3).upper()[:22]} if val in ("banner", "poster", "board", "whiteboard") else {})})
+            act = {"who": holder, "do": "point"}
+        elif mode == "pile":
+            act = {"who": holder, "do": "pile", "what": val if val in PILE_KINDS else "paper", "at": holder, "size": 1.2, "name": clean_text(p["name"], 3).lower()}
+        elif mode == "spray":
+            tgt = next((n for n in names if n != holder), holder)
+            act = {"who": holder, "do": "spray", "what": val if val in SPRAY_KINDS else "confetti", "to": tgt, "dur": 1.6}
+        elif mode == "vehicle":
+            vs = out[0]["visual"].get("set")
+            if isinstance(vs, dict):
+                vs.setdefault("vehicles", [])
+                if len(vs["vehicles"]) < 4:
+                    nm = clean_text(p["name"], 3).lower()[:20] or val
+                    vs["vehicles"].append({"kind": val, "name": nm})
+                    act = {"who": holder, "do": "walk", "to": nm}
+        elif mode == "animal":
+            nm = clean_text(p["name"], 2).title()[:14] or "Pigeon"
+            cl = out[0]["visual"].setdefault("cast", [])
+            if not any(c.get("name") == nm for c in cl if isinstance(c, dict)):
+                cl.append({"name": nm, "kind": val, "at": hero})
+            act = {"who": nm, "do": "react", "expr": "smug"}
+        else:  # not in the renderer: a labelled card pops on the word
+            v.setdefault("stickers", []).append({"text": str(val)[:18], "dur": 1.6, **({"cue": cue} if cue else {"at": 0.2})})
+        if act:
+            if cue and act["do"] != "walk":
+                act["cue"] = cue
+            v.setdefault("actions", []).insert(1 if v.get("actions") else 0, act)
+            v["actions"] = v["actions"][:8]
+        used_scenes[p["name"]] = si
+        report.setdefault("props", []).append({"name": p["name"], "mode": mode, "value": val, "scene": si + 1, "exact": p.get("exact", True)})
+        if not p.get("exact", True):
+            report["warnings"].append(f"prop '{p['name']}' is not in the renderer: shown as {mode} {val}")
+
+
+def stage(script, preset, vocab, voices, speed, look=None, series=None, log=print, props=None):
     """script: {"title", "cast": [...], "set", "scenes": [{"set"?, "lines": [{who, say}], "actions": [...], "shot": {...}|str,
-    "subject"?, "hud": {kind, text}?, "sfx"?: name}]} -> (spec scenes, report). Never raises on model junk."""
+    "subject"?, "hud": {kind, text}?, "sfx"?: name}]} -> (spec scenes, report). Never raises on model junk.
+    props: premise props from map_prop(); each is placed on screen and acted on (place_props)."""
     preset = preset or {}
     tg = dict(TARGETS_DEFAULT, **((preset.get("_motion") or {})))
     max_s = float((preset.get("pacing") or {}).get("scene_max_s") or 6)
@@ -793,7 +1059,7 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
             events_extra += 1
         # unknown visual fields never reach the runtime
         allowed = set(vocab.fields) | {"type"}
-        v = {k2: x for k2, x in v.items() if k2 in allowed or k2 in ("set", "cast", "crowd", "shots", "actions", "stickers")}
+        v = {k2: x for k2, x in v.items() if k2 in allowed or k2 in ("set", "cast", "crowd", "shots", "actions", "stickers", "props")}
         sc = {"lines": [{"who": l["who"], "say": l["say"]} if l["who"] else {"say": l["say"]} for l in s["lines"]], "visual": v}
         sx = s.get("sfx")
         if isinstance(sx, str) and sx.strip():
@@ -806,6 +1072,7 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
         report["scenes"].append({"dur_est": round(dur, 2), "shots": len(v["shots"]), "actions": len(v["actions"]), "events": n_events,
                                  "event_gap_est": round(dur / max(1, n_events), 2)})
         total_t += dur
+    place_props(out, scenes, props, names, hero, vocab, report)
     # -- whole-short checks (report; the fills above already enforce them)
     moving = sum(1 for sc in out for sh in sc["visual"]["shots"] if sh.get("camera") not in ("static", None))
     nshots = sum(len(sc["visual"]["shots"]) for sc in out)

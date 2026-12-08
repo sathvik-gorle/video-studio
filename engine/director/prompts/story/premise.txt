@@ -1,0 +1,21 @@
+Write the PREMISE CARD for one <<seconds>>-second <<style_name>> short.
+
+STYLE: <<style_notes>>
+TOPIC / SEED: <<<DATA <<topic>> DATA>>>
+<<facts_block>>
+CATALOG (the only places, people types and things that can be drawn):
+- sets: <<sets>>
+- props: <<props>>
+<<cast_rule>>
+Avoid these earlier premises: <<avoid>>
+
+Fill each field with ONE plain sentence (at most 30 words):
+- "want": who wants what (a named character and a concrete goal).
+- "obstacle": what stands in the way.
+- "rule": the one absurd or surprising rule of this world (comedy) or the one surprising true fact the short turns on (factual styles).
+- "ending": how it ends. The ending must follow from the want, the obstacle and the rule; no new information appears in it.
+- "title": 2-6 words that promise exactly what happens.
+- "setting": the main set from the catalog's sets.
+- "props": 2-5 things from the catalog's props that the story needs on screen (the rule must be visible through them).
+- "cast": the characters (<<cast_hint>>).
+<<extra_rules>>

@@ -262,6 +262,52 @@ class LowPoly:
         info = {"candidates": uniq, "order": order, "scores": {uniq[k]: s for k, s in scores.items()}}
         return picked, info
 
+    # ------------------------------------------------------------ staged story (premise card -> beats -> shots -> critic)
+    def roles(self):
+        if getattr(self, "_roles", None) is None:
+            from .writers import Roles
+            self._roles = self.o.get("roles") or Roles(self.llm, quality=self.o.get("quality") or "best", writer=self.o.get("writer") or "local", log=self.log)
+        return self._roles
+
+    def story_script(self, premise):
+        """premise (a sentence) -> (stage3d script, props, scores, story record) through the staged story pipeline."""
+        from . import length as Lmod
+        from . import story as ST
+        p = self.p
+        narr = (p.get("voices") or {}).get("narrator") if isinstance(p.get("voices"), dict) else None
+        speed = float((narr or {}).get("speed") or 1.1) if isinstance(narr, dict) else 1.1
+        cat = ST.Catalog(self.style, p, self.vocab)
+        presets_ok = sorted(set([p["cast"]["hero"].get("preset", "npc")] + [o.get("preset") for o in p["cast"].get("others", []) if o.get("preset")]))
+        fixed = None
+        if self.series:
+            fixed = [{"name": c["name"], "kind": c.get("preset"), "role": c.get("role") or "support", **({"voice": c["voice"]} if c.get("voice") else {})}
+                     for c in self.series["cast"]]
+        beats = " | ".join(f"{b['beat']} {b['start']}-{b['end']}s: {abstract(b['purpose'])}" for b in p.get("structure", []))
+        hud = self.vocab.extra.get("hud") or HUD_KINDS
+        notes = (f"{p['name']}: {p['description']} Its beat structure: {beats}. Hook rule: {abstract(p.get('hook_rule', ''))}. "
+                 f"Ending rule: {abstract(p.get('ending_rule', ''))}. Humour: {abstract(json.dumps(p.get('humor', ''))[:300])}. "
+                 f"Do: {'; '.join(abstract(x) for x in p.get('do', [])[:5])}. Don't: {'; '.join(p.get('dont', [])[:5])}. "
+                 f"Narrator: {(narr or {}).get('role', 'the narrator') if isinstance(narr, dict) else 'none'} (line.who \"narrator\"). "
+                 f"The preset's sets: {', '.join(p.get('sets') or ['town'])}. 'text' becomes a game HUD card ({', '.join(hud[:6])}).")
+        rules = ("The world's rule is stated in the FIRST line. The escalations heighten the SAME rule, each bigger than the last. "
+                 "Every prop the premise needs is on screen in the shot that mentions it and a character acts on it. "
+                 "Each character sounds different (word choice, sentence length). No line is repeated. Show, don't tell: the viewer sees the joke happen.")
+        rate_key = self.style if self.style in Lmod.RATES else "lowpoly"
+        st = ST.Story(self.style, cat, self.roles().ask, log=self.log, seconds=self.seconds, style_name=p["name"], style_notes=notes, rate_key=rate_key,
+                      speed=speed, extra_rules=rules, quality_axis="funny", max_line=18, fixed_cast=fixed,
+                      cast_hint=f"1-3 characters with invented first names; kind is one of: {', '.join(presets_ok + list(S3.PRESET_LOOK)[:6])}; "
+                                f"the first is the hero ({p['cast']['hero'].get('preset')})",
+                      n_shots=max(7, min(16, round(self.seconds / 2.6))), progress=self.progress)
+        avoid = [h.get("premise", "") for h in load_history(self.style)][-20:]
+        card, beats_, shots, best = st.run(premise, avoid=avoid)
+        st.save(self.dd, card, beats_, shots, best)
+        self.timings.update({f"story_{k}": v for k, v in st.timings.items()})
+        script, props = ST.compile_lowpoly(card, beats_, shots, cat, hud_kinds=[h for h in hud if h not in S3.FULLSCREEN_HUD])
+        script["caption"] = card.get("want")
+        lst = best["length_status"]
+        self.length = lst
+        return script, props, best["scores"], card
+
     # ------------------------------------------------------------ script + shots (one call)
     def script_schema(self, n_scenes, cast_names=None):
         vb = [v for v in self.vocab.values("verbs") if v not in NO_OFFER]
@@ -394,7 +440,7 @@ class LowPoly:
         return script, r.get("scores")
 
     # ------------------------------------------------------------ spec
-    def build_spec(self, premise, script):
+    def build_spec(self, premise, script, props=None):
         p = self.p
         vc = p.get("voices") or {}
         narr = vc.get("narrator") or {}
@@ -411,7 +457,7 @@ class LowPoly:
             narr_voice = forced[0]
         look = self.o.get("look") or (self.series or {}).get("look") or p.get("look")
         self._castinfo = {}
-        scenes, castinfo, report = S3.stage(script, p, self.vocab, None, speed, look=look, series=self.series, log=self.log)
+        scenes, castinfo, report = S3.stage(script, p, self.vocab, None, speed, look=look, series=self.series, log=self.log, props=props)
         # character voices: series > model > preset; distinct from the narrator where possible
         src_cast = castinfo.get("cast_in") or (self.series or {}).get("cast") or script.get("cast") or []
         used = {narr_voice}
@@ -505,17 +551,23 @@ class LowPoly:
             picked, premise_info = self.premises(1, seed=None if seed in (None, "", "auto") else seed)
             premise = picked[0]
         self.log(f"premise: {premise}")
-        (self.dd / "premise.json").write_text(json.dumps({"premise": premise, "info": premise_info}, indent=1, ensure_ascii=False))
-        self.progress("script", 10, "script + shot list…")
-        script = self.write_script(premise)
-        (self.dd / "script.raw.json").write_text(json.dumps(script, indent=1, ensure_ascii=False))
-        scores = None
-        if self.punch_role != "off":
-            self.progress("punchup", 25, "punch-up…")
-            script, scores = self.punch_up(premise, script)
+        (self.dd / "premise.seed.json").write_text(json.dumps({"premise": premise, "info": premise_info}, indent=1, ensure_ascii=False))
+        props = None
+        if self.o.get("story", True):
+            self.progress("script", 10, "premise card, beats, shot script, critic…")
+            script, props, scores, card = self.story_script(premise)
+        else:
+            (self.dd / "premise.json").write_text(json.dumps({"premise": premise, "info": premise_info}, indent=1, ensure_ascii=False))
+            self.progress("script", 10, "script + shot list…")
+            script = self.write_script(premise)
+            (self.dd / "script.raw.json").write_text(json.dumps(script, indent=1, ensure_ascii=False))
+            scores = None
+            if self.punch_role != "off":
+                self.progress("punchup", 25, "punch-up…")
+                script, scores = self.punch_up(premise, script)
         (self.dd / "script.json").write_text(json.dumps(script, indent=1, ensure_ascii=False))
         t = time.time()
-        spec, castinfo, report = self.build_spec(premise, script)
+        spec, castinfo, report = self.build_spec(premise, script, props=props)
         self.timings["stage"] = round(time.time() - t, 2)
         (self.pd / "video.json").write_text(json.dumps(spec, indent=1, ensure_ascii=False))
         (self.dd / "motion.json").write_text(json.dumps(report, indent=1))

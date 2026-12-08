@@ -1,0 +1,30 @@
+Write the SHOT SCRIPT for this <<seconds>>-second <<style_name>> short: about <<words>> spoken words in total over <<n_shots>> shots.
+
+PREMISE CARD:
+<<card>>
+BEAT SHEET (each shot belongs to one beat, by number):
+<<beats>>
+STYLE: <<style_notes>>
+<<facts_block>>
+CATALOG (use ONLY these exact values; anything else is dropped):
+- sets: <<sets>>
+- places inside sets: <<places>>
+- actions (what a character physically does): <<verbs>>
+- emotions: <<emotes>>
+- camera framing: <<framings>>; camera move: <<moves>>
+- props: <<props>>
+- cast: <<cast>>
+
+For every shot:
+- "n", "beat" (the beat number), "set" (from sets), "transition": "cut" when the set changes or time jumps, else "continue".
+- "on_screen": every character visible, each with "name", "at" (a place inside the set), "do" (one action), "to" (a character or prop it is aimed at, optional), "emote".
+- "props": the props visible in this shot (exact catalog names). Every thing the spoken line names that the viewer should see MUST be listed here.
+- "camera": {"framing", "move", "subject" (who or what the camera is on)}.
+- "line": {"who", "say"<<line_extra>>} or null. Only someone in on_screen speaks<<narrator_rule>>. At most <<max_line>> words; spoken, plain words.
+- "text": on-screen text of 1-4 words, or "" (never repeat the line).
+- "sees": what the viewer sees, one plain sentence about the picture only (never notes about other shots or the script).
+Rules: a first-time viewer must understand the story from the pictures and lines alone: one clear goal, each line a cause or a reaction
+to the shot before; plain words, no wordplay that needs explaining; each line follows from the previous one; no line restates the previous one; pronouns point at someone already named; a prop
+is shown before or when it is used; a shot that lasts longer than about 4 seconds changes action, camera or text inside it (give it two
+on_screen actions or a camera move or text). The first line is the hook (at most 12 words, a question, a bet or a surprising claim; never "watch" or "in this video").
+<<extra_rules>>

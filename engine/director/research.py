@@ -20,8 +20,19 @@ def online(timeout=2.5):
         return False
 
 
-def _get(url, timeout=12):
-    return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read().decode("utf-8", "replace")
+def _get(url, timeout=12, tries=4):
+    """GET with backoff on throttling (Wikipedia answers bursts with 429; DuckDuckGo with 202/403)."""
+    import time
+    import urllib.error
+    for k in range(tries):
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout).read(2_000_000).decode("utf-8", "replace")
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or k == tries - 1:
+                raise
+            ra = e.headers.get("Retry-After") if e.headers else None
+            time.sleep(min(20, float(ra)) if ra and str(ra).isdigit() else 1.5 * (k + 1) ** 2)
+    raise RuntimeError("unreachable")
 
 
 def wiki_search(q, n=2):

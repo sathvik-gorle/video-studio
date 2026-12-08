@@ -306,7 +306,7 @@ def _topics(topic):
            ["At the ball, the gradient points straight uphill, the steepest way up.", "The gradient is the direction of steepest ascent."],
            ["So step the other way, against the gradient, scaled by the learning rate, {lr}.", "Take a step against it. The learning rate, {lr}, sets how far."],
            ["Step after step, the loss drops, and the ball settles at the bottom.", "Repeat, and it settles into the bottom of the valley."]],
-          [["The floor shows the same surface as contour rings: the path cuts across them at right angles.", "Notice the path curves: in a narrow valley the steepest way down isn't toward the minimum."]],
+          [["Steps are long where the surface is steep, and shrink as the ground flattens out.", "Notice the path curves: in a narrow valley the steepest way down isn't toward the minimum."]],
           ["So the next time a model is training, picture this:", "That's what learning looks like from above:"],
           "Part two: what happens when the steps are too big.",
           "Quick check: does the gradient point uphill or downhill? Comment.")

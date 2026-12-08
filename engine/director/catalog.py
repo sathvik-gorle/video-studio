@@ -93,7 +93,7 @@ EXTRA = {
 # Types a local model fills reliably. Others (html, image, manim, clip) are left to Claude or deterministic code.
 LOCAL_SAFE = {"title", "statement", "bullets", "stat", "chart", "compare", "timeline", "flow", "diagram", "equation",
               "code", "cards", "checklist", "outro", "page", "quote", "rank"}
-NEVER_LLM = {"html", "image", "clip"}  # need assets or code; never chosen by the scripter
+NEVER_LLM = {"html", "image", "clip", "rig2d", "skit2d", "stick"}  # assets/code, or retired (the 2D stick-figure skit type): never chosen by the scripter
 
 DEFAULT_THEMES = {
     "chalk": {"look": "chalkboard, yellow chalk", "good_for": ["lecture", "explainer", "study"]},

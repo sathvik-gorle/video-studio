@@ -1,0 +1,16 @@
+A fact-checker flagged lines of this short video script about <<<DATA <<topic>> DATA>>>. Rewrite ONLY the flagged lines so each one is fully supported by the fact sheet, keeping its job in the script, its speaker and its length limit.
+
+FACT SHEET (the only facts you may use; copy numbers, dates, names and units exactly):
+<<facts>>
+
+SCRIPT (for context; line numbers):
+<<script>>
+
+FLAGGED LINES:
+<<flagged>>
+
+Rules:
+- Say less rather than something unsupported: drop the unsupported detail, number or cause, or replace it with what a fact says.
+- Every factual line cites the ids of the facts it uses in "facts". A line that is a question or a pure reaction may cite none.
+- <<rules>>
+Return "lines": [{"n": line number, "say": the new line, "facts": [fact ids]}] for every flagged line.

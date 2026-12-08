@@ -4,4 +4,5 @@ Each topic is ONE specific, surprising, checkable idea that a curious 16-year-ol
 Not allowed: current news, real people, brands or companies, medical or financial advice, politics, religion, anything about a group of people.
 Every topic must be clearly different from the others AND from these earlier ones:
 <<avoid>>
-Return "topics": a list of topic phrases (4-12 words each).
+Each topic must be TRUE as phrased (no false premise) and explained by one English Wikipedia article.
+Return "topics": a list of {"topic": a phrase of 4-12 words, "wikipedia": the exact title of the Wikipedia article that explains it}.

@@ -1,0 +1,13 @@
+Rewrite ONLY the flagged shots of this <<style_name>> shot script so every listed problem is fixed. Keep the other shots, the beat each
+flagged shot belongs to, its speaker where possible, and the story.
+
+PREMISE CARD:
+<<card>>
+ALL SHOTS (context):
+<<shots>>
+FLAGGED SHOTS AND THEIR PROBLEMS:
+<<flagged>>
+STYLE: <<style_notes>>
+<<facts_block>>
+CATALOG (exact values only): sets: <<sets>> | actions: <<verbs>> | emotions: <<emotes>> | framing: <<framings>> | moves: <<moves>> | props: <<props>> | cast: <<cast>>
+Return "shots": the full replacement shot objects (same fields as before) for exactly the flagged shot numbers.

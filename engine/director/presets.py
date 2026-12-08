@@ -51,12 +51,33 @@ def longform_text(p, minutes):
     return "\n".join(lines)
 
 
+RETIRED_ENGINES = ("rig2d",)   # the 2D stick-figure skit type is retired: no director offers or selects it
+
+
+def retired(p):
+    """A preset that can only be drawn by a retired engine (rig2d / stick figures) is never offered."""
+    eng = str(((p or {}).get("visual_style") or {}).get("engine") or "").lower()
+    if eng and any(r in eng for r in RETIRED_ENGINES) and "scene3d" not in eng:
+        return True
+    return "stick-figure" in str((p or {}).get("name") or "").lower() or "stick figure" in str((p or {}).get("name") or "").lower()
+
+
+def _strip_retired(p):
+    vs = p.get("visual_style")
+    if isinstance(vs, dict) and "rig2d" in str(vs.get("engine") or ""):
+        p = dict(p, visual_style=dict(vs, engine="scene3d"))
+    if isinstance(p.get("needs"), list):
+        p = dict(p, needs=[("scene3d" if "scene3d" in n else None) if "rig2d" in n else n for n in p["needs"]])
+        p["needs"] = list(dict.fromkeys(n for n in p["needs"] if n))
+    return p
+
+
 def shorts():
     """Educational + entertainment short presets in one list (entertainment ones carry family="entertainment")."""
     d = _load("shorts-presets.json") or {"presets": [], "global_rules": {}}
     e = _load("shorts-entertainment-presets.json") or {}
-    d = dict(d, presets=[dict(p, family=p.get("family") or "educational") for p in d.get("presets", [])] +
-             [dict(p, family="entertainment") for p in e.get("presets", [])])
+    d = dict(d, presets=[_strip_retired(dict(p, family=p.get("family") or "educational")) for p in d.get("presets", []) if not retired(p)] +
+             [_strip_retired(dict(p, family="entertainment")) for p in e.get("presets", []) if not retired(p)])
     d["entertainment_rules"] = e.get("global_rules") or {}
     return d
 
