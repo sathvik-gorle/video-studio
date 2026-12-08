@@ -92,7 +92,9 @@ function s3LookRender(T3, F, scene, cam) {
   }
   if (Wd && Wd.look.blob) s3LookBlobs(T3, Wd);
   let asp = 0; if (fr) { asp = cam.aspect; cam.aspect = fr.a; cam.updateProjectionMatrix(); }
-  r.render(scene, cam);
+  // [ink hook] 46f-scene3d-ink.js: "glide" camera grammar, ink-cast cards and the "ink" look's post chain (true = it drew the frame)
+  const inkDone = typeof s3InkFrame === 'function' && s3InkFrame(T3, r, scene, cam, Wd, L);
+  if (!inkDone) r.render(scene, cam);
   if (fr) { cam.aspect = asp; cam.updateProjectionMatrix(); }
   F.domElement = r.domElement; F.last = { w, h, L, fr };
 }
@@ -258,7 +260,8 @@ function s3LookMat(T3, src, Wd, isChar) {
   const cache = S3.lookMats || (S3.lookMats = new Map()); let m = cache.get(ck); if (m) return m;
   s3LookU(T3);
   const col = src.color ? src.color.clone() : new T3.Color('#ffffff');
-  if (L.family === 'toy') {
+  if (L.family === 'ink' && typeof s3InkMat === 'function') m = s3InkMat(T3, src, Wd, isChar);   // [ink hook] 46f-scene3d-ink.js: painted toon surfaces
+  else if (L.family === 'toy') {
     if (src.isMeshBasicMaterial) m = src;
     else {
       const hsl = {}; col.getHSL(hsl); col.setHSL(hsl.h, clamp(hsl.s * L.sat), clamp(hsl.l * 1.04 + .02));
