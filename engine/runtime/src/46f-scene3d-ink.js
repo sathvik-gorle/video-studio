@@ -206,6 +206,8 @@ function s3InkCard(T3, Wd, c, cam, V, t, tint, th, Hpx, inkLook) {
     bl: F.brow && F.brow[0] ? -F.brow[0].rotation.z / D2R : 0, by: F.brow && F.brow[0] ? F.brow[0].position.y - .15 : 0,
     mouth, open: F.mouths.open ? F.mouths.open.scale.y / .09 : 1, tears: !!(F.tears && F.tears[0].visible), sweat: !!(F.sweat && F.sweat.visible),
     vein: !!(F.vein && F.vein.visible), flush: !!(F.flush && F.flush[0].visible), phone: !!(R.iphone && R.iphone.visible) };
+  const fs = F.fs;   // F-FACE: speech-driven state from 46g (lids/blinks, gaze, brows, viseme mouth)
+  if (fs) Object.assign(face, { lid: fs.lid, eyeS: fs.es, closed: fs.closed, whites: fs.wh, pup: fs.pup || .5, gaze: clamp((fs.gx + fs.gxL) * .045, -.06, .06), bl: fs.bl, by: fs.by + fs.browUp, M: fs.M });
   // light side on screen (+1 = from the right)
   const kd = Wd.keyDir, lx = kd ? Math.sign(kd.x * V.rt.x + kd.z * V.rt.z) || 1 : 1;
   // bounds (metres on the card) with room for the head, hair and hats
@@ -402,8 +404,12 @@ function s3InkFace(g, I, F, prof, fx, w) {
     const rx = .085 * sx * es, ry = .13 * es, lid = F.lid;
     if (lid > .88) { g.beginPath(); g.moveTo(x - .12 * sx, eyeY); g.lineTo(x + .12 * sx, eyeY); g.lineWidth = w * 1.1; g.strokeStyle = ink; g.stroke(); return; }
     const gx = x + F.gaze * 1.6 + (prof ? .04 : fx * .08);
+    if (I._dk == null) { try { const c = new window.THREE.Color(I.skin); I._dk = .2126 * c.r + .7152 * c.g + .0722 * c.b < .2 ? 1 : 0; } catch (e) { I._dk = 0; } }   // F-FACE: deep skin
     g.save(); if (lid > .1) { const ly = eyeY + ry - 2 * ry * lid; g.beginPath(); g.rect(gx - 1, eyeY - 1, 2, ly - eyeY + 1); g.clip(); }
-    g.beginPath(); g.ellipse(gx, eyeY, rx, ry, 0, 0, TAU); g.fillStyle = ink; g.fill(); g.restore();
+    if (I._dk) { g.beginPath(); g.ellipse(x + (gx - x) * .4, eyeY, rx * 1.85, ry * 1.25, 0, 0, TAU); g.fillStyle = '#f6f1e6'; g.fill(); }   // F-FACE: eye whites so ink pupils read on deep skin
+    g.beginPath(); g.ellipse(gx, eyeY, rx, ry, 0, 0, TAU); g.fillStyle = ink; g.fill();
+    if (I._dk) { g.beginPath(); g.arc(gx + rx * .3, eyeY + ry * .35, rx * .32, 0, TAU); g.fillStyle = '#ffffff'; g.fill(); }
+    g.restore();
     if (lid > .1) { const ly = eyeY + ry - 2 * ry * lid; g.beginPath(); g.moveTo(gx - rx * 1.6, ly); g.lineTo(gx + rx * 1.6, ly); g.lineWidth = w * .9; g.strokeStyle = ink; g.stroke(); }
   });
   // brows: inner end up when worried (+bl), down when angry (-bl); lifted by surprise
@@ -417,6 +423,11 @@ function s3InkFace(g, I, F, prof, fx, w) {
   // mouth
   const mx = prof ? .66 : fx * 1.12, my = -.46, mk = prof ? .62 : 1 - .25 * Math.abs(fx), mouthC = '#5c2232';
   g.lineWidth = w * 1.05; g.strokeStyle = ink;
+  if (F.M && typeof s3FaceMouthDraw === 'function') {   // F-FACE: the shared viseme mouth, drawn with the pen (y-up card space)
+    g.save(); g.translate(mx, my + .07); g.scale(mk, -1);   // ~30% of the face width at a neutral mouth
+    s3FaceMouthDraw(g, 0, 0, .36, F.M, { line: ink, lip: null, inner: mouthC, teeth: '#fbfbf6', tongue: '#d8606c', shade: null, lw: w * 1.1 / .36 });
+    g.restore();
+  } else
   switch (F.mouth) {
     case 'frown': g.beginPath(); g.ellipse(mx, my - .08, .17 * mk, .1, 0, Math.PI * .15, Math.PI * .85, false); g.stroke(); break;
     case 'flat': g.beginPath(); g.moveTo(mx - .14 * mk, my); g.lineTo(mx + .14 * mk, my - .01); g.stroke(); break;

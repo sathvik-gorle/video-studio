@@ -365,18 +365,19 @@ function s3Person(K, def) {
   if (!ps2) K.cham(F, s3dark(skin, .08), .07, .06, .06, 0, -.045, .01);   // nose
   else if (fac) K.mesh(F, s3CastSmoothGeo(T3, 'fnose', () => new T3.ConeGeometry(.5, 1, 3)), mc(s3dark(skin, .1)), .06, .1, .06, 0, -.04, .02, { cast: false, rx: -.35 });
   else K.box(F, s3dark(skin, .12), .05, .09, .04, 0, -.05, .0, { cast: false });
+  const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
   const eW = fac ? .075 : ps2 ? .09 : .105, eH = fac ? .085 : ps2 ? .1 : .135, eX = fac ? .105 : ps2 ? .1 : .14, eZ = fac ? .004 : 0, nC = fac ? 6 : 14;
   [1, -1].forEach((sd, k) => {
-    const eg = K.grp(F, sd * eX, .035, .002 + eZ); eyes[k] = eg;
+    const eg = K.grp(LG, sd * eX, .035, .002 + eZ); eyes[k] = eg;
     scl[k] = K.grp(eg); K.mesh(scl[k], G.circ(nC), '#fbfbf6', eW * (fac ? 1.9 : 1.6), eH * (fac ? 1.25 : 1.3), 1, 0, 0, 0, FB); K.mesh(scl[k], G.ring(.4, nC), ink, eW * (fac ? 2.05 : 1.75), eH * (fac ? 1.38 : 1.42), 1, 0, 0, .0005, FB); scl[k].visible = false;
     pup[k] = K.mesh(eg, G.circ(nC), ink, eW, eH, 1, 0, 0, .001, FB);
     hlx[k] = .02 * sd * -1 + .014; hl[k] = K.mesh(eg, G.circ(8), '#ffffff', .038 * (ps2 ? .7 : 1), .038 * (ps2 ? .7 : 1), 1, hlx[k], .032, .002, FB);
-    const cg = K.grp(F, sd * eX, .035, .002 + eZ); cg.visible = false; caret[k] = cg;
+    const cg = K.grp(LG, sd * eX, .035, .002 + eZ); cg.visible = false; caret[k] = cg;
     K.box(cg, ink, .085, .028, .004, -.028, -.014, 0, { ...FB, rz: .6 }); K.box(cg, ink, .085, .028, .004, .028, -.014, 0, { ...FB, rz: -.6 });
-    brow[k] = fac ? K.mesh(F, G.circ(3, sd > 0 ? 0 : Math.PI), s3dark(hairC, .35), .2, .06, 1, sd * eX, .15, .004 + eZ, FB) : K.box(F, s3dark(hairC, .3), ps2 ? .12 : .15, ps2 ? .03 : .042, .006, sd * eX, .15, .003 + eZ, FB);
+    brow[k] = fac ? K.mesh(LG, G.circ(3, sd > 0 ? 0 : Math.PI), s3dark(hairC, .35), .2, .06, 1, sd * eX, .15, .004 + eZ, FB) : K.box(LG, s3dark(hairC, .3), ps2 ? .12 : .15, ps2 ? .03 : .042, .006, sd * eX, .15, .003 + eZ, FB);
   });
-  const mouths = {}, mg = K.grp(F, 0, ps2 ? -.16 : -.13, ps2 ? .012 : .003), mink = '#5b2834';
+  const mouths = {}, mg = K.grp(LG, 0, ps2 ? -.16 : -.13, ps2 ? .012 : .003), mink = '#5b2834';
   if (!ps2) mg.scale.setScalar(1.15);
   mouths.smile = K.mesh(mg, G.ring(.3, 10, Math.PI, Math.PI), ink, .16, .16, 1, 0, .045, 0, FB);
   mouths.frown = K.mesh(mg, G.ring(.3, 10, 0, Math.PI), ink, .15, .15, 1, 0, -.04, 0, FB);
@@ -397,6 +398,7 @@ function s3Person(K, def) {
   xf.sweat = K.grp(F, ps2 ? -.19 : -.27, .17, .01); K.mesh(xf.sweat, G.circ(10), '#8fd3f5', .07, .1, 1, 0, 0, 0, FB); K.mesh(xf.sweat, G.circ(3, Math.PI / 2), '#8fd3f5', .07, .07, 1, 0, .05, 0, FB); K.mesh(xf.sweat, G.circ(6), '#ffffff', .022, .03, 1, -.012, .008, .001, FB);
   xf.vein = K.grp(F, ps2 ? .13 : .2, .23, .01); [[0, .02, .5], [0, -.02, -.5], [.02, 0, -.5 + Math.PI / 2], [-.02, 0, .5 + Math.PI / 2]].forEach(([x, y, a]) => K.box(xf.vein, '#d23c3c', .055, .02, .002, x * 1.4, y * 1.4, 0, { ...FB, rz: a }));
   [...xf.flush, ...xf.tears, xf.sweat, xf.vein].forEach(m => { m.visible = false; });
+  head.children.forEach(m => { if (m.isMesh) m.userData.s3skin = 1; });   // F-FACE: the decals fit to these (not hair/hats)
   // ---- hair, hats, accessories ----
   let hairS = s3n(def.hair || (bk === 'elder' ? pick(['bun', 'short', 'bald']) : pick(['short', 'short', 'bob', 'bun', 'spiky', 'curly', 'long', 'ponytail', 'bald', 'fade', 'slick'])));
   hairS = S3_CAST_HAIR_ALIAS[hairS] || hairS;
@@ -404,8 +406,10 @@ function s3Person(K, def) {
   let hatS = s3n(def.hat || O.hat || '');
   if (def.backwards && /cap|snapback|baseball/.test(hatS)) hatS = 'backwards';
   const P = { head, spine, neck, F, el, sh, pelvis, hand, swayG, sway, front, back, zf, flat, block, mc, ps2, blk, skin, hairC, top, isExtra };
+  const nH0 = head.children.length;
   if (ps2) s3CastHairPs2(K, { ...P, fac }, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add);
   else s3Hair(K, head, hairS, hairC, hw, hh, hd, !!hatS && hatS !== 'none', add, P);
+  if (typeof s3FaceFringeLift === 'function') s3FaceFringeLift(K, { B: { head: [hw, hh, hd] }, style }, head.children.slice(nH0));   // F-FACE: no fringe over eyes/brows
   if (hatS && hatS !== 'none') s3Hat(K, head, hatS, s3color(def.hatColor ?? def.hat_color, pal, hatS === 'fedora' ? pick(['#3a3a40', '#5a4a3a', '#2b2f3a']) : pick(pal.awn)), hw, hh, hd, add, P);
   const acc = asArr(def.accessory ?? def.accessories ?? def.extras).map(s3n);
   if (def.glasses) acc.push('glasses');
@@ -414,6 +418,7 @@ function s3Person(K, def) {
     face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
     sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null, fac, fing: fac ? hand.map(h => h.userData.fing) : null };
   acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
+  if (typeof s3FaceBuild === 'function') { try { s3FaceBuild(K, R, { skin, hairC, F }); s3FaceCheckHair(K, R); } catch (e) { s3warn('face: ' + (e && e.message || e)); } }   // F-FACE decals
   // idle phone (left hand) for the "check phone" idle gesture
   { const g = K.grp(hand[0], 0, -.04, .03); g.rotation.set(-1.2, Math.PI, 0); K.box(g, '#2b2630', .09, .17, .02, 0, .06, .05); K.box(g, '#9fd0e6', .075, .14, .004, 0, .06, .062, { basic: true, cast: false }); g.visible = false; R.iphone = g; if (ps2) g.scale.setScalar(.75); }
   R.height = (hipY + .08 + B.torH + B.neck + hh) * sc;
@@ -730,6 +735,7 @@ function s3CastLive(Wd, R, t) {
   const down = pk === 'lie' || pk === 'fall' || pk === 'fallback' || pk === 'gone', sit = pk === 'sit';
   let busy = 0, talking = false, crying = false;
   for (const l of c.layers) { if (t < l.t0 - .3 || t > l.t1 + .4) continue; if (l.kind === 'talk') { if (t >= l.t0 && t <= l.t1) talking = true; } else if (l.kind !== 'look' && l.kind !== 'react' && l.kind !== 'idle' && l.kind !== 'bubble' && l.kind !== 'sticker') busy = 1; if (l.kind === 'cry' && t >= l.t0 && t <= l.t1) crying = true; }
+  if (F && F.fs) talking = F.fs.spk;   // F-FACE: the speaker rule (only the voice's owner talks)
   const act = c.activity && c.activity !== 'idle' && c.activity !== 'look' ? c.activity : null;
   const held = typeof s3Held === 'function' ? s3Held(c, t) : { R: null, both: null };
   const lookE = c._look ? c._look.e : 0;
@@ -788,7 +794,18 @@ function s3CastLive(Wd, R, t) {
     N.z += 3 * Math.sin(TAU * t / per(1.1111) + ph * 5) * r; N.y += 4 * Math.sin(TAU * t / per(2.2222) + ph * 2) * r;
   }
   // 5. face extras: gaze, whites, brows, tears, sweat, vein, flush, shake, sunglasses glint
-  if (F.pup) {
+  if (F.fs) {   // F-FACE: glances and brow beats go into the face state; 46g paints it
+    F.fs.gxL = clamp(yawD / 60, -1, 1) * (F.fs.spk ? .3 : 1);
+    const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
+    F.fs.browUp = browUp + flick;
+    const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
+    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = .7 + .35 * frac(t / per(.8) + k * .5);
+    const sw = !!E.sweat || en === 'panic'; F.sweat.visible = sw; if (sw) { const u = frac(t / per(1.4) + ph); F.sweat.position.y = .17 - .16 * u; F.sweat.scale.setScalar(.6 + .5 * Math.min(1, u * 3)); }
+    F.vein.visible = !!E.vein; if (E.vein) F.vein.scale.setScalar(1 + .3 * Math.max(0, Math.sin(TAU * t / per(0.4167))));
+    F.flush[0].visible = F.flush[1].visible = !!E.flush;
+    if (E.shake) { N.z += 2.5 * Math.sin(TAU * t / per(0.0769)) * r; N.x += 1.5 * Math.sin(TAU * t / per(0.1111) + 1) * r; }
+    if (R.glint) { const S = s3CastSlot(Wd, t + ph * 3, 4.2 + 2 * ph), u = S.u * S.p; R.glint.visible = u < .4; if (u < .4) R.glint.position.x = -.1 + .55 * (u / .4) - .13; }
+  } else if (F.pup) {
     const gx = clamp((E.gx || 0) + yawD / 60, -1, 1), wh = !!E.wh || !!R.fac, pz = wh ? (E.pup || (R.fac ? .62 : .5)) : 1, dx = gx * (wh ? .045 : .02), dy = (E.gy || 0) * (wh ? .03 : .015);
     for (let k = 0; k < 2; k++) { F.scl[k].visible = wh; F.pup[k].scale.set(F.eW * pz, F.eH * pz, 1); F.pup[k].position.x = dx; F.pup[k].position.y = dy; F.hl[k].position.x = F.hlx[k] * (wh ? .5 : 1) + dx; F.hl[k].position.y = .032 + dy; F.hl[k].scale.setScalar(.038 * (wh ? .6 : 1)); }
     const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
@@ -813,6 +830,7 @@ function s3CastLive(Wd, R, t) {
       s.g.rotation.x = s.bx + a; s.g.rotation.z = s.bz + (side + .1 * bob) * s.kz;
     }
   }
+  if (F.fs && typeof s3FaceDraw === 'function') s3FaceDraw(R);   // F-FACE: paint eyes/brows/mouth decals
 }
 // creatures: idle extras on top of the director (dog/cat sniff + ear twitch + tail wag, pigeon pecks and jerky head turns);
 // rat/goat routed as people get their whole animation here
@@ -959,7 +977,8 @@ const s3DuoIcon = x => { const k = s3n(x); if (!k) return null; if (/^(\?|questi
   if (/^(loading|dots|thinking|wait|processing|ellipsis)$/.test(k) || x === '...') return 'loading'; if (/^(heart|love)$/.test(k)) return 'heart'; if (/^(money|cash|dollar|\$)$/.test(k) || x === '$') return 'money'; if (/^(idea|bulb|lightbulb)$/.test(k)) return 'idea'; return null; };
 // draw the screen face: st = {e: expression, talk: 0..3, blink: 0/1, icon, fr: loading frame}
 function s3DuoScreen(R, st) {
-  const key = [st.e, st.talk, st.blink, st.icon || '', st.icon === 'loading' || st.e === 'thinking' ? st.fr : 0].join('|');
+  const fm = R.fsM && (R.fsSpk || R.fsM.open > .02) ? R.fsM : null, q = x => Math.round(x * 20);   // F-FACE: viseme mouth (46g s3FaceBot)
+  const key = [st.e, fm ? [q(fm.open), q(fm.wid), q(fm.round), q(fm.press), q(fm.fv)].join(',') : st.talk, st.blink, st.icon || '', st.icon === 'loading' || st.e === 'thinking' ? st.fr : 0].join('|');
   if (key === R.key) return; R.key = key;
   const g = R.g2, W = 256, H = 192, G = R.pal.glow, bg = R.pal.screen;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.fillStyle = bg; g.fillRect(0, 0, W, H);
@@ -970,6 +989,7 @@ function s3DuoScreen(R, st) {
   const e = st.e, ic = st.icon;
   if (ic) {   // an icon takes the whole screen (small eyes stay on top)
     [86, 170].forEach(x => rr(x - 12, 30, 24, 16, 6)); g.fill();
+    g.save(); if (fm) { g.translate(128, 84); g.scale(.52, .52); g.translate(-128, -118); }   // F-FACE: while it speaks the icon shrinks above the mouth
     g.lineWidth = 16;
     if (ic === 'question' || ic === 'exclaim') { g.font = '900 104px "Avenir Next","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ic === 'question' ? '?' : '!', W / 2, 124); }
     else if (ic === 'check') line([[88, 120], [118, 150], [172, 84]], 18);
@@ -978,7 +998,8 @@ function s3DuoScreen(R, st) {
     else if (ic === 'heart') { g.beginPath(); g.moveTo(128, 156); g.bezierCurveTo(60, 110, 84, 62, 128, 92); g.bezierCurveTo(172, 62, 196, 110, 128, 156); g.fill(); }
     else if (ic === 'money') { g.font = '900 100px "Avenir Next","Helvetica Neue",Arial,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', W / 2, 122); }
     else if (ic === 'idea') { g.beginPath(); g.arc(128, 106, 30, 0, TAU); g.fill(); rr(112, 136, 32, 20, 5); g.fill(); }
-    g.globalAlpha = 1;
+    g.globalAlpha = 1; g.restore();
+    if (fm) s3FaceMouthDraw(g, 128, 146, 40, { ...fm, teeth: 0, tongue: 0 }, { line: G, lip: null, inner: 'rgba(127,246,230,.22)', teeth: null, tongue: null, lw: .2 });
   } else {
     // eyes
     const L = 86, Rx = 170, Y = 72;
@@ -995,7 +1016,10 @@ function s3DuoScreen(R, st) {
     else { [L, Rx].forEach(x => { rr(x - 16, Y - 24, 32, 46, 12); g.fill(); }); }
     // mouth
     const M = 140, tk = st.talk;
-    if (tk > 0) { rr(128 - 22 - tk * 4, M - 6 - tk * 7, 44 + tk * 8, 12 + tk * 14, 10); g.fill(); g.fillStyle = bg; rr(128 - 12 - tk * 3, M - 2 - tk * 4, 24 + tk * 6, 4 + tk * 8, 5); g.fill(); g.fillStyle = G; }
+    if (fm) {   // shaped mouth in glow: outline, faint interior, a waveform riding the opening
+      s3FaceMouthDraw(g, 128, M - 6, 46, { ...fm, smile: happy ? .5 : sad ? -.4 : 0, teeth: 0, tongue: 0 }, { line: G, lip: null, inner: 'rgba(127,246,230,.22)', teeth: null, tongue: null, lw: .2 });
+      if (fm.open > .08) { g.lineWidth = 4; g.beginPath(); for (let i = 0; i <= 16; i++) { const x = 128 - 30 + i * 3.75, y = M - 6 + fm.open * 46 * .2 + Math.sin(i * 1.3) * fm.open * 9; i ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+    } else if (tk > 0) { rr(128 - 22 - tk * 4, M - 6 - tk * 7, 44 + tk * 8, 12 + tk * 14, 10); g.fill(); g.fillStyle = bg; rr(128 - 12 - tk * 3, M - 2 - tk * 4, 24 + tk * 6, 4 + tk * 8, 5); g.fill(); g.fillStyle = G; }
     else if (happy) { g.lineWidth = 10; g.beginPath(); g.arc(128, M - 18, 30, .2 * Math.PI, .8 * Math.PI); g.stroke(); if (e === 'laugh') { g.beginPath(); g.arc(128, M - 8, 26, 0, Math.PI); g.fill(); } }
     else if (shock) { g.lineWidth = 9; g.beginPath(); g.ellipse(128, M, 16, 20, 0, 0, TAU); g.stroke(); }
     else if (think) for (let i = 0; i < 3; i++) { g.globalAlpha = i === st.fr % 3 ? 1 : .35; g.beginPath(); g.arc(104 + i * 24, M, 7, 0, TAU); g.fill(); g.globalAlpha = 1; }

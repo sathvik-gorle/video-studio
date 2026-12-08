@@ -807,6 +807,7 @@ function s3dBusiness(Wd) {
     const busy = [];
     c.layers.forEach(l => busy.push([l.t0 - .35, l.t1 + .45]));
     c.moves.forEach(m => busy.push([m.t0 - .4, m.t0 + m.T + .5]));
+    if (typeof s3FaceBusy === 'function') s3FaceBusy(Wd, c).forEach(x => busy.push(x));   // [F-FACE hook] no phone/book business over the character's own lines
     c.post.forEach((p, i) => { if (p.kind !== 'stand' && p.kind !== 'sit') busy.push([p.t - .2, (c.post[i + 1] ? c.post[i + 1].t : 1e9) + .6]); else busy.push([p.t - .2, p.t + Math.max(.6, p.d + .3)]); });
     busy.sort((a, b) => a[0] - b[0]);
     const r = rng(s3hash('biz' + c.name + Wd.seed));
@@ -1234,10 +1235,12 @@ function s3ApplyPerson(Wd, c, t, cam) {
   for (const e of c.expr) { if (e.t > t) break; if (t <= e.t + e.d) en = e.name; }
   if (ps.mv > .3 && ps.gait === 'run' && en === 'neutral') en = 'determined';
   for (const l of c.layers) if (t >= l.t0 && t <= l.t1) { const m = { wave: 'happy', cheer: 'happy', laugh: 'laugh', cry: 'sad', facepalm: 'bored', panic: 'panic', stomp: 'angry', shake_head: 'deadpan', think: 'confused', dance: 'happy', stretch: 'sleepy' }[l.kind]; if (m && !c.expr.some(e => e.t >= l.t0 - .1 && e.t <= l.t1)) en = m; }
+  s3FaceSet.cam = cam;   // [F-FACE hook]
   s3FaceSet(Wd, c, S3_EXPR[en] || S3_EXPR.neutral, t, c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1) || (c.layers.some(l => l.kind === 'chat' && t >= l.t0 && t <= l.t1 && Math.floor((t - l.t0 + c.ph * 3) / 2.2) % 2 === 0) ? 'chat' : false));
   s3dPop(c, t);
 }
 function s3FaceSet(Wd, c, E_, t, talking) {
+  if (typeof s3FaceUpdate === 'function' && c.rig.face && c.rig.face.fs) return s3FaceUpdate(Wd, c, E_, t, talking, s3FaceSet.cam);   // [F-FACE hook] 46g: speech-driven face
   const F = c.rig.face, per = Wd.per;
   const bp = per(3.1 + c.ph * 2.4), bu = frac(t / bp + c.ph * 3.7), blink = bu < .14 / bp ? Math.sin(Math.PI * bu * bp / .14) : 0;
   const closed = E_.closed && !talking ? 1 : 0;
@@ -2202,6 +2205,7 @@ function s3DuoApplyBot(Wd, c, t) {
   en = s3Expr(en) || 'neutral';
   if (en === 'skeptical' || en === 'sus') roll -= .13; else if (en === 'thinking' || en === 'confused') { roll += .12; pitch -= .08; } else if (en === 'shock' || en === 'surprised' || en === 'panic') { back += .06; lift += .04; pitch -= .1; }
   else if (en === 'happy' || en === 'laugh') lift += .02 * Math.abs(Math.sin(TAU * t / per(.5))); else if (en === 'sad') pitch += .14; else if (en === 'smug') roll += .07;
+  if (typeof s3FaceBot === 'function') { ({ talking, wE } = s3FaceBot(Wd, c, t, talking)); yaw = s3FaceBotYaw(Wd, c, t, yaw); }   // [F-FACE hook] 46g: viseme screen mouth, screen to the lens while speaking
   R.root.rotation.y = yaw; R.faceYaw = yaw;
   R.body.position.set(0, bob + lift, back); R.shell.rotation.set(pitch, spin, roll);
   if (R.ring) { R.ring.userData.spin.rotation.y = TAU * t / per(7.5); R.ring.rotation.x = .38 + .05 * Math.sin(TAU * t / per(4.1) + ph); }

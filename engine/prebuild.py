@@ -162,6 +162,12 @@ def prebuild(spec, project_dir, render_dir):
         except Exception as e:
             log(f"  scene {i + 1} ({sc.get('id', '')}): {kind} visual failed: {e}")
             v.clear(); v.update({"type": "statement", "text": sc.get("visual", {}).get("heading") or " ", "_error": str(e)[:200]})
+    if any(v.get("type") == "scene3d" for _, v in found):   # F-FACE: speech tracks (envelope + visemes) for scene3d faces
+        try:
+            import face_track
+            face_track.face_tracks(scenes, pd, rd, log)
+        except Exception as e:
+            log(f"  face tracks skipped: {type(e).__name__}: {e}")
     if jobs:
         _do_manim(jobs, spec, pd, rd, w, h, fps)
     _do_models(models, pd, rd)
