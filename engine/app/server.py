@@ -327,6 +327,45 @@ def r_project(h, q, slug):
     return d
 
 
+def r_project_status(h, q, slug):
+    """`studio status --json`: per-chapter cached/stale render state and script trust (read-only)."""
+    core.project_path(slug)
+    if "status" not in core.commands():
+        return {"available": False}
+    code, out, err = core.run_studio("status", slug, "--json", timeout=60)
+    try:
+        st = json.loads(out)
+    except Exception:
+        return {"available": True, "error": (err or out).strip()[-300:]}
+    sc = st.get("scripts") or {}
+    st["available"] = True
+    if sc.get("state") not in (None, "trusted", "none") and (sc.get("html_js") or sc.get("manim_code")):
+        # the app never trusts scripts itself; it shows the command for the user's own terminal
+        st["trust_command"] = f"~/VideoStudio/bin/studio trust {slug}" if re.match(r"^[A-Za-z0-9._\-]+$", slug) \
+            else f"~/VideoStudio/bin/studio trust '{slug}'"
+    st.pop("project", None)
+    if st.get("final"):
+        st["final"] = Path(st["final"]).name
+    return st
+
+
+def r_clean_preview(h, q):
+    args = ["clean", "--dry-run"]
+    proj = q.get("project")
+    if proj:
+        core.project_path(proj)
+        args += ["--project", proj]
+    code, out, err = core.run_studio(*args, timeout=300)
+    if code != 0:
+        raise HTTPError(500, (err or out).strip()[-300:] or "studio clean --dry-run failed")
+    lines = out.strip().splitlines()
+    return {"report": "\n".join(lines[-400:]), "total": lines[-1] if lines else ""}
+
+
+def r_styles(h, q):
+    return core.styles()
+
+
 def r_sources_zip(h, q, slug):
     z = library.sources_zip(slug)
     h.send_file(z, download=True, name=f"{slug}-sources.zip")
@@ -343,8 +382,11 @@ def r_theme_frames(h, q):
         raise HTTPError(400, "bad format")
     if opts.get("font") and len(opts["font"]) > 120:
         raise HTTPError(400, "font too long")
-    if opts.get("bg") and not re.match(r"^[a-z]{1,12}$", opts["bg"]):
+    cat = core.catalog()
+    if opts.get("bg") and opts["bg"] not in cat["backgrounds"]:
         raise HTTPError(400, "bad background")
+    if opts.get("captionStyle") and opts["captionStyle"] not in cat["caption_styles"]:
+        raise HTTPError(400, "bad caption style")
     return h.app.frames.get(opts, enqueue=q.get("render") != "0")
 
 
@@ -426,6 +468,9 @@ GET_ROUTES = [
     (re.compile(r"^/api/projects$"), r_projects),
     (re.compile(r"^/api/projects/([^/]+)$"), r_project),
     (re.compile(r"^/api/projects/([^/]+)/sources\.zip$"), r_sources_zip),
+    (re.compile(r"^/api/projects/([^/]+)/status$"), r_project_status),
+    (re.compile(r"^/api/system/clean-preview$"), r_clean_preview),
+    (re.compile(r"^/api/styles$"), r_styles),
     (re.compile(r"^/api/themes/frames$"), r_theme_frames),
     (re.compile(r"^/api/voices$"), r_voices),
     (re.compile(r"^/api/voices/sample$"), r_voice_sample),
@@ -481,92 +526,119 @@ def _num(v, lo, hi, default=None):
     return max(lo, min(hi, x))
 
 
-SETTING_LABELS = {"depth": "Depth", "pacing": "Pace", "density": "Density", "speed": "Voice speed", "music": "Music mood",
-                  "captions": "Captions", "caption_style": "Caption style", "accent": "Accent colour",
-                  "bg": "Background", "font": "Display font", "visual_bias": "Favour these visuals",
-                  "transition": "Transition"}
+ENUMS = {"depth": {"overview", "standard", "deep"}, "pacing": {"calm", "steady", "lively", "fast"},
+         "density": {"low", "medium", "high"}, "music": {"calm", "focus", "upbeat", "tense", "epic", "wonder", "none"}}
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,30}$")
+
+
+def new_project_name(title):
+    """`studio auto --project` takes the name verbatim: date + slug, made unique here."""
+    base = f"{time.strftime('%Y-%m-%d')}-{core.slugify(title, 48)}"
+    name, k = base, 2
+    while (core.PROJECTS / name).exists():
+        name, k = f"{base}-{k}", k + 1
+    return name
 
 
 def build_auto(d):
-    """Map the New Video form onto `studio auto` (contract 9). Options the installed command doesn't accept as
-    flags are passed in a short 'Studio settings' block appended to the prompt."""
+    """Map the New Video form onto `studio auto` flags (contract 9). Every value is checked before it reaches argv."""
     mode = d.get("mode")
     if mode not in core.MODES:
         raise HTTPError(400, "pick a video type")
     fl = set(core.flags("auto")["flags"])
     prompt = _clean_text(d.get("prompt"), 6000).strip()
     srcs = _sources(d.get("sources"))
+    argv = ["auto", None, "--mode", mode]
+    style = None
+    if mode == "short" and d.get("style"):
+        st = {x["id"]: x for x in core.styles()["short"]}
+        style = st.get(str(d["style"]))
+        if not style:
+            raise HTTPError(400, "unknown short style")
+        if style["premise_required"] and len(prompt) < 8:
+            raise HTTPError(400, "this style starts from your premise: write one line describing the joke or situation")
+        argv += ["--style", style["id"]]
     if not prompt and not srcs:
         raise HTTPError(400, "add a prompt or at least one source")
     if not prompt:
         prompt = f"Make a {core.MODE_LABEL[mode].lower()} video from the attached sources."
-    argv, extra = ["auto", None, "--mode", mode], {}
 
-    def put(flag, val, key):
-        if val in (None, "", []):
-            return
-        if flag in fl:
+    def put(flag, val):
+        if val not in (None, "", []) and flag in fl:
             argv.extend([flag, str(val)])
-        else:
-            extra[key] = val
-    # length
     if mode == "short":
-        secs = _num(d.get("seconds"), 15, 180, 60)
-        if "--seconds" in fl:
-            argv += ["--seconds", str(int(secs))]
-        else:
-            argv += ["--minutes", f"{secs / 60:.2f}"]
+        put("--seconds", int(_num(d.get("seconds"), 10, 180, 45)))
     elif str(d.get("minutes", "auto")) != "auto":
-        argv += ["--minutes", str(int(_num(d.get("minutes"), 1, 180, 10)))]
-    theme = d.get("theme")
-    if theme and not re.match(r"^[a-z0-9_\-]{1,30}$", str(theme)):
-        raise HTTPError(400, "bad theme")
-    put("--theme", theme, "theme")
-    voice = d.get("voice")
-    if voice and not VOICE_RE.match(str(voice)) and not re.match(r"^[a-z0-9_\-]{1,40}$", str(voice)):
+        argv += ["--minutes", f"{_num(d.get('minutes'), 1, 180, 10):g}"]
+    theme = d.get("theme") or None
+    if theme and theme not in core.theme_names():
+        raise HTTPError(400, "unknown theme")
+    put("--theme", theme)
+    voice = d.get("voice") or None
+    if voice and not VOICE_RE.match(str(voice)):
         raise HTTPError(400, "bad voice")
-    put("--voice", voice, "voice")
+    put("--voice", voice)
     llm = d.get("director", "local")
     if llm not in ("local", "claude"):
         raise HTTPError(400, "bad director")
-    if "--llm" in fl or not fl:
-        argv += ["--llm", llm]
-    for key, flag in (("speed", "--speed"), ("music", "--music"), ("depth", "--depth"), ("pacing", "--pacing"),
-                      ("density", "--density"), ("accent", "--accent"), ("caption_style", "--caption-style"),
-                      ("bg", "--bg"), ("font", "--font")):
-        v = d.get(key)
-        if key == "accent" and v and not re.match(r"^#[0-9a-fA-F]{6}$", str(v)):
-            raise HTTPError(400, "accent must be #rrggbb")
-        put(flag, _clean_text(v, 120) if isinstance(v, str) else v, key)
-    if d.get("captions") is False:
-        if "--no-captions" in fl:
-            argv.append("--no-captions")
-        else:
-            extra["captions"] = "off"
-    vb = [str(x)[:40] for x in (d.get("visual_bias") or [])][:8]
-    if vb:
-        extra["visual_bias"] = ", ".join(vb)
+    put("--llm", llm)
+    for key, flag in (("depth", "--depth"), ("pacing", "--pace"), ("density", "--density"), ("music", "--music")):
+        v = d.get(key) or None
+        if v and v not in ENUMS[key]:
+            raise HTTPError(400, f"bad {key}")
+        put(flag, v)
+    if d.get("speed") not in (None, ""):
+        put("--speed", f"{_num(d.get('speed'), 0.5, 2.0, 1.0):.2f}")
+    acc = d.get("accent") or None
+    if acc and not re.match(r"^#[0-9a-fA-F]{6}$", str(acc)):
+        raise HTTPError(400, "accent must be #rrggbb")
+    put("--accent", acc)
+    put("--captions", "off" if d.get("captions") is False else "on")
+    cat = core.catalog()
+    cs = d.get("caption_style") or None
+    if cs and cs not in cat["caption_styles"]:
+        raise HTTPError(400, "unknown caption style")
+    put("--caption-style", cs)
+    bg = d.get("bg") or None
+    if bg and bg not in cat["backgrounds"]:
+        raise HTTPError(400, "unknown background")
+    put("--bg", bg)
+    font = _clean_text(d.get("font"), 120).strip() or None
+    if font and (font.startswith("-") or not re.match(r"^[A-Za-z0-9 ,'\-]+$", font)):
+        raise HTTPError(400, "bad font")
+    put("--font", font)
+    types = {t["type"] for t in cat["visual_types"]}
+    vb = [str(x) for x in (d.get("visual_bias") or [])][:8]
+    if any(not NAME_RE.match(x) or (types and x not in types) for x in vb):
+        raise HTTPError(400, "unknown visual type")
+    put("--visual-bias", ",".join(vb))
+    extra = []
+    sid = d.get("structure") or None
+    if sid and mode != "short":  # no structure flag on `studio auto`: name the backbone in the instructions
+        lf = {x["id"]: x for x in core.styles()["longform"].get(mode, [])}
+        if sid not in lf:
+            raise HTTPError(400, "unknown structure preset")
+        x = lf[sid]
+        extra.append(f"Use the '{x['name']}' structure ({sid}): " + " → ".join(s for s in x["structure"] if s) + ".")
+    cast = [v for v in (d.get("cast") or []) if isinstance(v, str)][:3]
+    if mode == "short" and len(cast) >= 2:
+        if not all(VOICE_RE.match(v) for v in cast):
+            raise HTTPError(400, "bad cast voice")
+        extra.append("Cast voices (one per character, in order): " + ", ".join(cast) + ".")
     ei = _clean_text(d.get("extra_instructions"), 3000).strip()
-    if ei and "--instructions" in fl:
-        argv += ["--instructions", ei]; ei = ""
-    if extra or ei:
-        lines = [f"- {SETTING_LABELS.get(k, k)}: {v}" for k, v in extra.items() if k not in ("theme", "voice")]
-        if "theme" in extra:
-            lines.insert(0, f"- Theme: {extra['theme']}")
-        if "voice" in extra:
-            lines.insert(1, f"- Voice: {extra['voice']}")
-        block = "\n\nStudio settings (chosen in the Studio app):\n" + "\n".join(lines) if lines else ""
-        if ei:
-            block += "\n\nExtra instructions: " + ei
-        prompt += block
-    # Reuse a project only when it already exists (sources analyzed in the app); otherwise `studio auto`
-    # names it, and the job learns the name from the director's log / [[done]] line.
+    if ei:
+        extra.append(ei)
+    if extra:
+        txt = " ".join(re.sub(r"\s+", " ", e) for e in extra)
+        put("--instructions", txt if not txt.startswith("-") else " " + txt)
+    # project name: an analyzed draft project is reused only if it already exists; else a fresh date-slug
     project = d.get("project") or None
-    if project:
-        if not core.SLUG_RE.match(project) or "/" in project or not (core.PROJECTS / project).is_dir():
-            project = None
-    if project and "--project" in fl:
-        argv += ["--project", project]
+    if project and not (core.SLUG_RE.match(project) and (core.PROJECTS / project).is_dir()):
+        project = None
+    project = project or new_project_name(prompt.split("\n")[0])
+    if not core.SLUG_RE.match(project) or project.startswith("-"):
+        raise HTTPError(400, "bad project name")
+    argv += ["--project", project]
     if srcs:
         argv += ["--sources", *srcs]  # last: nargs='+'
     argv[1] = prompt if not prompt.startswith("-") else " " + prompt
@@ -613,7 +685,7 @@ def p_project_action(h, q, slug, action):
         if not (pd / "video.json").exists():
             raise HTTPError(409, "this project has no video.json yet")
         spec = core.read_json(pd / "video.json", {}) or {}
-        return a.jobs.create("make", core.studio_argv("make", slug), "Re-render · " + (spec.get("title") or slug),
+        return a.jobs.create("make", core.studio_argv("make", slug, *(["--progress-json"] if "--progress-json" in core.flags("make")["flags"] else [])), "Re-render · " + (spec.get("title") or slug),
                              mode=library.mode_of(pd, spec, library.get_meta(slug)), project=slug)
     if action == "reveal":
         library.reveal(library._final(pd) or pd)
@@ -915,7 +987,7 @@ def p_lesson_add(h, q):
 
 
 def p_lesson_edit(h, q, lid, action):
-    if not re.match(r"^[0-9a-f]{12}$", lid):
+    if not core.LESSON_ID.match(lid):
         raise HTTPError(400, "bad id")
     d = h._json_body()
     try:
@@ -923,8 +995,8 @@ def p_lesson_edit(h, q, lid, action):
             core.edit_lesson(lid, delete=True)
         else:
             core.edit_lesson(lid, text=_clean_text(d.get("text"), 1000))
-    except KeyError:
-        raise HTTPError(404, "lesson not found (it may have changed — reload)")
+    except KeyError as e:
+        raise HTTPError(404, f"studio learn could not change it: {e}"[:240])
     except ValueError as e:
         raise HTTPError(400, str(e))
     return core.lessons()
@@ -956,6 +1028,23 @@ def p_cleanup(h, q):
                 freed += core.dir_size(core.JOBS / j["id"])
                 a.jobs.delete(j["id"])
         return {"freed": freed}
+    if kind == "engine":  # `studio clean`: regenerable caches of finished/idle projects (finals, specs, sources kept)
+        if active:
+            raise HTTPError(409, "wait for the running job to finish before cleaning")
+        args = ["clean"]
+        proj = d.get("project") or None
+        if proj:
+            core.project_path(proj)
+            args += ["--project", proj]
+        older = d.get("older_than") or None
+        if older:
+            if not re.match(r"^[0-9]{1,4}d$", str(older)):
+                raise HTTPError(400, "older_than looks like 30d")
+            args += ["--older-than", older]
+        code, out, err = core.run_studio(*args, timeout=600)
+        if code != 0:
+            raise HTTPError(500, (err or out).strip()[-300:] or "studio clean failed")
+        return {"freed": None, "report": out.strip()[-8000:]}
     try:
         freed = library.cleanup(kind, active, active_uploads=set(a.drafts))
     except ValueError as e:
@@ -976,7 +1065,7 @@ POST_ROUTES = [
     (re.compile(r"^/api/uploads$"), p_upload),
     (re.compile(r"^/api/drafts/analyze$"), p_draft_analyze),
     (re.compile(r"^/api/lessons$"), p_lesson_add),
-    (re.compile(r"^/api/lessons/([0-9a-f]+)/(edit|delete)$"), p_lesson_edit),
+    (re.compile(r"^/api/lessons/([A-Za-z0-9][A-Za-z0-9_\-]{3,39})/(edit|delete)$"), p_lesson_edit),
     (re.compile(r"^/api/system/doctor$"), p_doctor),
     (re.compile(r"^/api/system/cleanup$"), p_cleanup),
     (re.compile(r"^/api/refresh$"), p_refresh),

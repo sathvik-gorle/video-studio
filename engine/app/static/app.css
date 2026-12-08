@@ -283,3 +283,26 @@ pre.doctor { font: 12.5px/1.6 var(--mono); background: var(--sunk); padding: 14p
   .sect { grid-template-columns: 1fr; gap: 8px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* ---- integration pass: styles, structures, premise, render state, QA stills, cast */
+.style-fam { margin-bottom: 16px; }
+.style-fam .kick { margin-bottom: 8px; }
+.style-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; }
+.style-card { text-align: left; border: 1px solid var(--line2); background: var(--surface); border-radius: var(--r); padding: 10px 11px; cursor: pointer; color: var(--ink); font: inherit; display: flex; flex-direction: column; gap: 4px; }
+.style-card:hover { border-color: var(--ink2); }
+.style-card[aria-pressed="true"] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.style-card .sn { font: 600 14px/1.25 var(--serif); }
+.style-card .sd { font-size: 12px; line-height: 1.4; color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.style-card .sm { font: 11px var(--mono); color: var(--muted); }
+.style-card .sneeds { font: 10.5px var(--mono); color: var(--muted); opacity: .8; }
+.premise-sect h3 { color: var(--acc); }
+input.premise { font: 500 18px/1.35 var(--serif); padding: 12px 14px; border: 1.5px solid var(--acc); width: 100%; }
+.premise-win { font: 500 18px/1.4 var(--serif); margin: 0 0 8px; }
+.warn-note { margin-bottom: 12px; }
+.stills { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin-top: 10px; }
+.stills.vertical { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.stills img { width: 100%; display: block; border: 1px solid var(--line); border-radius: 4px; background: var(--sunk); }
+.cast { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cast .slot { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line2); border-radius: var(--r); padding: 4px 6px 4px 10px; background: var(--surface); font: 13px var(--mono); }
+.cast .slot b { font: 600 12px var(--sans); color: var(--muted); }
+#main:focus { outline: none; }

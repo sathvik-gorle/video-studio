@@ -61,11 +61,17 @@ const MODES = [
   { id: "paper", label: "Paper explainer", desc: "A research paper into an animated, intuitive walkthrough.", len: "10–20 min" },
   { id: "slides", label: "Slides → video", desc: "A deck narrated slide by slide, with motion.", len: "Auto · fits the deck" },
   { id: "explainer", label: "Explainer", desc: "Any topic, researched and explained clearly.", len: "5–15 min" },
-  { id: "short", label: "Short", desc: "Vertical 30–90 s for Shorts, Reels and TikTok.", len: "30–90 s" },
+  { id: "short", label: "Short", desc: "Vertical: teach one idea, or a skit, story or loop for fun.", len: "10–120 s" },
 ];
 const MODE_LABEL = Object.fromEntries(MODES.map((m) => [m.id, m.label]));
 const MOODS = ["calm", "focus", "upbeat", "tense", "epic", "wonder", "none"];
-const BIAS = ["diagrams", "charts", "source pages", "equations", "code", "timelines", "photos", "custom animations"];
+const BIAS = [["diagram", "diagrams"], ["flow", "flows"], ["chart", "charts"], ["page", "source pages"], ["figure", "figures"], ["equation", "equations"], ["derivation", "derivations"],
+  ["code", "code"], ["trace", "code traces"], ["table", "tables"], ["compare", "comparisons"], ["timeline", "timelines"], ["example", "worked examples"], ["quiz", "quizzes"], ["scene3d", "3D scenes"]];
+const PACES = [["calm", "Calm"], ["steady", "Steady"], ["lively", "Lively"], ["fast", "Fast"]];
+const DENSITIES = [["low", "Low"], ["medium", "Medium"], ["high", "High"]];
+const LEGACY = { relaxed: "calm", normal: "steady", brisk: "lively", light: "low", balanced: "medium", dense: "high" };
+const legacy = (v, d) => LEGACY[v] || v || d;
+const captionOptions = () => (S.catalog.caption_styles || []).filter((c) => c !== "none").map((c) => [c, cap(c)]);
 const STAGE_NAMES = { ingest: "Read sources", pack: "Read sources", brief: "Brief", digest: "Digest", plan: "Plan", outline: "Outline", script: "Script", verify: "Fact-check", visuals: "Visuals", spec: "Spec",
   tts: "Voice", balance: "Balance", build: "Build", preview: "Preview", make: "Render & mix", render: "Render", music: "Music", mix: "Mix", qa: "QA", lessons: "Lessons", revise: "Revise", done: "Done" };
 const FB_TAGS = ["too fast", "too slow", "too dense", "too shallow", "more examples", "visuals too plain", "too much text", "voice", "music too loud", "wrong content", "missing content", "too long", "too short", "great"];
@@ -103,7 +109,7 @@ function confirmDlg({ title, body, ok = "Confirm", danger = false, typeToConfirm
     if (inp) inp.addEventListener("input", () => (okb.disabled = inp.value.trim() !== typeToConfirm));
     const done = (v) => { d.close(); resolve(v); };
     okb.onclick = () => done(true);
-    d.append(h("h2", null, title), h("div", { class: "small" }, body),
+    put(d, h("h2", null, title), h("div", { class: "small" }, body),
       inp ? h("div", { style: { marginTop: "12px" } }, h("label", { class: "f" }, "Type ", h("code", null, typeToConfirm), " to confirm"), inp) : null,
       h("div", { class: "acts" }, h("button", { class: "btn", type: "button", onclick: () => done(false) }, "Cancel"), okb));
     d.onclose = () => resolve(false);
@@ -161,10 +167,10 @@ function seg(options, value, onchange, label) {
 }
 function chips(options, selected, onchange) {
   const sel = new Set(selected || []);
-  return h("div", { class: "chips" }, options.map((o) => h("button", {
+  return h("div", { class: "chips" }, options.map((x) => { const [o, l] = Array.isArray(x) ? x : [x, x]; return h("button", {
     class: "chip", type: "button", "aria-pressed": String(sel.has(o)),
     onclick: (e) => { sel.has(o) ? sel.delete(o) : sel.add(o); e.currentTarget.setAttribute("aria-pressed", String(sel.has(o))); onchange([...sel]); },
-  }, o)));
+  }, l); }));
 }
 function selectEl(options, value, onchange, attrs = {}) {
   const s = h("select", attrs, options.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return h("option", { value: v, selected: String(v) === String(value) }, l); }));
@@ -221,11 +227,16 @@ function newDraft() {
 function presetFields(mode) {
   const p = (S.prefs && S.prefs.presets && S.prefs.presets[mode]) || {};
   return {
-    theme: p.theme || "midnight", accent: p.accent || "", bg: p.bg || "", font: p.font || "", voice: p.voice || "am_michael", speed: p.speed || 1.0,
-    music: p.music || "focus", pacing: p.pacing || "normal", density: p.density || "balanced", depth: p.depth || "standard",
-    minutes: p.minutes ?? "auto", seconds: p.seconds || 60, visual_bias: p.visual_bias || [], captions: p.captions !== false,
-    caption_style: p.caption_style || "", extra_instructions: p.extra_instructions || "",
+    theme: themeName(p.theme) || (mode === "short" ? "poster" : "lecture"), accent: p.accent || "", bg: p.bg || "", font: p.font || "", voice: p.voice || "am_michael", speed: p.speed || 1.0,
+    music: p.music || "focus", pacing: legacy(p.pacing, "steady"), density: legacy(p.density, "medium"), depth: p.depth || "standard",
+    minutes: p.minutes ?? "auto", seconds: p.seconds || 45, visual_bias: (p.visual_bias || []).filter((v) => BIAS.some((b) => b[0] === v)), captions: p.captions !== false,
+    caption_style: p.caption_style || "", extra_instructions: p.extra_instructions || "", structure: p.structure || "", style: p.style || "", cast: p.cast || [],
   };
+}
+function themeName(t) {  // old gradient theme names are aliases in catalog.json
+  if (!t || !S.catalog) return t;
+  if (S.catalog.themes.some((x) => x.name === t)) return t;
+  return (S.catalog.theme_aliases || {})[t] || "";
 }
 function loadDraft() { try { const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY)); if (d && d.draft) return d; } catch (e) { /* */ } return newDraft(); }
 function saveDraft(F) { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(F)); }
@@ -236,8 +247,9 @@ function srcKind(s) {
   return "file";
 }
 
+async function ensureStyles() { if (!S.styles) S.styles = await api("/api/styles"); }
 async function pageNew() {
-  await ensureVoices().catch(() => {});
+  await Promise.all([ensureVoices().catch(() => {}), ensureStyles().catch(() => { S.styles = { short: [], longform: {} }; })]);
   const F = loadDraft();
   const page = h("div", { class: "page", "data-title": "New video" });
   const auto = has("auto");
@@ -339,7 +351,7 @@ async function pageNew() {
     const box = h("div");
     if (F.mode === "short") {
       const val = h("b", { class: "mono" }, F.seconds + " s");
-      box.append(h("div", { class: "row" }, h("input", { type: "range", min: 30, max: 90, step: 5, value: F.seconds, "aria-label": "Length in seconds", style: { maxWidth: "340px" },
+      box.append(h("div", { class: "row" }, h("input", { type: "range", min: 10, max: 120, step: 5, value: F.seconds, "aria-label": "Length in seconds", style: { maxWidth: "340px" },
         oninput: (e) => { F.seconds = +e.target.value; val.textContent = F.seconds + " s"; saveDraft(F); renderSummary(); } }), val));
       return box;
     }
@@ -379,6 +391,36 @@ async function pageNew() {
     } catch (e) { F.analysis = { status: "error", error: e.message }; rerender(); }
   }
 
+  // ---- short styles / long-form structures (docs/research presets)
+  const styleOf = () => (S.styles.short || []).find((x) => x.id === F.style);
+  const premiseNeeded = () => F.mode === "short" && !!(styleOf() || {}).premise_required;
+  function stylePicker() {
+    const fam = (f, title, sub) => h("div", { class: "style-fam" }, h("div", { class: "kick" }, title, h("span", { class: "muted" }, " — " + sub)),
+      h("div", { class: "style-grid" }, S.styles.short.filter((x) => x.family === f).map((x) => h("button", {
+        type: "button", class: "style-card", "aria-pressed": String(F.style === x.id),
+        onclick: () => { F.style = F.style === x.id ? "" : x.id; if (x.length_s) F.seconds = Math.round((x.length_s[0] + x.length_s[1]) / 2); if (x.voice && F.style) F.voice = x.voice; if (x.caption_style && F.style) F.caption_style = x.caption_style; rerender(); },
+      }, h("span", { class: "sn" }, x.name), h("span", { class: "sd" }, x.description),
+        h("span", { class: "sm" }, [x.length_s ? `${x.length_s[0]}–${x.length_s[1]} s` : null, x.premise_required ? "needs your premise" : null, x.cast && x.cast.count ? `${x.cast.count[0]}–${x.cast.count[1]} characters` : null].filter(Boolean).join(" · ")),
+        x.needs && x.needs.length ? h("span", { class: "sneeds", title: "Engine features this style uses" }, "uses " + x.needs.join(", ")) : null))));
+    const cur = F.style_family || (styleOf() || {}).family || "educational";
+    return h("div", null,
+      h("div", { class: "row", style: { marginBottom: "10px" } }, seg([["educational", "Educational"], ["entertainment", "For fun"]], cur, (v) => { F.style_family = v; rerender(); }, "Style family"),
+        h("span", { class: "small muted" }, cur === "educational" ? "Optional — unselected, the director rotates styles it hasn't used in your last three Shorts." : "Skits, stories and loops. Each one starts from your one-line premise.")),
+      cur === "educational" ? fam("educational", "Educational", "teach one idea fast") : fam("entertainment", "For fun", "the comedy pipeline: premise → variants → tournament → punch-up"));
+  }
+  function structurePicker() {
+    const list = (S.styles.longform || {})[F.mode] || [];
+    if (!list.length) return null;
+    return h("section", { class: "sect" }, h("h3", null, "Structure"), h("div", null,
+      h("div", { class: "style-grid" },
+        h("button", { type: "button", class: "style-card", "aria-pressed": String(!F.structure), onclick: () => { F.structure = ""; rerender(); } },
+          h("span", { class: "sn" }, "Automatic"), h("span", { class: "sd" }, "The director picks the backbone that fits the length.")),
+        list.map((x) => h("button", { type: "button", class: "style-card", "aria-pressed": String(F.structure === x.id),
+          onclick: () => { F.structure = x.id; if (x.minutes_range && String(F.minutes) !== "auto") F.minutes = Math.round((x.minutes_range[0] + x.minutes_range[1]) / 2); rerender(); } },
+          h("span", { class: "sn" }, x.name), h("span", { class: "sd" }, x.structure.slice(0, 6).join(" → ") + (x.structure.length > 6 ? " …" : "")),
+          x.minutes_range ? h("span", { class: "sm" }, `${x.minutes_range[0]}–${x.minutes_range[1]} min`) : null)))));
+  }
+
   // ---- look + voice
   const themeFrames = h("div", { class: "mini-frames" });
   async function loadThemeFrames() {
@@ -393,20 +435,24 @@ async function pageNew() {
 
   function renderLeft() {
     const themes = S.catalog.themes.map((t) => [t.name, `${t.name} — ${t.look || ""}`]);
-    const prompt = h("textarea", { rows: 4, placeholder: F.mode === "lecture" ? "e.g. Midterm 2 review for CIS 1200: recursion, trees, OCaml higher-order functions. Emphasise what's likely on the exam." : F.mode === "paper" ? "e.g. Explain the core idea and why it works; assume I know transformers." : "What should this video do? Who is it for?", "aria-label": "Prompt",
+    const prompt = premiseNeeded() ? h("input", { type: "text", class: "premise", maxlength: 300, placeholder: "e.g. A stick figure tries to return a library book that is 40 years overdue", "aria-label": "Premise", value: F.prompt,
+      oninput: (e) => { F.prompt = e.target.value; saveDraft(F); renderSummary(); } }) : h("textarea", { rows: 4, placeholder: F.mode === "lecture" ? "e.g. Midterm 2 review for CIS 1200: recursion, trees, OCaml higher-order functions. Emphasise what's likely on the exam." : F.mode === "paper" ? "e.g. Explain the core idea and why it works; assume I know transformers." : "What should this video do? Who is it for?", "aria-label": "Prompt",
       oninput: (e) => { F.prompt = e.target.value; saveDraft(F); renderSummary(); } }, F.prompt);
     prompt.value = F.prompt;
     const accent = h("input", { type: "color", value: F.accent || "#b93d1c", "aria-label": "Accent colour", oninput: (e) => { F.accent = e.target.value; saveDraft(F); renderSummary(); } });
     put(left, 
       typesRow(),
       h("section", { class: "sect" }, h("h3", null, "Sources"), srcBox),
-      h("section", { class: "sect" }, h("h3", null, "Prompt"), h("div", null, prompt)),
+      F.mode === "short" ? h("section", { class: "sect" }, h("h3", null, "Style"), stylePicker()) : structurePicker(),
+      premiseNeeded() ? h("section", { class: "sect premise-sect" }, h("h3", null, "Premise"), h("div", null,
+        h("p", { class: "small", style: { margin: "0 0 8px" } }, h("b", null, "Required for this style. "), "One line: the situation or joke the skit starts from. The director writes variants of it, runs a tournament and keeps the winner — it never invents the premise from nothing."),
+        prompt)) : h("section", { class: "sect" }, h("h3", null, "Prompt"), h("div", null, prompt)),
       h("section", { class: "sect" }, h("h3", null, "Length"), lengthControl()),
       h("section", { class: "sect" }, h("h3", null, "Treatment"), h("div", { class: "row", style: { gap: "18px 26px", alignItems: "flex-start" } },
         h("div", null, h("label", { class: "f" }, "Depth"), seg(["overview", "standard", "deep"], F.depth, (v) => { F.depth = v; F.analysis && F.analysis.status === "done" && (F.analysis = null); rerender(); }, "Depth")),
-        h("div", null, h("label", { class: "f" }, "Pace"), seg(["relaxed", "normal", "brisk"], F.pacing, (v) => { F.pacing = v; rerender(); }, "Pace")),
-        h("div", null, h("label", { class: "f" }, "Density"), seg(["light", "balanced", "dense"], F.density, (v) => { F.density = v; rerender(); }, "Density"))),
-        h("div", { style: { gridColumn: "2" } }, h("label", { class: "f" }, "Favour these visuals"), chips(BIAS, F.visual_bias, (v) => { F.visual_bias = v; saveDraft(F); renderSummary(); }))),
+        h("div", null, h("label", { class: "f" }, "Pace"), seg(PACES, F.pacing, (v) => { F.pacing = v; rerender(); }, "Pace")),
+        h("div", null, h("label", { class: "f" }, "On-screen text"), seg(DENSITIES, F.density, (v) => { F.density = v; rerender(); }, "Density"))),
+        h("div", { style: { gridColumn: "2" } }, h("label", { class: "f" }, "Favour these visuals"), chips(F.mode === "short" ? BIAS.concat([["rig2d", "stick figures"], ["chat", "chat / text story"]]) : BIAS, F.visual_bias, (v) => { F.visual_bias = v; saveDraft(F); renderSummary(); }))),
       h("section", { class: "sect" }, h("h3", null, "Look"), h("div", null,
         h("div", { class: "grid2" },
           h("div", null, h("label", { class: "f" }, "Theme ", h("a", { href: "#/designs", class: "muted small" }, "open design picker →")), selectEl(themes, F.theme, (v) => { F.theme = v; rerender(); }, { "aria-label": "Theme" })),
@@ -423,7 +469,7 @@ async function pageNew() {
           h("div", null, h("label", { class: "f" }, "Music"), selectEl(MOODS.map((m) => [m, cap(m)]), F.music, (v) => { F.music = v; saveDraft(F); renderSummary(); }, { "aria-label": "Music mood" })),
           h("div", null, h("label", { class: "f" }, "Captions"), h("div", { class: "row" },
             h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: F.captions, onchange: (e) => { F.captions = e.target.checked; rerender(); } }), "Burn in captions"),
-            F.captions ? seg([["", "Boxed"], ["bold", "Bold"]], F.caption_style, (v) => { F.caption_style = v; saveDraft(F); renderSummary(); }, "Caption style") : null))))),
+            F.captions ? selectEl([["", "Theme default"], ...captionOptions()], F.caption_style, (v) => { F.caption_style = v; saveDraft(F); renderSummary(); }, { "aria-label": "Caption style", style: { width: "auto" } }) : null))))),
       h("section", { class: "sect" }, h("h3", null, "Extra instructions"), h("div", null,
         h("textarea", { rows: 3, placeholder: "Anything the director should always do for this video.", "aria-label": "Extra instructions", oninput: (e) => { F.extra_instructions = e.target.value; saveDraft(F); } }, F.extra_instructions),
         h("div", { class: "row", style: { marginTop: "8px" } },
@@ -436,7 +482,7 @@ async function pageNew() {
     loadThemeFrames();
   }
   async function savePreset() {
-    const keys = ["theme", "accent", "bg", "font", "voice", "speed", "music", "pacing", "density", "depth", "minutes", "seconds", "visual_bias", "captions", "caption_style", "extra_instructions"];
+    const keys = ["theme", "accent", "bg", "font", "voice", "speed", "music", "pacing", "density", "depth", "minutes", "seconds", "visual_bias", "captions", "caption_style", "extra_instructions", "structure", "style", "cast"];
     const preset = Object.fromEntries(keys.map((k) => [k, F[k]]));
     try { S.prefs = await api("/api/prefs", { body: { presets: { [F.mode]: preset } } }); toast(`Saved the ${MODE_LABEL[F.mode]} preset`); } catch (e) { fail(e); }
   }
@@ -448,28 +494,35 @@ async function pageNew() {
     const dirCard = (id, name, info) => h("label", { class: "dir" },
       h("input", { type: "radio", name: "director", value: id, checked: F.director === id, onchange: () => { F.director = id; saveDraft(F); renderSummary(); } }),
       h("div", null, h("div", { class: "dn" }, name), h("div", { class: "ds" }, h("span", { class: "dot " + (info.ok ? "ok" : "warn") }), info.note)));
-    const start = h("button", { class: "btn accent big", type: "button", style: { width: "100%", justifyContent: "center" }, disabled: !auto || (!F.prompt.trim() && !F.sources.length), onclick: startJob },
+    const start = h("button", { class: "btn accent big", type: "button", style: { width: "100%", justifyContent: "center" }, disabled: !auto || (!F.prompt.trim() && !F.sources.length) || (premiseNeeded() && F.prompt.trim().length < 8), onclick: startJob },
       "Start video", h("kbd", null, "⌘↵"));
     put(right, h("div", { class: "panel" },
       h("h3", null, "This video"),
       h("dl", { class: "sum-list" },
-        h("dt", null, "Type"), h("dd", null, MODE_LABEL[F.mode]),
+        h("dt", null, "Type"), h("dd", null, MODE_LABEL[F.mode] + (F.mode === "short" && styleOf() ? ` · ${styleOf().name}` : F.structure ? ` · ${((S.styles.longform[F.mode] || []).find((x) => x.id === F.structure) || {}).name || F.structure}` : "")),
         h("dt", null, "Sources"), h("dd", null, F.sources.length ? `${F.sources.length} item${F.sources.length > 1 ? "s" : ""}` : "none"),
         h("dt", null, "Length"), h("dd", null, len),
         h("dt", null, "Treatment"), h("dd", null, `${F.depth}, ${F.pacing}, ${F.density}`),
         h("dt", null, "Theme"), h("dd", null, F.theme + (F.accent ? ` · ${F.accent}` : "")),
         h("dt", null, "Voice"), h("dd", null, `${F.voice} · ${(+F.speed).toFixed(2)}×`),
-        h("dt", null, "Sound"), h("dd", null, `${F.music} music · captions ${F.captions ? (F.caption_style || "boxed") : "off"}`)),
+        h("dt", null, "Sound"), h("dd", null, `${F.music} music · captions ${F.captions ? (F.caption_style || "theme default") : "off"}`),
+        F.mode === "short" && F.cast && F.cast.length > 1 ? h("dt", null, "Cast") : null, F.mode === "short" && F.cast && F.cast.length > 1 ? h("dd", null, F.cast.join(", ")) : null),
       h("h3", null, "Who directs"),
       h("div", { class: "director" }, dirCard("local", "Local model", d.local), dirCard("claude", "Claude", d.claude)),
       start,
       !auto ? h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "Start unlocks when studio auto is installed.") : null,
+      auto && premiseNeeded() && F.prompt.trim().length < 8 ? h("p", { class: "small", style: { margin: "10px 0 0" } }, "Write a one-line premise to start this style.") : null,
       h("div", { class: "cmdline", title: "The command the studio will run" }, cmdPreview())));
   }
   function cmdPreview() {
     const a = ["studio auto", JSON.stringify((F.prompt || "").slice(0, 60) + (F.prompt.length > 60 ? "…" : "")), "--mode", F.mode];
-    if (F.mode === "short") a.push("--minutes", (F.seconds / 60).toFixed(2)); else if (String(F.minutes) !== "auto") a.push("--minutes", F.minutes);
-    a.push("--theme", F.theme, "--voice", F.voice, "--llm", F.director);
+    if (F.mode === "short") { a.push("--seconds", F.seconds); if (F.style) a.push("--style", F.style); } else if (String(F.minutes) !== "auto") a.push("--minutes", F.minutes);
+    a.push("--theme", F.theme, "--voice", F.voice, "--speed", (+F.speed).toFixed(2), "--depth", F.depth, "--pace", F.pacing, "--density", F.density, "--music", F.music, "--captions", F.captions ? "on" : "off");
+    if (F.caption_style && F.captions) a.push("--caption-style", F.caption_style);
+    if (F.accent) a.push("--accent", F.accent);
+    if (F.visual_bias.length) a.push("--visual-bias", F.visual_bias.join(","));
+    if (F.structure || F.extra_instructions || (F.cast || []).length > 1) a.push("--instructions", "…");
+    a.push("--llm", F.director, "--project", "<date>-<slug>");
     if (F.sources.length) a.push("--sources", ...F.sources.map((s) => s.label.length > 30 ? "…" + s.label.slice(-28) : s.label));
     return a.join(" ");
   }
@@ -593,7 +646,7 @@ async function pageProject(slug) {
     h("button", { class: "btn", type: "button", disabled: p.status === "rendering", onclick: rerender }, "Re-render"),
     h("button", { class: "btn danger", type: "button", onclick: trash }, "Move to Trash"),
   ];
-  page.append(pageHead(`${MODE_LABEL[p.mode] || p.mode} · ${p.format}${p.theme ? " · " + p.theme : ""}`, p.title, null, ...acts));
+  page.append(pageHead(`${MODE_LABEL[p.mode] || p.mode} · ${p.format}${p.theme ? " · " + (themeName(p.theme) || p.theme) : ""}`, p.title, null, ...acts));
   const left = h("div"), right = h("div");
   page.append(h("div", { class: "proj" }, left, right));
   let video = null;
@@ -606,6 +659,36 @@ async function pageProject(slug) {
   // chapters
   const chapList = h("ol", { class: "chap" }, (p.chapters || []).map((c) => h("li", { "data-t": c.t, tabindex: "0", onclick: () => seek(c.t), onkeydown: (e) => e.key === "Enter" && seek(c.t) }, h("span", { class: "ts" }, fmtT(c.t)), h("span", null, c.title))));
   if ((p.chapters || []).length) left.append(h("h2", { style: { marginTop: "22px" } }, "Chapters"), chapList);
+  // premise tournament (entertainment shorts): shown after the run — `studio auto` has no approval gate yet
+  if (p.premise) left.append(h("section", { class: "panel premise-panel", style: { marginTop: "22px" } }, h("h2", null, "Premise"),
+    h("p", { class: "premise-win" }, p.premise.premise),
+    p.premise.premise_runner_up ? h("p", { class: "small muted" }, "Runner-up: ", p.premise.premise_runner_up) : null,
+    (p.premise.premise_pool || []).length > 2 ? h("details", { class: "qa" }, h("summary", null, `All ${p.premise.premise_pool.length} variants from the tournament`),
+      h("ol", { class: "small" }, p.premise.premise_pool.map((x) => h("li", null, x)))) : null,
+    h("p", { class: "tiny muted", style: { marginBottom: 0 } }, "Not the one? Give feedback below naming the premise you prefer, then apply it.")));
+  // render state from `studio status --json`
+  const statusEl = h("div");
+  left.append(statusEl);
+  api(`/api/projects/${encodeURIComponent(slug)}/status`).then((st) => {
+    if (!st.available || st.error || !st.chapters) return;
+    const stale = st.chapters.filter((c) => c.render !== "cached");
+    const sc = st.scripts || {};
+    put(statusEl, h("section", { style: { marginTop: "22px" } },
+      h("h2", null, "Render state", h("span", { class: "muted small", style: { fontFamily: "var(--mono)", fontWeight: 400, marginLeft: "10px" } }, st.up_to_date ? "up to date" : stale.length ? `${stale.length} of ${st.chapters.length} chapters will re-render` : "assembly only")),
+      st.trust_command ? h("div", { class: "note warn-note" }, h("b", null, "Contains scripts — untrusted. "),
+        `${[sc.html_js ? `${sc.html_js} HTML/JS scene${sc.html_js > 1 ? "s" : ""}` : null, sc.manim_code ? `${sc.manim_code} Manim scene${sc.manim_code > 1 ? "s" : ""}` : null].filter(Boolean).join(" and ")} won't run until you trust this project. The app never does this for you — review the spec, then run in Terminal:`,
+        h("pre", { class: "cmdline", style: { marginTop: "8px", userSelect: "all" } }, st.trust_command)) : null,
+      h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Chapter"), h("th", null, "Start"), h("th", { class: "num" }, "Units"), h("th", null, "Render"))),
+        h("tbody", null, st.chapters.map((c) => h("tr", null, h("td", { class: "mono" }, c.n), h("td", null, c.title || "—"), h("td", { class: "mono" }, c.start), h("td", { class: "num mono" }, c.units || ""),
+          h("td", null, h("span", { class: "badge " + (c.render === "cached" ? "ok" : "warn") }, c.render === "cached" ? "cached" : "will re-render")))))),
+      h("p", { class: "tiny muted" }, [`narration ${st.tts ? `${st.tts.cached}/${st.tts.phrases} phrases cached` : "—"}`, `timeline ${st.timeline}`, `music ${st.music}`, `video ${st.video}`].join(" · "))));
+  }).catch(() => {});
+  // QA stills and per-chapter contact sheets
+  if ((p.stills || []).length) {
+    const sheets = p.stills.filter((x) => x.sheet), singles = p.stills.filter((x) => !x.sheet);
+    left.append(h("details", { class: "qa", style: { marginTop: "22px" } }, h("summary", null, `QA frames — ${sheets.length ? sheets.length + " contact sheet" + (sheets.length > 1 ? "s" : "") + ", " : ""}${singles.length} sampled stills`),
+      h("div", { class: "stills" + (p.format === "vertical" ? " vertical" : "") }, [...sheets, ...singles].map((x) => h("a", { href: x.url, target: "_blank", rel: "noopener", title: x.label }, h("img", { src: x.url, alt: x.label, loading: "lazy" }))))));
+  }
   if (p.qa) left.append(h("details", { class: "qa", style: { marginTop: "22px" } }, h("summary", null, "QA report"), h("pre", null, p.qa)));
   function seek(t) { if (video) { video.currentTime = t; video.play().catch(() => {}); } }
   function currentChapter(t) { let c = null; for (const x of p.chapters || []) if (x.t <= t) c = x; return c; }
@@ -760,7 +843,7 @@ async function pageDesigns() {
           h("div", { class: "field" }, h("label", { class: "f" }, "Accent colour"), h("div", { class: "row" }, accent, h("button", { class: "btn ghost", type: "button", onclick: () => { st.opts.accent = ""; drawDetail(); } }, "Theme default"))),
           h("div", { class: "field" }, h("label", { class: "f" }, "Background"), selectEl(S.catalog.backgrounds.map((b) => [b, b ? cap(b) : "Theme default"]), st.opts.bg, (v) => (st.opts.bg = v), { "aria-label": "Background" })),
           h("div", { class: "field" }, h("label", { class: "f" }, "Display type"), selectEl(S.catalog.fonts.map((f) => [f.id, f.label]), st.opts.font, (v) => (st.opts.font = v), { "aria-label": "Display font" })),
-          h("div", { class: "field" }, h("label", { class: "f" }, "Captions"), seg([["", "Boxed"], ["bold", "Bold"]], st.opts.captionStyle, (v) => (st.opts.captionStyle = v), "Caption style")),
+          h("div", { class: "field" }, h("label", { class: "f" }, "Captions"), selectEl([["", "Theme default"], ...captionOptions()], st.opts.captionStyle, (v) => (st.opts.captionStyle = v), { "aria-label": "Caption style" })),
           h("button", { class: "btn primary", type: "button", onclick: () => drawDetail(true) }, "Render preview"),
           h("hr", { class: "rule" }),
           h("label", { class: "f" }, "Use this look as the preset for"), h("div", { class: "row" }, typeSel, h("button", { class: "btn accent", type: "button", onclick: async () => {
@@ -803,6 +886,28 @@ async function pageVoices() {
     h("div", { style: { width: "200px" } }, selectEl(opts, bl.b, (v) => (bl.b = v), { "aria-label": "Second voice" })),
     h("span", { class: "small muted" }, "an even 50 / 50 mix"),
     h("button", { class: "btn", type: "button", style: { marginLeft: "auto" }, onclick: () => useVoice(`${bl.a}+${bl.b}`, st.speed) }, "Use…")))));
+  // cast helper: two or three voices for skits, saved to the Short preset
+  const saved = ((S.prefs.presets || {}).short || {}).cast || [];
+  const cast = saved.length > 1 ? [...saved] : ["am_puck", "af_bella"];
+  const LINES = ["Okay. Nobody panic.", "I am extremely calm. This is my calm voice.", "Why is everyone looking at me?"];
+  const castBox = h("div", { class: "cast" });
+  const drawCast = () => put(castBox, cast.map((v, i) => h("span", { class: "slot" }, h("b", null, String.fromCharCode(65 + i)),
+      playBtn(() => [v, st.speed, st.text || LINES[i]], `Play character ${String.fromCharCode(65 + i)}`),
+      h("div", { style: { width: "150px" } }, selectEl(opts, v, (x) => (cast[i] = x), { "aria-label": `Voice for character ${String.fromCharCode(65 + i)}` })),
+      cast.length > 2 ? h("button", { class: "btn ghost icon-btn", type: "button", "aria-label": "Remove character", onclick: () => { cast.splice(i, 1); drawCast(); } }, "×") : null)),
+    cast.length < 3 ? h("button", { class: "btn ghost", type: "button", onclick: () => { cast.push("bm_lewis"); drawCast(); } }, "+ Third character") : null);
+  drawCast();
+  page.append(h("section", { class: "vgroup" }, h("h3", null, "Cast for skits"), h("div", { class: "panel" },
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "Pick contrasting voices for two- and three-character Shorts (stick skits, POV skits, two-voice explainers). Character A narrates when there's a narrator."),
+    castBox,
+    h("div", { class: "row", style: { marginTop: "12px" } },
+      h("button", { class: "btn primary", type: "button", onclick: async () => {
+        try { S.prefs = await api("/api/prefs", { body: { presets: { short: { cast: [...cast] } } } }); toast("Cast saved to the Short preset"); } catch (e) { fail(e); }
+      } }, "Save cast to Short preset"),
+      saved.length > 1 ? h("button", { class: "btn ghost", type: "button", onclick: async () => {
+        try { S.prefs = await api("/api/prefs", { body: { presets: { short: { cast: [] } } } }); toast("Cast cleared"); route(); } catch (e) { fail(e); }
+      } }, "Clear cast") : null,
+      h("span", { class: "small muted" }, saved.length > 1 ? "Saved: " + saved.join(", ") : "Not saved yet")))));
   const groups = {};
   for (const v of V.kokoro) (groups[v.lang] = groups[v.lang] || []).push(v);
   const order = Object.keys(groups).sort((a, b) => (b.includes("English") - a.includes("English")) || a.localeCompare(b));
@@ -826,16 +931,21 @@ async function pageVoices() {
 
 /* ================================================================== 05 PRESETS */
 async function pagePresets(mode) {
-  await ensureVoices().catch(() => {});
+  await Promise.all([ensureVoices().catch(() => {}), ensureStyles().catch(() => { S.styles = { short: [], longform: {} }; })]);
   mode = MODE_LABEL[mode] ? mode : "lecture";
   const page = h("div", { class: "page", "data-title": "Presets" });
   page.append(pageHead("05 — Presets", "Presets", "Starting points for each type of video, saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
   page.append(h("div", { style: { marginBottom: "22px" } }, seg(MODES.map((m) => [m.id, m.label]), mode, (v) => (location.hash = "#/presets/" + v), "Video type")));
   const P = JSON.parse(JSON.stringify(S.prefs.presets[mode] || {}));
+  P.theme = themeName(P.theme) || (mode === "short" ? "poster" : "lecture"); P.pacing = legacy(P.pacing, "steady"); P.density = legacy(P.density, "medium");
+  const styleField = mode === "short"
+    ? h("div", { class: "field" }, h("label", { class: "f" }, "Default style"), selectEl([["", "Director's choice (rotates)"], ...S.styles.short.map((x) => [x.id, (x.family === "entertainment" ? "For fun · " : "Educational · ") + x.name])], P.style || "", (v) => (P.style = v)),
+      (P.cast || []).length > 1 ? h("p", { class: "small muted" }, "Cast: " + P.cast.join(", ") + " — ", h("a", { href: "#/voices" }, "edit on Voices")) : h("p", { class: "small muted" }, "Skits with two or three characters: ", h("a", { href: "#/voices" }, "pick a cast on Voices →")))
+    : ((S.styles.longform || {})[mode] || []).length ? h("div", { class: "field" }, h("label", { class: "f" }, "Structure"), selectEl([["", "Automatic (fits the length)"], ...S.styles.longform[mode].map((x) => [x.id, x.name + (x.minutes_range ? ` (${x.minutes_range[0]}–${x.minutes_range[1]} min)` : "")])], P.structure || "", (v) => (P.structure = v))) : null;
   const themes = S.catalog.themes.map((t) => [t.name, `${t.name} — ${t.look || ""}`]);
   const spd = h("span", { class: "mono muted" }, (+P.speed || 1).toFixed(2) + "×");
   const lenField = mode === "short"
-    ? h("div", null, h("label", { class: "f" }, "Length (seconds)"), h("input", { type: "number", min: 30, max: 90, step: 5, value: P.seconds || 60, oninput: (e) => (P.seconds = +e.target.value) }))
+    ? h("div", null, h("label", { class: "f" }, "Length (seconds)"), h("input", { type: "number", min: 10, max: 180, step: 5, value: P.seconds || 45, oninput: (e) => (P.seconds = +e.target.value) }))
     : h("div", null, h("label", { class: "f" }, "Length"), h("div", { class: "row" }, seg([["auto", "Auto"], ["set", "Minutes"]], String(P.minutes) === "auto" ? "auto" : "set", (v) => { P.minutes = v === "auto" ? "auto" : 10; mins.disabled = v === "auto"; mins.value = v === "auto" ? "" : 10; }, "Length"),
       h("span", null, mins = h("input", { type: "number", min: 5, max: 90, value: String(P.minutes) === "auto" ? "" : P.minutes, disabled: String(P.minutes) === "auto", style: { width: "90px" }, oninput: (e) => (P.minutes = +e.target.value) }))));
   var mins;
@@ -849,11 +959,12 @@ async function pagePresets(mode) {
       h("div", { class: "field" }, h("label", { class: "f" }, "Music"), selectEl(MOODS.map((m) => [m, cap(m)]), P.music, (v) => (P.music = v))),
       h("div", { class: "field" }, lenField),
       h("div", { class: "field" }, h("label", { class: "f" }, "Captions"), h("div", { class: "row" }, h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: P.captions !== false, onchange: (e) => (P.captions = e.target.checked) }), "On"),
-        seg([["", "Boxed"], ["bold", "Bold"]], P.caption_style || "", (v) => (P.caption_style = v), "Caption style"))),
+        selectEl([["", "Theme default"], ...captionOptions()], P.caption_style || "", (v) => (P.caption_style = v), { "aria-label": "Caption style", style: { width: "auto" } }))),
       h("div", { class: "field" }, h("label", { class: "f" }, "Depth"), seg(["overview", "standard", "deep"], P.depth || "standard", (v) => (P.depth = v))),
-      h("div", { class: "field" }, h("label", { class: "f" }, "Pace"), seg(["relaxed", "normal", "brisk"], P.pacing || "normal", (v) => (P.pacing = v))),
-      h("div", { class: "field" }, h("label", { class: "f" }, "Density"), seg(["light", "balanced", "dense"], P.density || "balanced", (v) => (P.density = v)))),
-    h("div", { class: "field" }, h("label", { class: "f" }, "Favour these visuals"), chips(BIAS, P.visual_bias || [], (v) => (P.visual_bias = v))),
+      h("div", { class: "field" }, h("label", { class: "f" }, "Pace"), seg(PACES, P.pacing, (v) => (P.pacing = v))),
+      h("div", { class: "field" }, h("label", { class: "f" }, "On-screen text"), seg(DENSITIES, P.density, (v) => (P.density = v))),
+      styleField),
+    h("div", { class: "field" }, h("label", { class: "f" }, "Favour these visuals"), chips(BIAS, (P.visual_bias || []).filter((v) => BIAS.some((b) => b[0] === v)), (v) => (P.visual_bias = v))),
     h("div", { class: "field" }, h("label", { class: "f" }, "Extra instructions"), extra),
     P.accent || P.bg || P.font ? h("p", { class: "small muted" }, "Design overrides: ", [P.accent && `accent ${P.accent}`, P.bg && `background ${P.bg}`, P.font && "custom display type"].filter(Boolean).join(", "), " — ",
       h("button", { class: "linkish", style: { display: "inline" }, type: "button", onclick: () => { P.accent = P.bg = P.font = ""; toast("Overrides cleared — save to keep"); } }, "clear")) : null,
@@ -932,6 +1043,15 @@ async function pageSystem() {
     const totalAll = T.final + T.intermediate + T.audio_cache + T.sources + T.other || 1;
     const colors = { final: "var(--ink)", intermediate: "var(--acc)", audio_cache: "var(--warn)", sources: "var(--ok)", other: "var(--line2)" };
     const labels = { final: "Final videos", intermediate: "Render intermediates", audio_cache: "Narration cache", sources: "Sources", other: "Other" };
+    const previewClean = async () => {
+      const pre = h("pre", { class: "doctor", style: { maxHeight: "46vh" } }, "Running studio clean --dry-run…");
+      const done = confirmDlg({ title: "Clean project caches", body: h("div", null,
+        h("p", { class: "small", style: { marginTop: 0 } }, "What ", h("code", null, "studio clean"), " would remove: render units and pages, stale narration phrases and assembled intermediates. Final videos, specs and sources are never touched; re-rendering rebuilds anything removed."), pre),
+        ok: "Clean up", danger: true });
+      api("/api/system/clean-preview").then((r) => { pre.textContent = r.report || "Nothing to clean."; }).catch((e) => { pre.textContent = e.message; });
+      if (!(await done)) return;
+      try { const r = await api("/api/system/cleanup", { body: { kind: "engine" } }); toast((r.report || "").split("\n").pop() || "Cleaned"); draw(); } catch (e) { fail(e); }
+    };
     const cleanBtn = (kind, label, desc) => h("button", { class: "btn", type: "button", onclick: async () => {
       if (!(await confirmDlg({ title: label + "?", body: desc, ok: "Clean up", danger: true }))) return;
       try { const r = await api("/api/system/cleanup", { body: { kind } }); toast(`Freed ${fmtBytes(r.freed)}`); draw(); } catch (e) { fail(e); }
@@ -955,8 +1075,7 @@ async function pageSystem() {
         h("div", { class: "legend" }, Object.keys(labels).map((k) => h("span", { style: { "--c": colors[k] } }, `${labels[k]} ${fmtBytes(T[k])}`))),
         h("p", { class: "small muted" }, `Models ${fmtBytes(d.disk.models)} · Python environment ${fmtBytes(d.disk.venv)} · free on disk ${fmtBytes(d.disk.free)}`),
         h("div", { class: "row", style: { margin: "12px 0 18px" } },
-          cleanBtn("intermediates", "Remove render intermediates", "Deletes render segments, frame caches and the silent pre-mix video of finished projects. Final videos, captions and sources are kept; re-rendering rebuilds them."),
-          cleanBtn("audio-cache", "Clear narration caches", "Deletes per-phrase narration caches of finished projects. Re-rendering re-synthesizes the voice."),
+          h("button", { class: "btn", type: "button", onclick: previewClean }, "Preview project cleanup…"),
           cleanBtn("app-cache", "Clear app previews", "Deletes cached theme frames and voice samples. They're re-rendered when you open Designs or Voices."),
           cleanBtn("uploads", "Clear uploaded copies", "Deletes copies of files uploaded through the app (not your originals, and not the copies inside projects)."),
           cleanBtn("jobs", "Clear finished job logs", "Deletes logs of finished, failed and cancelled jobs.")),

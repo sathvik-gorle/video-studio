@@ -185,50 +185,79 @@ def _from_spec_md():
 
 
 def catalog():
-    """Themes, visual types and voices from engine/runtime/catalog.json, falling back to spec.md."""
+    """Themes, visual types and voices from engine/runtime/catalog.json (contract 5); spec.md only as a fallback."""
     f = RUNTIME / "catalog.json"
     cat = read_json(f, None) if f.exists() else None
-    src = "catalog.json" if cat else "spec.md"
+    src = "catalog.json" if isinstance(cat, dict) and cat.get("themes") else "spec.md"
     themes, voices, types = [], [], []
-    if isinstance(cat, dict):
+    if src == "catalog.json":
         for t in cat.get("themes") or []:
-            if isinstance(t, str):
-                t = {"name": t}
-            if isinstance(t, dict) and t.get("name"):
-                t = dict(t)
-                if "mode" not in t:
-                    t["mode"] = "light" if t.get("light") or t.get("scheme") == "light" else "dark"
+            t = {"name": t} if isinstance(t, str) else dict(t)
+            if t.get("name"):
+                t.setdefault("mode", "dark")
                 themes.append(t)
         for v in cat.get("voices") or []:
-            if isinstance(v, str):
-                v = {"id": v}
-            if isinstance(v, dict):
-                v = dict(v)
-                v["id"] = v.get("id") or v.get("name") or v.get("voice")
-                if v["id"]:
-                    voices.append(v)
-        for v in cat.get("visual_types") or cat.get("types") or cat.get("visuals") or []:
+            v = {"id": v} if isinstance(v, str) else dict(v)
+            v["id"] = v.get("id") or v.get("name") or v.get("voice")
+            if v["id"]:
+                voices.append(v)
+        for v in cat.get("types") or cat.get("visual_types") or []:
             if isinstance(v, dict) and v.get("type"):
                 types.append({"type": v["type"], "use_for": v.get("use_for", ""), "robust_for_local": v.get("robust_for_local")})
-    st, sv = _from_spec_md()
-    if not themes:
+    else:
+        st, sv = _from_spec_md()
         themes = st or _FALLBACK_THEMES
-        fb = {t["name"]: t for t in _FALLBACK_THEMES}
-        for t in themes:
-            t.setdefault("mode", fb.get(t["name"], {}).get("mode", "dark"))
-    if not voices:
         voices = sv or []
-    bgs = (cat or {}).get("backgrounds") if isinstance(cat, dict) else None
-    fonts = (cat or {}).get("fonts") if isinstance(cat, dict) else None
+    cat = cat if isinstance(cat, dict) else {}
     return {"source": src, "mtime": f.stat().st_mtime if f.exists() else 0, "themes": themes, "voices": voices,
-            "visual_types": types,
-            "backgrounds": bgs or ["", "solid", "grid", "paper", "stripes", "stars", "mesh"],
-            "fonts": fonts or [{"id": "", "label": "Theme default"},
-                               {"id": "'New York', 'Iowan Old Style', Georgia, serif", "label": "Serif (New York)"},
-                               {"id": "'SF Pro Display', 'Helvetica Neue', sans-serif", "label": "Grotesk (SF Pro)"},
-                               {"id": "'Avenir Next', Avenir, sans-serif", "label": "Geometric (Avenir Next)"},
-                               {"id": "'JetBrains Mono', 'SF Mono', Menlo, monospace", "label": "Mono"}],
-            "transitions": ["fade", "slide", "zoom", "cut"], "caption_styles": ["", "bold"]}
+            "visual_types": types, "theme_aliases": cat.get("theme_aliases") or {},
+            "voice_notes": cat.get("voice_notes") or "",
+            "backgrounds": [""] + [b for b in (cat.get("backgrounds") or ["flat", "grid", "grain", "dots"]) if b],
+            "fonts": cat.get("fonts") or [{"id": "", "label": "Theme default"},
+                                          {"id": "'New York', 'Iowan Old Style', Georgia, serif", "label": "Serif (New York)"},
+                                          {"id": "'SF Pro Display', 'Helvetica Neue', sans-serif", "label": "Grotesk (SF Pro)"},
+                                          {"id": "'Avenir Next', Avenir, sans-serif", "label": "Geometric (Avenir Next)"},
+                                          {"id": "'JetBrains Mono', 'SF Mono', Menlo, monospace", "label": "Mono"}],
+            "transitions": ["fade", "slide", "zoom", "cut"],
+            "caption_styles": cat.get("caption_styles") or ["", "bold"]}
+
+
+def theme_names():
+    c = catalog()
+    return {t["name"] for t in c["themes"]} | set(c["theme_aliases"])
+
+
+# ----------------------------------------------------------------------------- research presets (docs/research)
+RESEARCH = REPO / "docs" / "research"
+LONGFORM_FOR_MODE = {"lecture": ["lecture_review_10", "lecture_review_30", "lecture_review_60", "exam_cram"],
+                     "paper": ["paper_explainer_short", "paper_explainer_long"],
+                     "slides": ["slides_walkthrough"], "explainer": ["concept_deep_dive"]}
+
+
+def styles():
+    """Short styles (educational + entertainment) and long-form structures, summarised for pickers."""
+    out = {"short": [], "longform": {}, "longform_by_minutes": {}}
+    for fam, fn in (("educational", "shorts-presets.json"), ("entertainment", "shorts-entertainment-presets.json")):
+        d = read_json(RESEARCH / fn, {}) or {}
+        for p in d.get("presets") or []:
+            if not isinstance(p, dict) or not p.get("id"):
+                continue
+            v = p.get("voice") or {}
+            vs = p.get("visual_style") or {}
+            out["short"].append({"id": p["id"], "family": fam, "name": p.get("name", p["id"]), "description": p.get("description", ""),
+                                 "length_s": p.get("length_s"), "needs": p.get("needs") or [], "cast": p.get("cast"),
+                                 "examples": (p.get("example_topics") or [])[:4], "voice": v.get("kokoro_voice"),
+                                 "speed": v.get("speed"), "theme": vs.get("theme"), "caption_style": p.get("caption_style"),
+                                 "music": (p.get("music") or {}).get("mood") if isinstance(p.get("music"), dict) else None,
+                                 "premise_required": fam == "entertainment"})
+    d = read_json(RESEARCH / "longform-presets.json", {}) or {}
+    byid = {p["id"]: p for p in d.get("presets") or [] if isinstance(p, dict) and p.get("id")}
+    for mode, ids in LONGFORM_FOR_MODE.items():
+        out["longform"][mode] = [{"id": i, "name": byid[i].get("name", i), "minutes_range": byid[i].get("minutes_range"),
+                                  "structure": [x.get("segment") for x in byid[i].get("structure") or []],
+                                  "rules": (byid[i].get("rules") or [])[:3]} for i in ids if i in byid]
+    out["longform_by_minutes"] = d.get("variant_by_minutes") or {}
+    return out
 
 
 def runtime_hash():
@@ -242,22 +271,25 @@ def runtime_hash():
 
 
 # ----------------------------------------------------------------------------- prefs (contract 8)
-DEFAULT_PRESETS = {
-    "lecture": {"theme": "paper", "voice": "af_heart", "speed": 1.0, "music": "calm", "pacing": "normal", "density": "balanced",
-                "depth": "standard", "minutes": "auto", "visual_bias": ["diagrams", "source pages"], "captions": True,
-                "extra_instructions": ""},
-    "paper": {"theme": "clean", "voice": "bm_george", "speed": 1.0, "music": "focus", "pacing": "normal", "density": "balanced",
-              "depth": "deep", "minutes": 12, "visual_bias": ["diagrams", "equations", "source pages"], "captions": True,
-              "extra_instructions": ""},
-    "slides": {"theme": "clean", "voice": "am_michael", "speed": 1.0, "music": "calm", "pacing": "normal", "density": "balanced",
-               "depth": "standard", "minutes": "auto", "visual_bias": ["source pages"], "captions": True, "extra_instructions": ""},
-    "explainer": {"theme": "midnight", "voice": "am_michael", "speed": 1.0, "music": "focus", "pacing": "normal",
-                  "density": "balanced", "depth": "standard", "minutes": 8, "visual_bias": ["diagrams", "charts"],
-                  "captions": True, "extra_instructions": ""},
-    "short": {"theme": "neon", "voice": "am_puck", "speed": 1.1, "music": "upbeat", "pacing": "brisk", "density": "light",
-              "depth": "overview", "minutes": 1.0, "seconds": 60, "visual_bias": ["charts"], "captions": True,
-              "caption_style": "bold", "extra_instructions": ""},
+DEFAULT_PRESETS = {  # themes are catalog names; pace calm|steady|lively|fast; density low|medium|high
+    "lecture": {"theme": "lecture", "voice": "af_heart", "speed": 1.0, "music": "calm", "pacing": "steady", "density": "medium",
+                "depth": "standard", "minutes": "auto", "structure": "", "visual_bias": ["diagram", "page"], "captions": True,
+                "caption_style": "", "extra_instructions": ""},
+    "paper": {"theme": "slate", "voice": "bm_george", "speed": 1.0, "music": "focus", "pacing": "steady", "density": "medium",
+              "depth": "deep", "minutes": 12, "structure": "paper_explainer_short", "visual_bias": ["diagram", "equation", "page"],
+              "captions": True, "caption_style": "", "extra_instructions": ""},
+    "slides": {"theme": "swiss", "voice": "am_michael", "speed": 1.0, "music": "calm", "pacing": "steady", "density": "medium",
+               "depth": "standard", "minutes": "auto", "structure": "slides_walkthrough", "visual_bias": ["page"], "captions": True,
+               "caption_style": "", "extra_instructions": ""},
+    "explainer": {"theme": "lecture", "voice": "am_michael", "speed": 1.0, "music": "focus", "pacing": "steady",
+                  "density": "medium", "depth": "standard", "minutes": 8, "structure": "concept_deep_dive",
+                  "visual_bias": ["diagram", "chart"], "captions": True, "caption_style": "", "extra_instructions": ""},
+    "short": {"theme": "poster", "voice": "am_puck", "speed": 1.1, "music": "upbeat", "pacing": "lively", "density": "low",
+              "depth": "overview", "minutes": 1.0, "seconds": 45, "style": "explain-45", "cast": [], "visual_bias": [],
+              "captions": True, "caption_style": "karaoke", "extra_instructions": ""},
 }
+LEGACY = {"pacing": {"relaxed": "calm", "normal": "steady", "brisk": "lively"},
+          "density": {"light": "low", "balanced": "medium", "dense": "high"}}
 
 
 def load_prefs():
@@ -265,7 +297,14 @@ def load_prefs():
     p.setdefault("defaults", {})
     p.setdefault("presets", {})
     for m, d in DEFAULT_PRESETS.items():
-        cur = p["presets"].get(m) or {}
+        cur = dict(p["presets"].get(m) or {})
+        for k, mp in LEGACY.items():  # values saved by earlier app versions
+            if cur.get(k) in mp:
+                cur[k] = mp[cur[k]]
+        if cur.get("theme"):
+            cat = catalog()
+            if cur["theme"] not in {t["name"] for t in cat["themes"]}:
+                cur["theme"] = cat["theme_aliases"].get(cur["theme"]) or d["theme"]
         p["presets"][m] = {**d, **cur}
     return p
 
@@ -285,117 +324,53 @@ def save_prefs(new):
 
 # ----------------------------------------------------------------------------- learnings (contract 8)
 def lessons():
-    """Every stored lesson as [{id, niche, date, text}]. Prefers `studio learn show --json`."""
+    """Every stored lesson as [{id, niche, date, text}] from `studio learn show --json` (stable engine ids)."""
     code, out, err = run_studio("learn", "show", "--json", timeout=30)
+    items = []
     if code == 0:
         try:
             data = json.loads(out)
-            items = _norm_lessons(data)
-            if items is not None:
-                return {"source": "studio learn show --json", "items": items, "editable": LEARN_MD.exists()}
         except Exception:
-            pass
-    return {"source": str(LEARN_MD), "items": _parse_learn_md(), "editable": True}
-
-
-def _norm_lessons(data):
-    out = []
-    if isinstance(data, dict) and isinstance(data.get("notes") or data.get("lessons") or data.get("items"), list):
-        data = data.get("notes") or data.get("lessons") or data.get("items")
-    if isinstance(data, dict):
-        secs = data.get("sections", data)
-        for niche, notes in secs.items():
-            if isinstance(notes, list):
-                for n in notes:
-                    if isinstance(n, str):
-                        out.append({"niche": niche, "date": "", "text": n})
-                    elif isinstance(n, dict):
-                        out.append({"niche": n.get("niche", niche), "date": n.get("date", ""), "text": n.get("text") or n.get("note", "")})
-    elif isinstance(data, list):
-        for n in data:
-            if isinstance(n, dict):
-                out.append({"niche": n.get("niche") or n.get("section") or "global", "date": n.get("date", ""),
-                            "text": n.get("text") or n.get("note", ""), **({"id": n["id"]} if "id" in n else {})})
-    else:
-        return None
-    for i, n in enumerate(out):
-        n["niche"] = _niche_name(n["niche"])
-        n["id"] = _lesson_id(n)  # same scheme as the learnings.md parser, so edit/delete always match
-    return out
+            data = {}
+        for sec, notes in (data.items() if isinstance(data, dict) else []):
+            if sec.startswith("_") or not isinstance(notes, list):
+                continue
+            for n in notes:
+                if isinstance(n, dict) and n.get("id"):
+                    items.append({"id": str(n["id"]), "niche": _niche_name(sec), "date": n.get("date", ""),
+                                  "text": n.get("note") or n.get("text") or ""})
+    edit = "edit" in flags("learn")["help"]
+    return {"source": "studio learn show --json", "items": items, "editable": edit, "ok": code == 0}
 
 
 def _niche_name(s):
     s = (s or "global").strip()
-    s = re.sub(r"^## ?", "", s)
     if s.lower().startswith("niche:"):
         s = s.split(":", 1)[1].strip()
-    if s.lower() in ("global taste", "global", ""):
-        return "global"
-    return s
+    return "global" if s.lower() in ("global taste", "global", "") else s
 
 
-def _lesson_id(n):
-    import hashlib
-    return hashlib.sha1(f"{n['niche']}|{n.get('date','')}|{n['text']}".encode()).hexdigest()[:12]
-
-
-LINE_RE = re.compile(r"^- (\d{4}-\d{2}-\d{2}): (.*)$")
-
-
-def _parse_learn_md():
-    if not LEARN_MD.exists():
-        return []
-    sec, out = "global", []
-    for line in LEARN_MD.read_text().splitlines():
-        if line.startswith("## "):
-            sec = _niche_name(line[3:])
-            continue
-        m = LINE_RE.match(line)
-        if m:
-            n = {"niche": sec, "date": m.group(1), "text": m.group(2)}
-            n["id"] = _lesson_id(n)
-            out.append(n)
-        elif line.startswith("- "):
-            n = {"niche": sec, "date": "", "text": line[2:]}
-            n["id"] = _lesson_id(n)
-            out.append(n)
-    return out
-
-
-_learn_lock = threading.Lock()
+LESSON_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_\-]{3,39}$")
 
 
 def edit_lesson(lid, text=None, delete=False):
-    """Edit or delete one lesson line in learnings.md (the store behind `studio learn`)."""
-    with _learn_lock:
-        if not LEARN_MD.exists():
-            raise KeyError(lid)
-        lines = LEARN_MD.read_text().splitlines(keepends=True)
-        sec = "global"
-        for i, line in enumerate(lines):
-            raw = line.rstrip("\n")
-            if raw.startswith("## "):
-                sec = _niche_name(raw[3:])
-                continue
-            m = LINE_RE.match(raw)
-            n = {"niche": sec, "date": m.group(1), "text": m.group(2)} if m else (
-                {"niche": sec, "date": "", "text": raw[2:]} if raw.startswith("- ") else None)
-            if n and _lesson_id(n) == lid:
-                if delete:
-                    lines[i] = ""
-                else:
-                    clean = re.sub(r"\s+", " ", text or "").strip()
-                    if not clean:
-                        raise ValueError("empty lesson")
-                    lines[i] = (f"- {n['date']}: {clean}\n" if n["date"] else f"- {clean}\n")
-                tmp = LEARN_MD.with_name(LEARN_MD.name + ".tmp")
-                tmp.write_text("".join(lines))
-                os.replace(tmp, LEARN_MD)
-                return True
-        raise KeyError(lid)
+    """`studio learn edit <id> <text>` / `studio learn rm <id>` — the engine owns the store."""
+    if not LESSON_ID.match(lid or ""):
+        raise ValueError("bad lesson id")
+    if delete:
+        code, out, err = run_studio("learn", "rm", lid, timeout=30)
+    else:
+        clean = re.sub(r"\s+", " ", text or "").strip()
+        if not clean:
+            raise ValueError("empty lesson")
+        code, out, err = run_studio("learn", "edit", lid, clean if not clean.startswith("-") else " " + clean, timeout=30)
+    if code != 0:
+        raise KeyError((err or out).strip()[-200:] or lid)
+    return True
 
 
 def add_lesson(text, niche=None):
+    text = text if not text.startswith("-") else " " + text
     args = ["learn", "add", text]
     if niche and niche != "global":
         args += ["--niche", niche]

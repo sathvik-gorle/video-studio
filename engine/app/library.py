@@ -72,7 +72,9 @@ def summary(pd, running=()):
         t = fin.with_name(fin.stem + "-thumbnail.png")
         thumb = t if t.exists() else None
     if not thumb:
-        for c in (pd / "qa" / "scene01.png", pd / "qa" / "final_01.jpg"):
+        qa = pd / "qa"
+        cands = sorted(qa.glob("final_[0-9]*.jpg")) + [qa / "scene01.png"] if qa.is_dir() else []
+        for c in cands:
             if c.exists():
                 thumb = c; break
     status = "rendering" if pd.name in running else ("ready" if fin else ("draft" if (pd / "video.json").exists() else "empty"))
@@ -163,7 +165,19 @@ def detail(slug, running=()):
     voice = spec.get("voice")
     voice = voice.get("voice") if isinstance(voice, dict) else voice
     fb = sorted((pd / "feedback").glob("*.json")) if (pd / "feedback").exists() else []
-    s.update({"chapters": chapters(pd, spec), "files": files, "voice": voice,
+    qa = pd / "qa"
+    stills = []
+    if qa.is_dir():  # sampled finals and per-chapter contact sheets from QA
+        sheets = sorted(qa.glob("final_contact_sheet*.jpg")) + sorted(qa.glob("final_ch*.jpg"))
+        stills = [{"label": f.stem.replace("final_", "").replace("_", " "), "url": _rel(pd, f), "sheet": True} for f in sheets]
+        stills += [{"label": f.stem.replace("final_", "still "), "url": _rel(pd, f), "sheet": False}
+                   for f in sorted(qa.glob("final_[0-9]*.jpg"))]
+    music = next((pd / "audio" / n for n in ("music.flac", "music.wav") if (pd / "audio" / n).exists()), None)
+    prem = core.read_json(pd / "director" / "premise.json", {}) or {}
+    prem = prem.get("data") or {}
+    s.update({"stills": stills[:40], "music": _rel(pd, music),
+              "premise": {k: prem.get(k) for k in ("premise", "premise_runner_up", "premise_pool")} if prem.get("premise") else None,
+              "chapters": chapters(pd, spec), "files": files, "voice": voice,
               "scenes": len(spec.get("scenes") or []) or sum(len(c.get("scenes") or []) for c in spec.get("chapters") or [] if isinstance(c, dict)),
               "qa": (pd / "qa" / "report.md").read_text()[:4000] if (pd / "qa" / "report.md").exists() else "",
               "feedback": [core.read_json(f, {}) for f in fb[-10:]], "path": str(pd)})
@@ -205,7 +219,8 @@ def disk():
         if not pd.is_dir():
             continue
         tot = core.dir_size(pd)
-        inter = sum(core.dir_size(pd / x) for x in ("render/segments", "render/frames", "render/chapters", "qa"))
+        inter = sum(core.dir_size(pd / x) for x in ("render/units", "render/pages", "render/segments", "render/frames",
+                                                    "render/chapters", "qa"))
         rv = pd / "render" / "video.mp4"
         if rv.exists() and _final(pd):
             inter += rv.stat().st_size
@@ -232,22 +247,8 @@ def disk():
 def cleanup(kind, active_projects=(), active_uploads=()):
     """Remove regenerable files only. Returns bytes freed."""
     freed = 0
-    if kind == "intermediates":
-        for pd in core.PROJECTS.iterdir():
-            if not pd.is_dir() or pd.name in active_projects or not _final(pd):
-                continue
-            for sub in ("render/segments", "render/frames", "render/chapters"):
-                p = pd / sub
-                if p.exists():
-                    freed += core.dir_size(p); shutil.rmtree(p, ignore_errors=True)
-            rv = pd / "render" / "video.mp4"
-            if rv.exists():
-                freed += rv.stat().st_size; rv.unlink()
-    elif kind == "audio-cache":
-        for pd in core.PROJECTS.iterdir():
-            p = pd / "audio" / "cache"
-            if pd.is_dir() and pd.name not in active_projects and p.exists() and _final(pd):
-                freed += core.dir_size(p); shutil.rmtree(p, ignore_errors=True)
+    if kind in ("intermediates", "audio-cache"):
+        raise ValueError("project caches are cleaned with `studio clean`")
     elif kind == "app-cache":
         for p in core.CACHE.iterdir():
             freed += core.dir_size(p) if p.is_dir() else p.stat().st_size
