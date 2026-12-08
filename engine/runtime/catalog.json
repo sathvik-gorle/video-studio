@@ -106,7 +106,7 @@
   },
   "sfx": {
    "type": "object|array",
-   "desc": "Sound effects bed (engine/sfx.py). {auto: true (rig2d/chat events), gain, bed: 'room_tone'|'rain'|'wind'|'crowd_murmur'|'clock_tick', bedGain, punchline: '<word>'|false} or a list [{name, at}]. Scenes add their own \"sfx\": [{name, cue|at, gain, pitch, dur}]."
+   "desc": "Sound effects bed (engine/sfx.py). {auto: true (rig2d/chat events), gain, bed: 'room_tone'|'rain'|'wind'|'crowd_murmur'|'clock_tick'|'loading_hum'|'treadmill'|'car_idle', bedGain, punchline: '<word>'|false, style: 'retro' (band-limited, light 12-bit grit)} or a list [{name, at}]. Auto also sounds scene3d hud items (mission, objective, money, bar, dialogue, loading, location, pause, save, fail) and verbs (flex, lift, type, count_money, throw_money, handshake, drive, mic_drop, slam, alarm, freeze_frame). Game/parody sounds: mission_card objective_ding money_count cash_register coin_shower level_up fail_buzzer save_chime text_blips menu_move menu_select menu_back pause_whoosh impact_boom air_blast slowmo_whoosh phone_buzz crowd_gasp crowd_cheer crowd_laugh alarm_clock cash_counter paper_flutter mic_drop. Scenes add their own \"sfx\": [{name, cue|at, gain, pitch, dur}]."
   },
   "open": {
    "type": "string",

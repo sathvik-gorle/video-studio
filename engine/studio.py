@@ -2059,7 +2059,7 @@ def cmd_mix(pd, spec=None):
     vkey = (pd / "render" / "video.key").read_text() if (pd / "render" / "video.key").exists() else str(video.stat().st_mtime_ns)
     mkey = (pd / "audio" / "music.key").read_text() if use_music and (pd / "audio" / "music.key").exists() else None
     sfx = sfx_track(pd, spec, tl)
-    key = H("mix-5", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
+    key = H("mix-6", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
             (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None, meta.read_text(), total)
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
@@ -2077,7 +2077,7 @@ def cmd_mix(pd, spec=None):
             g = f"if(lt(t,{a:.3f}),1,if(lt(t,{b:.3f}),1-0.65*(t-{a:.3f})/{b - a:.3f},if(lt(t,{c:.3f}),0.35,if(lt(t,{d:.3f}),0.35+0.65*(t-{c:.3f})/{d - c:.3f},1))))"
             dip = f",volume='{g}':eval=frame"
         fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
-               f"[m][sc]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=400[md]")
+               f"[m][sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=800[md]")
         beds.append("[md]")
     else:
         fc += "[v]"

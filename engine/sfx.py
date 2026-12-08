@@ -40,18 +40,32 @@ def _t(n):
     return np.arange(n) / SR
 
 
+def _blep(t, dt):
+    """PolyBLEP residual (band-limits the discontinuities of naive saw/square: no aliasing fizz)."""
+    r = np.zeros_like(t)
+    a = t < dt
+    x = t[a] / dt[a]
+    r[a] = x + x - x * x - 1
+    b = t > 1 - dt
+    x = (t[b] - 1) / dt[b]
+    r[b] = x * x + x + x + 1
+    return r
+
+
 def tone(freq, n=None, wave_="sine", phase=0.0):
-    """Oscillator with a per-sample frequency array (or a constant with n)."""
+    """Oscillator with a per-sample frequency array (or a constant with n). saw/square are polyBLEP band-limited."""
     f = np.full(n, float(freq)) if np.isscalar(freq) else np.asarray(freq, float)
     ph = phase + np.cumsum(f) / SR
     if wave_ == "sine":
         return np.sin(TAU * ph)
+    dt = np.clip(np.abs(f) / SR, 1e-6, 0.45)
+    t = ph % 1.0
     if wave_ == "square":
-        return np.sign(np.sin(TAU * ph))
+        return np.where(t < 0.5, 1.0, -1.0) + _blep(t, dt) - _blep((t + 0.5) % 1.0, dt)
     if wave_ == "saw":
-        return 2 * (ph % 1.0) - 1
+        return 2 * t - 1 - _blep(t, dt)
     if wave_ == "tri":
-        return 2 * np.abs(2 * (ph % 1.0) - 1) - 1
+        return 2 * np.abs(2 * t - 1) - 1
     raise ValueError(wave_)
 
 
@@ -102,15 +116,16 @@ def svf(x, fc, q=0.7, mode="bp"):
     return y
 
 
-def fft_filter(x, lo=None, hi=None, tilt=0.0):
-    """Static band filter in the frequency domain (fast for long beds). tilt: dB/octave above 1 kHz."""
+def fft_filter(x, lo=None, hi=None, tilt=0.0, order=2):
+    """Static band filter in the frequency domain (fast for long beds; circular, so a looped segment stays seamless).
+    order: Butterworth-like magnitude order (2 = 12 dB/oct, 4 = 24 dB/oct ...). tilt: dB/octave above 1 kHz."""
     X = np.fft.rfft(x)
     fr = np.fft.rfftfreq(len(x), 1 / SR)
     g = np.ones_like(fr)
     if lo:
-        g *= 1 / np.sqrt(1 + (lo / np.maximum(fr, 1e-3)) ** 4)
+        g *= 1 / np.sqrt(1 + (lo / np.maximum(fr, 1e-3)) ** (2 * order))
     if hi:
-        g *= 1 / np.sqrt(1 + (fr / hi) ** 4)
+        g *= 1 / np.sqrt(1 + (fr / hi) ** (2 * order))
     if tilt:
         g *= 10 ** (tilt * np.log2(np.maximum(fr, 20) / 1000) / 20)
     return np.fft.irfft(X * g, len(x))
@@ -156,8 +171,85 @@ def click(n_total, at=0, amp=1.0, rng=None):
     x = np.zeros(n_total)
     k = min(n_total, _n(0.0015))
     seg = (rng.standard_normal(k) if rng is not None else np.ones(k)) * np.linspace(1, 0, k) * amp
+    seg[:3] *= np.array([0.3, 0.6, 0.85])[:len(seg[:3])]  # no single-sample step
     place(x, seg, at)
     return x
+
+
+def place_wrap(dst, src, i0):
+    """Add src into a circular buffer (loop-safe placement for seamless segments)."""
+    n = len(dst)
+    idx = (np.arange(len(src)) + i0) % n
+    np.add.at(dst, idx, src)
+
+
+def loopify(a, L):
+    """Seamless period-L segment from a render of length >= L + X: the overshoot is equal-power cross-faded into the
+    start, so tiling the result has no seam (sample L-1 runs straight into sample 0)."""
+    X = min(len(a) - L, L // 2)
+    out = a[:L].copy()
+    if X > 0:
+        u = np.linspace(0, math.pi / 2, X, endpoint=False)
+        out[:X] = a[:X] * np.sin(u) + a[L:L + X] * np.cos(u)
+    return out
+
+
+def rms_norm(x, level=0.05):
+    r = float(np.sqrt(np.mean(x ** 2))) + 1e-12
+    return x * (level / r)
+
+
+def periodic_lfo(n, rng, rates=(0.17, 0.41, 0.9), depth=1.0):
+    """Smooth random modulation whose components complete whole cycles in n samples (circular)."""
+    L = n / SR
+    u = np.arange(n) / n
+    out = np.zeros(n)
+    for r in rates:
+        k = max(1, int(round(r * L)))
+        out += np.sin(TAU * k * u + rng.uniform(0, TAU)) / len(rates)
+    return out * depth
+
+
+def formant_gain(fr, formants):
+    """Vocal-tract-ish magnitude response: sum of resonances [(F, bandwidth, amp)]."""
+    g = np.zeros_like(fr)
+    for F, bw, a in formants:
+        g += a / np.sqrt(1 + ((fr - F) / (bw / 2)) ** 2)
+    return g
+
+
+FORMANTS = {"a": [(750, 130, 1.0), (1180, 150, 0.6), (2550, 200, 0.25)], "e": [(500, 110, 1.0), (1800, 160, 0.55), (2600, 200, 0.3)],
+          "i": [(300, 90, 1.0), (2250, 180, 0.4), (3000, 220, 0.25)], "o": [(480, 100, 1.0), (850, 120, 0.6), (2450, 200, 0.15)],
+          "u": [(330, 90, 1.0), (750, 120, 0.4), (2300, 200, 0.1)], "ae": [(660, 120, 1.0), (1700, 160, 0.55), (2400, 200, 0.25)]}
+
+
+def voice_filter(src, vowel, scale=1.0):
+    """Static formant filter (FFT) of a whole signal — cheap 'voice' colour for crowd sounds."""
+    X = np.fft.rfft(src)
+    fr = np.fft.rfftfreq(len(src), 1 / SR)
+    g = formant_gain(fr, [(F * scale, bw * scale, a) for F, bw, a in FORMANTS[vowel]])
+    return np.fft.irfft(X * g, len(src))
+
+
+def fm_bell(f, n, ratio=2.76, index=2.5, decay=0.3, idecay=None):
+    """FM bell/chime partial: carrier f, modulator f*ratio, modulation index decaying faster than the amplitude."""
+    t = _t(n)
+    idx = index * np.exp(-t / (idecay or decay * 0.35))
+    return np.sin(TAU * f * t + idx * np.sin(TAU * f * ratio * t)) * np.exp(-t / decay)
+
+
+def retro(x, hi=9500.0, bits=12):
+    """PS2/handheld flavour without harshness: a steep ~22 kHz-rate band limit, light 12-bit stepping only where the
+    sound is loud (quiet tails stay smooth), the stepping's own fizz filtered off again, a touch of warmth."""
+    pk = float(np.max(np.abs(x))) + 1e-12
+    y = fft_filter(x / pk, hi=hi, order=6)
+    q = 2 ** (bits - 1)
+    yq = np.round(y * q) / q
+    lvl = np.sqrt(np.convolve(y ** 2, np.ones(240) / 240, mode="same"))
+    w = np.clip((lvl - 0.03) / 0.07, 0, 1)
+    y = w * yq + (1 - w) * y
+    y = fft_filter(np.tanh(1.15 * y) / math.tanh(1.15), lo=25, hi=hi * 1.05, order=6)
+    return y * (pk / (float(np.max(np.abs(y))) + 1e-12))
 
 
 # ---------------------------------------------------------------- the sounds
@@ -505,20 +597,23 @@ def s_counter_tick(rng, p):
 def s_room_tone(rng, p):
     d = _P(p, "dur", 4.0)
     n = _n(d)
-    x = fft_filter(noise(rng, n), hi=300) * 1.0 + fft_filter(noise(rng, n), lo=2000, hi=6000) * 0.04 + 0.03 * tone(60, n)
-    return norm(x, 0.12)
+    # low rumble only: the old 2-6 kHz layer read as hiss between words once the master gain lifted it
+    x = fft_filter(noise(rng, n), lo=40, hi=220) * 1.0 + 0.03 * tone(60, n)
+    return norm(x, 0.08)
 
 
 def s_rain(rng, p):
+    """Rain without the white-noise wash: sparse tonal droplet plinks over a soft sub-700 Hz patter (no hiss band)."""
     d = _P(p, "dur", 4.0)
     n = _n(d)
-    x = fft_filter(noise(rng, n), lo=900, hi=9000) * 0.5
-    drops = np.zeros(n)
-    k = int(d * 140)
-    for i in rng.integers(0, n - 200, k):
-        drops[i] += rng.uniform(0.3, 1.0) * rng.choice([-1, 1])
-    x += fft_filter(drops, lo=2000, hi=7000) * 3
-    return norm(x, 0.3)
+    x = fft_filter(noise(rng, n), lo=120, hi=650) * 0.18
+    k = int(d * 38)
+    for i in rng.integers(0, max(1, n - _n(0.03)), k):
+        m = _n(rng.uniform(0.008, 0.022))
+        f = rng.uniform(1400, 3800)
+        place(x, tone(sweep(f, f * 0.82, m)) * env_ad(m, 0.0006, None, 5) * rng.uniform(0.15, 0.6), int(i))
+    x = fft_filter(x, hi=4500)
+    return norm(x, 0.22)
 
 
 def s_wind(rng, p):
@@ -527,7 +622,7 @@ def s_wind(rng, p):
     u = _t(n)
     fc = 500 + 300 * np.sin(TAU * 0.23 * u + rng.uniform(0, 6)) + 120 * np.sin(TAU * 0.61 * u)
     x = svf(noise(rng, n), fc, 1.4) * (0.6 + 0.4 * np.sin(TAU * 0.17 * u + rng.uniform(0, 6)))
-    return norm(x, 0.3)
+    return norm(fft_filter(x, hi=1100), 0.22)  # keep it a low whoosh, never hiss
 
 
 def s_clock_tick(rng, p):
@@ -540,15 +635,32 @@ def s_clock_tick(rng, p):
     return norm(out, 0.4)
 
 
+VOWELS = [(730, 1090), (530, 1840), (270, 2290), (570, 840), (440, 1020), (300, 870), (660, 1700)]
+
+
+def _walla_grain(rng, m):
+    """One distant syllable: a voiced saw at a speaking pitch through two vowel formants (tonal, no noise)."""
+    f0 = rng.uniform(105, 235)
+    f = sweep(f0 * rng.uniform(1.0, 1.12), f0 * rng.uniform(0.86, 1.0), m)
+    f1, f2 = VOWELS[int(rng.integers(0, len(VOWELS)))]
+    src = tone(f, wave_="saw")
+    return (svf(src, f1, 5) + 0.5 * svf(src, f2, 6)) * hump(m, rng.uniform(0.3, 0.6), 0.8)
+
+
 def s_crowd_murmur(rng, p):
+    """Walla: sparse, overlapping distant syllables from a few talkers, low-passed. Replaces three bands of
+    AM white noise, which was the broadband 'static' under the town shorts."""
     d = _P(p, "dur", 4.0)
     n = _n(d)
-    u = _t(n)
     x = np.zeros(n)
-    for f in (520, 1150, 2450):
-        am = np.abs(fft_filter(noise(rng, n), hi=5)) * 40
-        x += fft_filter(noise(rng, n), lo=f * 0.8, hi=f * 1.25) * np.clip(am, 0, 1)
-    return norm(x, 0.25)
+    bank = [_walla_grain(rng, _n(rng.uniform(0.08, 0.2))) for _ in range(18)]  # reused grains keep long beds cheap
+    t = 0.0
+    while t < d:
+        g = bank[int(rng.integers(0, len(bank)))] * rng.uniform(0.25, 1.0)
+        place(x, g, _n(t))
+        t += rng.uniform(0.05, 0.22)  # ~7 syllables/s across the talkers
+    x = fft_filter(x, lo=140, hi=1800)
+    return norm(x, 0.2)
 
 
 def s_snore(rng, p):
@@ -575,15 +687,15 @@ def _surface_step(rng, surf):
     if surf == "wood":
         x = tone(sweep(rng.uniform(170, 210), 120, n)) * env_ad(n, 0.001, 0.025) + svf(noise(rng, n), 700, 2.5) * env_ad(n, 0.0005, None, 9) * 0.8
     elif surf == "tile":
-        x = svf(noise(rng, n), rng.uniform(2800, 3600), 3.0) * env_ad(n, 0.0003, None, 14) * 1.4 + tone(sweep(110, 70, n)) * env_ad(n, 0.001, None, 8) * 0.4
+        x = svf(noise(rng, n), rng.uniform(2200, 2900), 2.2) * env_ad(n, 0.0015, None, 12) * 1.3 + tone(sweep(110, 70, n)) * env_ad(n, 0.001, None, 8) * 0.4
     elif surf == "stone":
-        x = svf(noise(rng, n), rng.uniform(1300, 1800), 1.2) * env_ad(n, 0.0005, None, 7) + svf(noise(rng, n), 4500, 2) * env_ad(n, 0.004, None, 5) * 0.35
+        x = svf(noise(rng, n), rng.uniform(1100, 1500), 1.2) * env_ad(n, 0.0015, None, 7) + svf(noise(rng, n), 2800, 2) * env_ad(n, 0.004, None, 5) * 0.25
     elif surf == "asphalt":
         x = svf(noise(rng, n), rng.uniform(900, 1300), 0.9) * env_ad(n, 0.002, None, 5) * 0.8 + tone(sweep(90, 55, n)) * env_ad(n, 0.001, None, 7) * 0.35
     else:  # grass: a soft crunch of tiny crackles
         x = np.zeros(n)
         for i in rng.integers(0, int(n * 0.7), 18):
-            place(x, svf(noise(rng, 120), 3000, 2) * np.linspace(1, 0, 120) * rng.uniform(0.3, 1), int(i))
+            place(x, svf(noise(rng, 240), 2200, 1.5) * hump(240, 0.2, 0.6) * rng.uniform(0.3, 1), int(i))  # soft crackle, no step
         x = x * env_ad(n, 0.004, None, 2) + svf(noise(rng, n), 400, 0.7, "lp") * env_ad(n, 0.002, None, 6) * 0.6
     return x
 
@@ -669,6 +781,439 @@ def s_squawk(rng, p):
     return norm(out, 0.6)
 
 
+# --- game HUD / hustle-parody / town sounds (all synthesized here, original melodies and timbres)
+def _note(f, d, wave_="square", a=0.003, dec=None, curve=2.0, lp=5000):
+    n = _n(d)
+    x = tone(f, n, wave_) if wave_ != "sine" else tone(f, n)
+    if wave_ != "sine":
+        x = fft_filter(x, hi=lp, order=3)
+    return x * env_ad(n, a, dec, curve)
+
+
+def _seq(notes, total, **kw):
+    """notes: [(t, freq, dur, amp)] -> one buffer."""
+    out = np.zeros(_n(total))
+    for t, f, d, a in notes:
+        place(out, _note(f, d, **kw) * a, _n(t))
+    return out
+
+
+def s_menu_move(rng, p):
+    s = _semi(p)
+    return norm(_seq([(0, 990 * s, 0.035, 1.0)], 0.05, lp=4500, dec=None, curve=1.5), 0.45)
+
+
+def s_menu_select(rng, p):
+    s = _semi(p)
+    return norm(_seq([(0, 784 * s, 0.05, 0.8), (0.05, 1175 * s, 0.09, 1.0)], 0.16, lp=5000), 0.5)
+
+
+def s_menu_back(rng, p):
+    s = _semi(p)
+    return norm(_seq([(0, 880 * s, 0.05, 1.0), (0.05, 587 * s, 0.08, 0.8)], 0.15, lp=4000), 0.45)
+
+
+def s_mission_card(rng, p):
+    """Mission start stinger: low hit + minor brass-ish stab, then our own four-note pulse motif (A E D G)."""
+    s = _semi(p)
+    out = np.zeros(_n(1.7))
+    n = _n(1.0)
+    hit = tone(sweep(110, 42, n, "exp")) * env_ad(n, 0.002, 0.25)
+    place(out, np.tanh(2.0 * hit) * 0.9, 0)
+    m = _n(0.9)
+    stab = sum(tone(f * s * k, m, "saw") for f in (110.0, 164.8, 220.0, 261.6) for k in (0.997, 1.003))
+    stab = svf(stab, sweep(2600, 500, m), 0.8, "lp") * env_ad(m, 0.006, 0.28) * 0.18
+    place(out, stab, 0)
+    mot = _seq([(0.0, 440 * s, 0.11, 0.8), (0.11, 659.3 * s, 0.11, 0.8), (0.22, 587.3 * s, 0.11, 0.8), (0.33, 784 * s, 0.6, 1.0)],
+               1.0, lp=4200, dec=0.35, curve=1.0)
+    place(out, mot * 0.35, _n(0.18))
+    return norm(out, 0.8)
+
+
+def s_objective_ding(rng, p):
+    s = _semi(p)
+    out = np.zeros(_n(0.9))
+    for i, f in enumerate((1318.5 * s, 1975.5 * s)):
+        n = _n(0.75)
+        place(out, fm_bell(f, n, ratio=1.4, index=1.2, decay=0.22), _n(i * 0.08))
+    return norm(fft_filter(out, hi=9000, order=3), 0.55)
+
+
+def s_money_tick(rng, p):
+    n = _n(0.03)
+    f = 2600 * _semi(p)
+    return norm(fm_bell(f, n, ratio=2.3, index=1.0, decay=0.008) + 0.3 * tone(f / 2, n) * env_ad(n, 0.0005, 0.006), 0.35)
+
+
+def s_money_count(rng, p):
+    """A counter running up: ticks speeding up and rising for `dur` seconds (placed by its start)."""
+    d = float(_P(p, "dur", 1.0))
+    out = np.zeros(_n(d) + _n(0.05))
+    t, k = 0.0, 0
+    while t < d:
+        u = t / max(d, 1e-3)
+        place(out, s_money_tick(rng, {"pitch": 4 * u + (k % 2) * 0.5}) * (0.7 + 0.3 * u), _n(t))
+        t += 0.075 - 0.04 * u
+        k += 1
+    return norm(out, 0.4)
+
+
+def s_cash_register(rng, p):
+    """Mechanical clunk, drawer rattle, then a bright two-partial bell 'ching'."""
+    out = np.zeros(_n(1.1))
+    n = _n(0.08)
+    place(out, (tone(sweep(180, 90, n)) * env_ad(n, 0.001, 0.02) + svf(noise(rng, n), 1200, 1.5) * env_ad(n, 0.001, None, 8) * 0.5), 0)
+    m = _n(0.25)
+    place(out, svf(noise(rng, m), sweep(900, 1600, m), 3) * hump(m, 0.4) * 0.25, _n(0.04))
+    b = _n(0.9)
+    f = 2349 * _semi(p)
+    bell = fm_bell(f, b, 1.0, 0.0, 0.35) + 0.5 * fm_bell(f * 1.5, b, 1.0, 0.0, 0.25) + 0.25 * fm_bell(f * 2.76, b, 1.0, 0.0, 0.08)
+    place(out, bell * 0.8, _n(0.09))
+    return norm(fft_filter(out, lo=60, hi=10000, order=3), 0.7)
+
+
+def _coin(rng, f):
+    n = _n(rng.uniform(0.08, 0.16))
+    return sum(a * tone(f * r, n) * env_ad(n, 0.0008, dk) for r, a, dk in ((1, 1, 0.05), (2.31, 0.5, 0.03), (3.93, 0.3, 0.015)))
+
+
+def s_coin_shower(rng, p):
+    d = float(_P(p, "dur", 1.4))
+    out = np.zeros(_n(d) + _n(0.2))
+    t = 0.0
+    while t < d:
+        u = t / d
+        place(out, _coin(rng, rng.uniform(2200, 4200) * _semi(p)) * rng.uniform(0.3, 1.0) * (1 - 0.7 * u), _n(t))
+        t += rng.uniform(0.012, 0.05) * (1 + 2 * u)
+    return norm(fft_filter(out, hi=9500, order=3), 0.55)
+
+
+def s_level_up(rng, p):
+    """Rising arpeggio riser into a shimmering major chord."""
+    s = _semi(p)
+    notes = [523.3, 659.3, 784.0, 1046.5, 1318.5]
+    seq = [(i * 0.06, f * s, 0.09, 0.7 + 0.06 * i) for i, f in enumerate(notes)]
+    out = _seq(seq, 1.2, lp=6000, dec=None, curve=1.2)
+    n = _n(0.85)
+    trem = 0.75 + 0.25 * np.sin(TAU * 11 * _t(n))
+    chord = sum(_note(f * s, 0.85, "square", 0.005, 0.3, lp=3500) for f in (1046.5, 1318.5, 1568.0)) * trem * 0.35
+    place(out, chord, _n(0.3))
+    return norm(out, 0.6)
+
+
+def s_bar_fill(rng, p):
+    s = _semi(p)
+    n = _n(0.3)
+    x = fft_filter(tone(sweep(400 * s, 1400 * s, n), wave_="square"), hi=4000, order=3) * (0.6 + 0.4 * (np.sin(TAU * 30 * _t(n)) > 0))
+    return norm(x * env_ad(n, 0.004, None, 0.8), 0.4)
+
+
+def s_fail_buzzer(rng, p):
+    k = _semi(p)
+    out = np.zeros(_n(0.7))
+    for at, d in ((0, 0.2), (0.27, 0.38)):
+        n = _n(d)
+        x = tone(110 * k, n, "square") + tone(116.5 * k, n, "square") + 0.6 * tone(55 * k, n, "saw")
+        e = np.ones(n)
+        e[:_n(0.006)] = np.linspace(0, 1, _n(0.006))
+        e[-_n(0.03):] = np.linspace(1, 0, _n(0.03))
+        place(out, fft_filter(x, hi=1600, order=3) * e, _n(at))
+    return norm(np.tanh(1.3 * out), 0.45)
+
+
+def s_loading_hum(rng, p):
+    """Console 'loading' drone: soft low hum with a slow filter swirl (loopable)."""
+    n = _n(_P(p, "dur", 4.0))
+    L = n / SR
+    f0 = round(55 * L) / L
+    lfo = periodic_lfo(n, rng, (0.25, 0.5))
+    x = tone(f0, n) + 0.35 * tone(2 * f0, n) + 0.12 * tone(3 * f0, n)
+    pad = sum(tone(round(f * L) / L, n) for f in (220.0, 330.0, 440.0)) * (0.12 + 0.06 * lfo)
+    return norm(x * (0.85 + 0.15 * lfo) + pad, 0.25)
+
+
+def s_save_chime(rng, p):
+    s = _semi(p)
+    out = np.zeros(_n(1.0))
+    for i, f in enumerate((659.3, 880.0, 1108.7)):
+        n = _n(0.8)
+        place(out, fm_bell(f * s, n, ratio=2.0, index=0.8, decay=0.25), _n(i * 0.09))
+    return norm(out, 0.5)
+
+
+def s_text_blip(rng, p):
+    n = _n(0.032)
+    f = 520 * _semi(p)
+    return norm(fft_filter(tone(f, n, "square"), hi=3500, order=3) * env_ad(n, 0.002, None, 1.2), 0.35)
+
+
+def s_text_blips(rng, p):
+    """Dialogue text printing: a blip every ~2 letters at the speaker's pitch (placed by its start)."""
+    d = float(_P(p, "dur", 1.0))
+    base = float(_P(p, "pitch", 0))
+    out = np.zeros(_n(d) + _n(0.06))
+    t = 0.0
+    while t < d:
+        if rng.random() > 0.12:
+            place(out, s_text_blip(rng, {"pitch": base + rng.choice([0, 0, 2, -1, 3])}) * rng.uniform(0.75, 1.0), _n(t))
+        t += rng.uniform(0.055, 0.075)
+    return norm(out, 0.35)
+
+
+def s_pause_whoosh(rng, p):
+    n = _n(0.4)
+    fc = sweep(2400, 260, n)
+    x = svf(noise(rng, n), fc, 2.5) * 0.6 + 0.5 * tone(sweep(700 * _semi(p), 160, n))
+    x = fft_filter(x, hi=4000, order=3)
+    return norm(x * env_ad(n, 0.004, None, 1.6), 0.5)
+
+
+def s_impact_boom(rng, p):
+    """Big low meme-style thud (original): fast pitch-dropped sine with saturation so phones hear its harmonics."""
+    d = float(_P(p, "dur", 1.1))
+    n = _n(d)
+    t = _t(n)
+    f = (48 + 90 * np.exp(-t / 0.035)) * _semi(p)
+    body = tone(f) * np.exp(-t / 0.42)
+    x = np.tanh(3.0 * body) * 0.9
+    m = _n(0.012)
+    place(x, svf(noise(rng, m), 1800, 1) * env_ad(m, 0.0008, None, 4) * 0.25, 0)
+    return norm(fft_filter(x, lo=28, hi=6000, order=3), 0.95)
+
+
+def s_air_blast(rng, p):
+    """Party-horn style blast (original): two reedy saw voices a minor third apart, formant-shaped, scooped attack."""
+    d = float(_P(p, "dur", 0.9))
+    n = _n(d)
+    t = _t(n)
+    scoop = 2 ** ((-1.2 * np.exp(-t / 0.03) - 0.6 * np.clip((t - d + 0.12) / 0.12, 0, 1)) / 12)
+    s = _semi(p)
+    x = sum(tone(f * s * scoop * dt, wave_="saw") for f in (415.3, 493.9) for dt in (0.996, 1.004))
+    x = svf(x, 1250, 2) + 0.6 * svf(x, 2600, 3) + 0.2 * x
+    e = np.ones(n)
+    e[:_n(0.008)] = np.linspace(0, 1, _n(0.008))
+    e[-_n(0.07):] = np.linspace(1, 0, _n(0.07))
+    return norm(fft_filter(np.tanh(1.8 * x / 4) * e, lo=150, hi=7000, order=3), 0.6)
+
+
+def s_slowmo_whoosh(rng, p):
+    """Slow-motion drop: a whoosh and a tone sinking in pitch (placed by its start)."""
+    d = float(_P(p, "dur", 1.3))
+    n = _n(d)
+    fc = sweep(2200, 180, n)
+    x = svf(noise(rng, n), fc, 2.0) * 0.5 + 0.6 * tone(sweep(330 * _semi(p), 55, n), wave_="saw") * 0.4
+    x = fft_filter(x, hi=3500, order=3) + 0.5 * tone(sweep(90, 35, n))
+    return norm(x * hump(n, 0.2, 0.6), 0.6)
+
+
+def s_phone_buzz(rng, p):
+    out = np.zeros(_n(0.9))
+    for at in (0, 0.48):
+        n = _n(0.34)
+        f = 165 + 4 * np.sin(TAU * 9 * _t(n))
+        x = tone(f, wave_="saw") * (0.8 + 0.2 * (rng.random(n) > 0.5))
+        place(out, fft_filter(x, lo=90, hi=1100, order=3) * env_ad(n, 0.01, None, 0.3), _n(at))
+    return norm(out, 0.5)
+
+
+def s_treadmill(rng, p):
+    """Running machine (loopable): belt rumble, faint motor whine, alternating footfalls."""
+    n = _n(_P(p, "dur", 4.0))
+    L = n / SR
+    x = fft_filter(noise(rng, n), lo=40, hi=260, order=3) * 0.5
+    x += 0.04 * tone(round(1900 * L) / L, n)
+    steps = max(2, int(round(2.8 * L)))
+    for k in range(steps):
+        m = _n(0.09)
+        st = tone(sweep(110, 60, m)) * env_ad(m, 0.002, None, 5) + svf(noise(rng, m), 600, 1) * env_ad(m, 0.002, None, 8) * 0.4
+        place_wrap(x, st * (1.0 if k % 2 else 0.8), int(k * n / steps))
+    return norm(x, 0.4)
+
+
+def s_weights_clank(rng, p):
+    out = np.zeros(_n(0.6))
+    for i, at in enumerate((0, 0.03)):
+        n = _n(0.45)
+        f0 = rng.uniform(380, 460) * _semi(p)
+        x = sum(a * tone(f0 * r, n) * env_ad(n, 0.0008, dk) for r, a, dk in ((1, 1, 0.12), (2.32, 0.6, 0.07), (3.87, 0.4, 0.04), (5.1, 0.25, 0.02)))
+        x += tone(sweep(110, 60, n)) * env_ad(n, 0.001, 0.05) * 0.8
+        place(out, x * (1 if i == 0 else 0.6), _n(at))
+    return norm(fft_filter(out, hi=8000, order=3), 0.75)
+
+
+def _engine(rng, fire, n):
+    """Engine voice from a firing-rate curve: pulse train through a tracking low-pass, plus intake rumble."""
+    x = tone(fire, wave_="saw") + 0.6 * tone(fire * 0.5, wave_="square") + 0.3 * tone(fire * 2.0, wave_="saw")
+    x = svf(x, np.clip(fire * 6, 200, 2200), 0.9, "lp")
+    rum = fft_filter(noise(rng, n), lo=60, hi=500, order=3)
+    return x + 0.4 * rum * (0.6 + 0.4 * np.sin(TAU * np.cumsum(fire) / SR))
+
+
+def s_car_idle(rng, p):
+    n = _n(_P(p, "dur", 2.0))
+    L = n / SR
+    fire = np.full(n, round(31 * L) / L)
+    return norm(_engine(rng, fire, n), 0.35)
+
+
+def s_car_rev(rng, p):
+    """Idle blip up to a rev and back (placed by its start)."""
+    d = float(_P(p, "dur", 1.6))
+    n = _n(d)
+    u = np.linspace(0, 1, n)
+    fire = 30 + 95 * np.sin(np.pi * np.clip(u / 0.55, 0, 1)) ** 1.5 * (u < 0.55) + (u >= 0.55) * (30 + 95 * np.exp(-(u - 0.55) * 9))
+    x = _engine(rng, fire, n) * (0.5 + 0.5 * (fire - 30) / 95)
+    x[:_n(0.03)] *= np.linspace(0, 1, _n(0.03))
+    return norm(x * env_ad(n, 0.0, None, 0.3), 0.6)
+
+
+def s_door_slam(rng, p):
+    out = np.zeros(_n(0.6))
+    n = _n(0.5)
+    body = tone(sweep(95, 52, n)) * env_ad(n, 0.001, 0.09) + svf(noise(rng, n), 450, 1.0, "lp") * env_ad(n, 0.001, None, 9) * 1.4
+    place(out, np.tanh(1.8 * body), 0)
+    m = _n(0.025)
+    place(out, svf(noise(rng, m), 3000, 2.5) * env_ad(m, 0.001, None, 6) * 0.35, _n(0.004))
+    r = _n(0.2)
+    place(out, svf(noise(rng, r), 1700, 6) * np.abs(np.sin(TAU * 38 * _t(r))) * env_ad(r, 0.01, None, 3) * 0.12, _n(0.05))
+    return norm(fft_filter(out, hi=7000, order=3), 0.9)
+
+
+def _crowd(rng, d, voices, vowels, f0r, shape, rate=None, breath=0.15):
+    """Synthesized group vocal: each voice is a voiced saw (+ a little breath) through a vowel's formants, with its own
+    envelope `shape(rng, n)`; `rate` adds 'ha' pulses. Static FFT formants keep it fast; the sum is low-passed."""
+    n = _n(d)
+    out = np.zeros(n)
+    t = _t(n)
+    for k in range(voices):
+        f0 = rng.uniform(*f0r[k % len(f0r)])
+        f = f0 * (1 + 0.03 * np.sin(TAU * rng.uniform(4, 6) * t + rng.uniform(0, 6))) * (1 + rng.uniform(-0.12, 0.15) * t / d)
+        src = tone(f, wave_="saw") + breath * noise(rng, n)
+        env = shape(rng, n)
+        if rate:
+            r = rng.uniform(*rate)
+            ph = (t * r + rng.uniform(0, 1)) % 1.0
+            env = env * np.exp(-ph * 7) * (1 - np.exp(-ph * 120))
+        out += voice_filter(src * env, vowels[k % len(vowels)], rng.uniform(0.92, 1.12)) * rng.uniform(0.5, 1.0)
+    return fft_filter(out, lo=120, hi=3800, order=4)
+
+
+def s_crowd_gasp(rng, p):
+    def sh(rng, n):
+        o = _n(rng.uniform(0.0, 0.08))
+        e = np.zeros(n)
+        m = n - o
+        e[o:] = hump(m, rng.uniform(0.15, 0.3), 0.7)
+        return e
+    x = _crowd(rng, 0.9, 10, ["a", "o", "ae"], [(110, 160), (190, 280)], sh, breath=1.2)
+    return norm(x, 0.5)
+
+
+def s_crowd_cheer(rng, p):
+    d = float(_P(p, "dur", 2.2))
+
+    def sh(rng, n):
+        a = _n(rng.uniform(0.05, 0.25))
+        e = np.ones(n)
+        e[:a] = np.linspace(0, 1, a)
+        return e * env_ad(n, 0, None, 0.5)
+    x = _crowd(rng, d, 14, ["ae", "o", "e", "a"], [(110, 170), (200, 320)], sh, breath=0.3)
+    n = len(x)
+    claps = np.zeros(n)
+    tt = 0.05
+    while tt < d * 0.9:
+        m = _n(0.012)
+        place(claps, svf(noise(rng, m), rng.uniform(1100, 2200), 1.2) * env_ad(m, 0.001, None, 5) * rng.uniform(0.3, 1), _n(tt))
+        tt += rng.uniform(0.01, 0.05)
+    x = norm(x, 1) + 0.35 * fft_filter(claps, hi=5000, order=3) * env_ad(n, 0, None, 0.6)
+    return norm(x, 0.55)
+
+
+def s_crowd_laugh(rng, p):
+    d = float(_P(p, "dur", 2.0))
+
+    def sh(rng, n):
+        o = _n(rng.uniform(0, 0.15))
+        e = np.zeros(n)
+        e[o:] = env_ad(n - o, 0.03, None, 0.9)
+        return e
+    x = _crowd(rng, d, 10, ["a", "ae", "a", "e"], [(120, 170), (210, 330)], sh, rate=(4.2, 5.8), breath=0.5)
+    return norm(x, 0.55)
+
+
+def s_alarm_clock(rng, p):
+    """Digital alarm: bursts of four beeps (placed by its start)."""
+    d = float(_P(p, "dur", 2.0))
+    out = np.zeros(_n(d) + _n(0.1))
+    t = 0.0
+    f = 2050 * _semi(p)
+    while t < d:
+        for k in range(4):
+            place(out, _note(f, 0.07, "square", 0.002, None, 0.15, lp=6000), _n(t + k * 0.12))
+        t += 0.95
+    return norm(out, 0.45)
+
+
+def s_cash_counter(rng, p):
+    """Bill-counting machine: motor whir + a fast flutter of paper flicks (placed by its start)."""
+    d = float(_P(p, "dur", 1.4))
+    n = _n(d)
+    whir = fft_filter(tone(140, n, "saw"), hi=700, order=3) * 0.25
+    out = whir.copy()
+    t = 0.04
+    while t < d - 0.05:
+        m = _n(0.008)
+        place(out, svf(noise(rng, m), rng.uniform(2200, 3800), 1.5) * env_ad(m, 0.001, None, 4) * rng.uniform(0.5, 1), _n(t))
+        t += 1 / rng.uniform(24, 32)
+    e = np.ones(n)
+    e[:_n(0.04)] = np.linspace(0, 1, _n(0.04))
+    e[-_n(0.08):] = np.linspace(1, 0, _n(0.08))
+    return norm(fft_filter(out, hi=7000, order=3) * e, 0.5)
+
+
+def s_paper_flutter(rng, p):
+    """Bills thrown in the air: a swish then fluttering paper flaps (placed by its start)."""
+    d = float(_P(p, "dur", 1.1))
+    n = _n(d)
+    out = svf(noise(rng, n), sweep(800, 2400, n), 1.5) * hump(n, 0.1, 0.6) * 0.4
+    t = 0.05
+    while t < d * 0.95:
+        m = _n(rng.uniform(0.015, 0.03))
+        place(out, svf(noise(rng, m), rng.uniform(1200, 2600), 2) * hump(m, 0.3) * rng.uniform(0.2, 0.7) * (1 - t / d), _n(t))
+        t += rng.uniform(0.03, 0.08)
+    return norm(fft_filter(out, hi=5500, order=3), 0.45)
+
+
+def s_clasp(rng, p):
+    """Handshake: a soft palm clasp and a small pat."""
+    out = np.zeros(_n(0.3))
+    for at, a in ((0, 1.0), (0.13, 0.45)):
+        n = _n(0.08)
+        x = svf(noise(rng, n), 1100, 0.8) * env_ad(n, 0.0015, None, 8) + tone(sweep(170, 110, n)) * env_ad(n, 0.002, None, 6) * 0.6
+        place(out, x * a, _n(at))
+    return norm(fft_filter(out, hi=5000, order=3), 0.55)
+
+
+def s_mic_drop(rng, p):
+    """Mic hits the floor: knock, the PA's low thump, one small bounce."""
+    out = np.zeros(_n(1.1))
+    n = _n(0.05)
+    place(out, svf(noise(rng, n), 1500, 1.5) * env_ad(n, 0.001, None, 6) * 0.6 + tone(sweep(260, 140, n)) * env_ad(n, 0.001, None, 4) * 0.5, 0)
+    m = _n(1.0)
+    place(out, np.tanh(2.2 * tone(sweep(75, 40, m)) * env_ad(m, 0.003, 0.32)) * 0.9, _n(0.004))
+    place(out, svf(noise(rng, n), 1400, 1.5) * env_ad(n, 0.001, None, 6) * 0.2, _n(0.24))
+    return norm(fft_filter(out, lo=30, hi=6000, order=3), 0.9)
+
+
+def s_gleam(rng, p):
+    """Flex 'shine': a bright bell glint sliding up with a soft shimmer."""
+    n = _n(0.55)
+    f = sweep(2000, 3200, n) * _semi(p)
+    x = tone(f) * env_ad(n, 0.004, 0.16) + 0.4 * tone(f * 1.5) * env_ad(n, 0.004, 0.09)
+    x *= 0.8 + 0.2 * np.sin(TAU * 16 * _t(n))
+    return norm(fft_filter(x, hi=8000, order=3), 0.4)
+
+
 SOUNDS = {k[2:]: v for k, v in globals().items() if k.startswith("s_") and callable(v)}
 ALIASES = {"step": "footstep_soft", "footstep": "footstep_soft", "steps": "run_patter", "hit": "punch", "smack": "slap",
            "drop": "thud", "fall": "thud", "spring": "boing", "scratch": "record_scratch", "whistle_up": "slide_whistle_up",
@@ -678,11 +1223,36 @@ ALIASES = {"step": "footstep_soft", "footstep": "footstep_soft", "steps": "run_p
            "keyboard": "typing", "ding": "notification_ding", "notification": "notification_ding", "wrong": "buzzer_wrong",
            "buzzer": "buzzer_wrong", "correct": "ding_right", "right": "ding_right", "shutter": "camera_shutter",
            "photo": "camera_shutter", "tick": "counter_tick", "clock": "clock_tick", "room": "room_tone", "ambience": "room_tone",
-           "crowd": "crowd_murmur", "swoosh": "whoosh", "swish": "swish_small", "woosh": "whoosh", "poof": "pop", "bubble": "pop"}
+           "crowd": "crowd_murmur", "swoosh": "whoosh", "swish": "swish_small", "woosh": "whoosh", "poof": "pop", "bubble": "pop",
+           "airhorn": "air_blast", "horn": "air_blast", "big_boom": "impact_boom", "meme_boom": "impact_boom", "register": "cash_register",
+           "cha_ching": "cash_register", "coins": "coin_shower", "levelup": "level_up", "mission": "mission_card", "objective": "objective_ding",
+           "save": "save_chime", "pause": "pause_whoosh", "slowmo": "slowmo_whoosh", "slow_mo": "slowmo_whoosh", "vibrate": "phone_buzz",
+           "alarm": "alarm_clock", "money_counter": "cash_counter", "handshake": "clasp", "slam": "door_slam", "cheer": "crowd_cheer",
+           "laugh": "crowd_laugh", "engine": "car_idle", "rev": "car_rev", "flex": "gleam", "shine": "gleam", "bills": "paper_flutter",
+           "dialogue": "text_blips", "blips": "text_blips", "menu": "menu_move", "select": "menu_select", "back": "menu_back",
+           "loading": "loading_hum", "clank": "weights_clank", "weights": "weights_clank", "counter": "money_count"}
 BEDS = {"room_tone", "rain", "wind", "crowd_murmur", "clock_tick", "snore", "cricket"}
-ALIGN_START = BEDS | {"car_pass", "typing", "run_patter"}  # placed by their start, not their transient
+# ambience beds rendered as a seamless loop segment, tiled to length, RMS-levelled very low and ducked under speech
+LOOP_BEDS = {"room_tone", "rain", "wind", "crowd_murmur", "loading_hum", "treadmill", "car_idle"}
+BED_LEVEL = 0.035  # RMS of a bed at gain 1 (-29 dBFS); scene3d's crowd (0.22) lands near -42 dBFS before the master
+ALIGN_START = BEDS | LOOP_BEDS | {"car_pass", "typing", "run_patter", "money_count", "text_blips", "slowmo_whoosh", "car_rev",
+                                  "alarm_clock", "cash_counter", "paper_flutter", "crowd_cheer", "crowd_laugh", "crowd_gasp", "save_chime"}  # placed by their start
 # scene3d event kinds -> sounds (window.__sfxEvents from 46*-scene3d: {t, name, gain, kind, surface?, dur?})
 KIND_MAP = {"vehicle": "car_pass", "door": "door", "splash": "splash", "water": "splash", "gull": "squawk", "squawk": "squawk"}
+# HUD items (scene3d visual "hud": [{kind, cue|at, ...}]) -> (sound, gain)
+HUD_MAP = {"mission": ("mission_card", 0.6), "objective": ("objective_ding", 0.5), "money": ("money_count", 0.45),
+           "bar": ("bar_fill", 0.4), "dialogue": ("text_blips", 0.3), "loading": ("loading_hum", 0.6), "location": ("menu_select", 0.4),
+           "pause": ("pause_whoosh", 0.5), "complete": ("level_up", 0.55), "passed": ("level_up", 0.55), "level_up": ("level_up", 0.55),
+           "fail": ("fail_buzzer", 0.5), "failed": ("fail_buzzer", 0.5), "save": ("save_chime", 0.45), "menu": ("menu_move", 0.4),
+           "xp": ("bar_fill", 0.4), "notification": ("phone_buzz", 0.4)}
+# verbs in scene "actions" -> (sound, gain); sounds in ALIGN_START take the action's dur
+VERB_MAP = {"flex": ("gleam", 0.45), "lift": ("weights_clank", 0.55), "type": ("typing", 0.35), "count_money": ("cash_counter", 0.45),
+            "throw_money": ("paper_flutter", 0.5), "make_it_rain": ("paper_flutter", 0.5), "handshake": ("clasp", 0.55),
+            "drive": ("car_rev", 0.45), "mic_drop": ("mic_drop", 0.75), "slam": ("door_slam", 0.65), "alarm": ("alarm_clock", 0.4),
+            "freeze_frame": ("record_scratch", 0.65), "freeze": ("record_scratch", 0.65), "record_scratch": ("record_scratch", 0.65),
+            "treadmill": ("treadmill", 0.8), "run_treadmill": ("treadmill", 0.8), "slowmo": ("slowmo_whoosh", 0.55),
+            "slow_mo": ("slowmo_whoosh", 0.55), "airhorn": ("air_blast", 0.5), "boom": ("impact_boom", 0.7), "phone_buzz": ("phone_buzz", 0.4),
+            "camera": ("camera_shutter", 0.5), "photo": ("camera_shutter", 0.5)}
 
 
 def map_world(e):
@@ -692,6 +1262,12 @@ def map_world(e):
         return "footstep_" + e["surface"]
     if k == "bird" and nm in ("swish_small", "whoosh"):
         return "squawk"
+    if k == "hud":
+        h = str(e.get("hud") or nm).replace("hud_", "")
+        return HUD_MAP[h][0] if h in HUD_MAP else nm
+    if k in ("action", "verb"):
+        v = str(e.get("do") or nm)
+        return VERB_MAP[v][0] if v in VERB_MAP else nm
     return KIND_MAP.get(k, nm)
 
 
@@ -703,8 +1279,17 @@ def canon(name):
 _CACHE = {}
 
 
+def _clean(x, hi):
+    """Guard on every one-shot: steep low-pass (no broadband fizz), sub-25 Hz/DC removed. Zero-padded so the circular
+    FFT never wraps a tail in front of the transient."""
+    pad = 2048
+    y = fft_filter(np.concatenate([np.zeros(pad), x, np.zeros(pad)]), lo=25, hi=hi, order=4)
+    return y[pad:pad + len(x)]
+
+
 def synth(name, variant=0, **params):
-    """Deterministic render of one sound: same (name, variant, params) -> same samples."""
+    """Deterministic render of one sound: same (name, variant, params) -> same samples.
+    params: dur, pitch, ...; segn (loop beds: seamless period in samples); _style ('retro')."""
     nm = canon(name)
     if not nm:
         raise KeyError(f"unknown sound {name!r}")
@@ -712,11 +1297,29 @@ def synth(name, variant=0, **params):
     if key not in _CACHE:
         seed = int(hashlib.sha1(key.encode()).hexdigest()[:8], 16)
         params = dict(params)
-        if "pitch" not in params and int(variant):  # tonal sounds: variants are slightly detuned (+-0.6 semitone)
+        style = params.pop("_style", None)
+        segn = params.pop("segn", None)
+        if "pitch" not in params and int(variant) and nm not in LOOP_BEDS:  # tonal sounds: variants slightly detuned
             params["pitch"] = float(np.random.default_rng(seed ^ 0x5F5).uniform(-0.6, 0.6))
-        x = SOUNDS[nm](np.random.default_rng(seed), dict(params)).astype(np.float64)
-        x[:_n(0.0005)] *= np.linspace(0, 1, _n(0.0005))  # de-click edges
-        x[-_n(0.003):] *= np.linspace(1, 0, _n(0.003))
+        rng = np.random.default_rng(seed)
+        if segn:  # seamless loop segment: render a little long, fold the overshoot into the start, level by RMS
+            segn = int(segn)
+            params["dur"] = (segn + _n(0.3)) / SR
+            x = SOUNDS[nm](rng, params).astype(np.float64)
+            if len(x) < segn + _n(0.3):
+                x = np.pad(x, (0, segn + _n(0.3) - len(x)))
+            x = fft_filter(x, lo=30, hi=7000 if style == "retro" else 9000, order=4)
+            x = rms_norm(loopify(x, segn), BED_LEVEL)
+            x -= x.mean()
+        else:
+            x = SOUNDS[nm](rng, params).astype(np.float64)
+            pk0 = float(np.max(np.abs(x))) + 1e-12
+            x = _clean(x, 12000.0)
+            x *= min(1.0, pk0 / (float(np.max(np.abs(x))) + 1e-12), 0.95 / (float(np.max(np.abs(x))) + 1e-12))  # no filter overshoot
+            if style == "retro":
+                x = retro(x)
+            x[:_n(0.0005)] *= np.linspace(0, 1, _n(0.0005))  # de-click edges
+            x[-_n(0.003):] *= np.linspace(1, 0, _n(0.003))
         _CACHE[key] = x.astype(np.float32)
     return _CACHE[key]
 
@@ -808,6 +1411,109 @@ def _punch_time(spec, tl, cfg):
     return last[-1] if last else None
 
 
+def _num(v, d=None):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return d
+
+
+def _who_pitch(who):
+    """Stable per-character pitch offset (semitones) for dialogue blips."""
+    if not who:
+        return 0.0
+    return float(int(hashlib.sha1(str(who).lower().encode()).hexdigest()[:4], 16) % 11 - 5)
+
+
+def spec_events(spec, tl, words, skip_hud=(), skip_verbs=()):
+    """Auto events read from the spec itself: HUD items (scene visual/shot "hud") and verbs in scene/shot "actions".
+    Defensive: unknown kinds/verbs, missing cues or odd fields are skipped silently."""
+    out = []
+    for i, sc in enumerate(spec.get("scenes", [])):
+        if i >= len(tl["scenes"]) or not isinstance(sc, dict):
+            continue
+        st = tl["scenes"][i]
+        v = sc.get("visual") if isinstance(sc.get("visual"), dict) else {}
+        shots = [s for s in (v.get("shots") or []) if isinstance(s, dict)]
+
+        def when(item, parent=None):
+            if not isinstance(item, dict):
+                return st["start"]
+            if _num(item.get("at")) is not None:
+                return st["start"] + float(item["at"])
+            if _num(item.get("t")) is not None:
+                return st["start"] + float(item["t"])
+            c = item.get("cue")
+            if c is not None:
+                return _resolve({"cue": c, "offset": item.get("offset", 0)}, st, words)
+            return when(parent) if parent is not None else st["start"]
+
+        def dur_of(item, d):
+            x = item.get("dur") if isinstance(item, dict) else None
+            if x == "loop":
+                return float(st["dur"])
+            return _num(x, d)
+
+        def add(t, name, gain, params=None, item=None):
+            if t is None or not (st["start"] - 0.05 <= t <= st["start"] + st["dur"] + 0.05):
+                return
+            g = _num((item or {}).get("gain"), gain) if isinstance(item, dict) else gain
+            out.append({"t": t, "name": name, "gain": g, "params": params or {}, "src": "auto", "kind": "spec", "scene": i})
+
+        # HUD
+        if i not in skip_hud:
+            huds = []
+            for src, parent in [(v.get("hud"), None), (sc.get("hud"), None)] + [(s.get("hud"), s) for s in shots]:
+                for h in (src if isinstance(src, list) else [src] if isinstance(src, dict) else []):
+                    if isinstance(h, dict):
+                        huds.append((h, parent))
+            for h, parent in huds:
+                kind = str(h.get("kind") or h.get("type") or "").lower()
+                if h.get("sfx") is False or kind not in HUD_MAP and not isinstance(h.get("sfx"), str):
+                    continue
+                t = when(h, parent)
+                if isinstance(h.get("sfx"), str):
+                    add(t, h["sfx"], 0.5, item=h)
+                    continue
+                nm, g = HUD_MAP[kind]
+                if kind == "money":
+                    d = dur_of(h, 0.9)
+                    add(t, "money_count", g, {"dur": round(d, 2)}, h)
+                    if t is not None:
+                        add(t + d, "cash_register", 0.5, None, h)
+                elif kind in ("bar", "xp"):
+                    val, mx = _num(h.get("value", h.get("to"))), _num(h.get("max"), 1.0 if _num(h.get("value", h.get("to")), 0) <= 1 else 100.0)
+                    full = h.get("level_up") or (val is not None and mx and val >= mx)
+                    add(t, "level_up" if full else "bar_fill", 0.55 if full else g, None, h)
+                elif kind == "dialogue":
+                    txt = str(h.get("text") or "")
+                    d = dur_of(h, min(3.5, max(0.4, 0.045 * len(txt))))
+                    add(t, "text_blips", g, {"dur": round(d, 2), "pitch": _who_pitch(h.get("who") or h.get("name") or h.get("speaker"))}, h)
+                elif kind == "loading":
+                    add(t, nm, g, {"dur": round(dur_of(h, 2.0), 2)}, h)
+                else:
+                    add(t, nm, g, None, h)
+        # verbs
+        if i not in skip_verbs:
+            acts = [(a, None) for a in (v.get("actions") or []) if isinstance(a, dict)]
+            acts += [(a, s) for s in shots for a in (s.get("actions") or []) if isinstance(a, dict)]
+            for a, parent in acts:
+                verb = str(a.get("do") or "").lower().replace("-", "_").replace(" ", "_")
+                if verb not in VERB_MAP or a.get("sfx") is False:
+                    continue
+                nm, g = VERB_MAP[verb]
+                t = when(a, parent)
+                prm = {}
+                if nm in ALIGN_START:
+                    d = dur_of(a, None)
+                    if d is None and nm == "typing":
+                        d = 1.5
+                    if d is not None:
+                        prm["dur"] = round(min(d, st["dur"]), 2)
+                add(t, nm, g, prm, a)
+    return out
+
+
 def plan_events(spec, tl, auto=None):
     """All events [{t, name, gain, variant, params, src}] after the comedic-timing rules."""
     cfg = spec.get("sfx")
@@ -815,14 +1521,26 @@ def plan_events(spec, tl, auto=None):
     master = float(cfg_d.get("gain", 1.0))
     words = _words(tl)
     evs = []
+    use_auto = cfg_d.get("auto", True) is not False
     # automatic page events
-    if cfg_d.get("auto", True) and auto:
+    skip_hud, skip_verbs = set(), set()
+    if use_auto and auto:
         for e in auto:
             if e.get("name", "").startswith("_"):
                 continue
+            if e.get("kind") == "hud":
+                skip_hud.add(e.get("scene"))
+            if e.get("kind") in ("action", "verb"):
+                skip_verbs.add(e.get("scene"))
             nm = map_world(e)
-            prm = {"dur": round(float(e["dur"]), 2)} if e.get("dur") and canon(nm) in ALIGN_START | {"typing"} else {}
+            prm = {"dur": round(float(e["dur"]), 2)} if e.get("dur") and canon(nm) in ALIGN_START else {}
             evs.append({"t": float(e["t"]), "name": nm, "gain": float(e.get("gain", 1)) * (0.8 if nm == "squawk" else 1), "params": prm, "src": "auto", "kind": e.get("kind")})
+    # HUD items and verbs straight from the spec (when the page did not already emit them)
+    if use_auto:
+        try:
+            evs += spec_events(spec, tl, words, skip_hud, skip_verbs)
+        except Exception as ex:  # never break the bed on an odd spec
+            print(f"[sfx] spec events skipped ({type(ex).__name__}: {ex})", file=sys.stderr)
     # top-level list (video seconds)
     top = cfg if isinstance(cfg, list) else cfg_d.get("events", [])
     for e in top or []:
@@ -884,30 +1602,112 @@ def _params(e):
     return {k: e[k] for k in ("dur", "pitch") if k in e}
 
 
-def mix(events, total, bed=None, bed_gain=0.3):
+def bed_track(name, variant, n_len, loop_whole=False, style=None):
+    """A bed of n_len samples: one seamless segment (<= 8 s, or the whole length for a short loop video) tiled."""
+    if loop_whole and n_len <= _n(40):
+        L = n_len
+    else:
+        k = max(1, int(math.ceil(n_len / _n(8.0))))
+        L = int(math.ceil(n_len / k))
+    seg = synth(name, variant, segn=L, **({"_style": style} if style else {})).astype(np.float64)
+    reps = int(math.ceil(n_len / L))
+    return np.tile(seg, reps)[:n_len]
+
+
+def _sliding(x, w, fn):
+    pad = np.pad(x, (w, w), mode="edge")
+    return fn(np.lib.stride_tricks.sliding_window_view(pad, 2 * w + 1), axis=1)
+
+
+def duck_gains(n, fx, voice=None, vsr=24000, words=(), bed_db=-12.0, margin_db=-12.0):
+    """Per-sample gains (fx_gain, bed_gain). Beds dip bed_db while anyone speaks (30 ms attack, ~330 ms release).
+    One-shots are held at least `margin_db` under the voice's short-term level during words (look-ahead, so the
+    transient is caught), and untouched between words."""
+    F = 480
+    nf = n // F + 1
+    act = np.zeros(nf, bool)
+    Lv = None
+    if voice is not None and len(voice):
+        hop = vsr / 100.0
+        idx = (np.arange(nf) * hop).astype(int)
+        cs = np.concatenate([[0.0], np.cumsum(voice.astype(np.float64) ** 2)])
+        w = int(hop * 5)  # 100 ms window
+        a = np.clip(idx - w, 0, len(voice))
+        b = np.clip(idx + w, 0, len(voice))
+        Lv = np.sqrt((cs[b] - cs[a]) / np.maximum(b - a, 1))
+        loud = Lv[Lv > 1e-5]
+        ref = float(np.percentile(loud, 95)) if len(loud) else 0.0
+        act |= Lv > max(1e-3, ref * 0.05)
+    for s, e in words:
+        act[max(0, int(s * 100) - 3):max(0, min(nf, int(e * 100) + 5))] = True
+    if act.any():  # close syllable gaps < 150 ms so nothing pumps inside a phrase
+        act = _sliding(_sliding(act.astype(float), 7, np.max), 7, np.min) > 0.5
+    sm = np.empty(nf)
+    s = 0.0
+    for i in range(nf):
+        tg = 1.0 if act[i] else 0.0
+        s += (0.3 if tg > s else 0.03) * (tg - s)
+        sm[i] = s
+    gb = 1 - (1 - 10 ** (bed_db / 20)) * sm
+    # one-shots vs speech
+    cs = np.concatenate([[0.0], np.cumsum(fx ** 2)])
+    idx = np.arange(nf) * F
+    a = np.clip(idx - 2400, 0, n)
+    b = np.clip(idx + 2400, 0, n)
+    Ls = np.sqrt((cs[b] - cs[a]) / np.maximum(b - a, 1)) + 1e-9
+    Lref = (Lv[:nf] if len(Lv) >= nf else np.pad(Lv, (0, nf - len(Lv)))) if Lv is not None else np.full(nf, 0.12)
+    Lref = Lref * 10 ** (margin_db / 20)
+    g = np.where(act, np.minimum(1.0, Lref / Ls), 1.0)
+    g = _sliding(g, 5, np.min)
+    gs = np.empty(nf)
+    s = g[0]
+    for i in range(nf):
+        s = g[i] if g[i] < s else s + 0.15 * (g[i] - s)
+        gs[i] = s
+    pos = np.arange(n) / F
+    return np.interp(pos, np.arange(nf), gs), np.interp(pos, np.arange(nf), gb)
+
+
+def mix(events, total, bed=None, bed_gain=0.3, voice=None, vsr=24000, words=(), loop=False, style=None):
     n = _n(total)
-    buf = np.zeros(n + _n(2), np.float64)
+    fx = np.zeros(n + _n(4), np.float64)
+    beds = np.zeros(n, np.float64)
+    st = {"_style": style} if style else {}
     for e in events:
-        x = synth(e["name"], e.get("variant", 0), **e.get("params", {})).astype(np.float64)
-        i0 = int(round(e["t"] * SR)) - (0 if e["name"] in ALIGN_START else transient(x))
-        place(buf, x * e["gain"], i0)
+        nm = e["name"]
+        if nm in LOOP_BEDS:
+            t0 = max(0.0, e["t"])
+            d = float(e.get("params", {}).get("dur") or (total - t0))
+            i0, i1 = int(round(t0 * SR)), min(n, int(round((t0 + d) * SR)))
+            if i1 - i0 < _n(0.2):
+                continue
+            whole = loop and i0 <= _n(0.05) and i1 >= n - _n(0.05)
+            if whole:
+                i0, i1 = 0, n
+            x = bed_track(nm, e.get("variant", 0), i1 - i0, whole, style) * e["gain"]
+            if not whole:  # gentle edges (no step at a scene cut)
+                fi = _n(0.03) if i0 == 0 else _n(0.15)
+                fo = _n(0.2) if i1 < n else _n(0.03)
+                x[:fi] *= np.sin(np.linspace(0, math.pi / 2, fi)) ** 2
+                x[-fo:] *= np.cos(np.linspace(0, math.pi / 2, fo)) ** 2
+            beds[i0:i1] += x
+            continue
+        x = synth(nm, e.get("variant", 0), **e.get("params", {}), **st).astype(np.float64)
+        i0 = int(round(e["t"] * SR)) - (0 if nm in ALIGN_START else transient(x))
+        if loop:
+            place_wrap(fx[:n], x * e["gain"], i0)
+        else:
+            place(fx, x * e["gain"], i0)
     if bed:
         nm = canon(bed)
         if nm:
-            seg = synth(nm, 0, dur=8.0).astype(np.float64)
-            fade = _n(0.5)
-            reps = int(math.ceil(n / (len(seg) - fade))) + 1
-            loop = np.zeros(reps * len(seg))
-            for r in range(reps):  # cross-faded loop
-                s = seg.copy()
-                s[:fade] *= np.linspace(0, 1, fade)
-                s[-fade:] *= np.linspace(1, 0, fade)
-                place(loop, s, r * (len(seg) - fade))
-            buf[:n] += loop[:n] * bed_gain
-    buf = buf[:n]
-    # rule 3: no tails past the cut; short fade only on the very last 8 ms
-    k = min(n, _n(0.008))
-    buf[-k:] *= np.linspace(1, 0, k)
+            beds += bed_track(nm, 0, n, loop, style) * bed_gain
+    fx = fx[:n]
+    gfx, gbed = duck_gains(n, fx, voice, vsr, words)
+    buf = fx * gfx + beds * gbed
+    if not loop:  # rule 3: no tails past the cut; short fade only on the very last 8 ms (a loop must stay seamless)
+        k = min(n, _n(0.008))
+        buf[-k:] *= np.linspace(1, 0, k)
     # gentle peak control (effects sit under the voice): soft-knee above -3 dBFS
     lim = 0.7
     over = np.abs(buf) > lim
@@ -926,13 +1726,28 @@ def write_wav(path, x):
         w.writeframes(pcm.tobytes())
 
 
+def read_wav(path):
+    """(mono float array, rate) from a 16-bit PCM wav, or (None, 0)."""
+    try:
+        with wave.open(str(path), "rb") as w:
+            ch, sw, sr, nfr = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+            raw = w.readframes(nfr)
+        if sw != 2:
+            return None, 0
+        x = np.frombuffer(raw, "<i2").astype(np.float64) / 32768
+        return (x.reshape(-1, ch).mean(axis=1) if ch > 1 else x), sr
+    except Exception:
+        return None, 0
+
+
 def _project_dir(out_wav):
     p = Path(out_wav).resolve()
     return p.parent.parent if p.parent.name == "audio" else None
 
 
 def render_track(spec, timeline, out_wav, events=None):
-    """CORE hook: write the effects bed for `spec` on `timeline` to out_wav. Returns a summary dict (False = nothing)."""
+    """CORE hook: write the effects bed for `spec` on `timeline` to out_wav. Returns a summary dict (False = nothing).
+    Reads <project>/audio/voice.wav (when there) to keep effects under the speech."""
     pd = _project_dir(out_wav)
     if events is None:
         events = page_events(pd) if pd else []
@@ -941,9 +1756,12 @@ def render_track(spec, timeline, out_wav, events=None):
     bed = cfg.get("bed")
     if not evs and not bed:
         return False
-    buf = mix(evs, float(timeline["total"]), bed, float(cfg.get("bedGain", 0.3)))
+    voice, vsr = read_wav(pd / "audio" / "voice.wav") if pd else (None, 0)
+    words = [(w.get("s", c["start"]), w.get("e", c["end"])) for c in timeline.get("captions") or [] for w in c.get("words") or []]
+    style = cfg.get("style") if cfg.get("style") in ("retro",) else None
+    buf = mix(evs, float(timeline["total"]), bed, float(cfg.get("bedGain", 0.3)), voice, vsr, words, bool(spec.get("loop")), style)
     write_wav(out_wav, buf)
-    return {"events": len(evs), "punchline": pt, "peak": float(np.max(np.abs(buf))) if len(buf) else 0.0, "list": evs}
+    return {"events": len(evs), "punchline": pt, "peak": float(np.max(np.abs(buf))) if len(buf) else 0.0, "style": style, "list": evs}
 
 
 # ---------------------------------------------------------------- analysis + CLI
