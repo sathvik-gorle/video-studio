@@ -364,7 +364,8 @@ def keywords(text, n=6):
 
 
 def template_meta(spec, script):
-    title = spec.get("title") or "Untitled"
+    title = SECRETISH.sub("[removed]", spec.get("title") or "Untitled")
+    script = SECRETISH.sub(" ", script or "")
     sents = re.split(r"(?<=[.!?])\s+", script) if script else []
     hook = sents[0] if sents else title
     summary = " ".join(sents[:3]) if sents else (spec.get("description") or title)
@@ -394,10 +395,10 @@ def llm_meta(spec, script, log=print):
 
 def build_meta(pd, use_llm=True, log=print):
     spec = studio.load_spec(pd)
-    script = script_text(spec)
+    script = SECRETISH.sub(" ", script_text(spec) or "")
     base = template_meta(spec, script)
-    src_words = _words(" ".join([spec.get("title") or "", script, spec.get("description") or "",
-                                 " ".join(map(str, spec.get("tags") or []))]))
+    src_words = _words(SECRETISH.sub(" ", " ".join([spec.get("title") or "", script, spec.get("description") or "",
+                                                    " ".join(map(str, spec.get("tags") or []))])))
     gen = None
     if use_llm:
         try:
@@ -411,7 +412,7 @@ def build_meta(pd, use_llm=True, log=print):
             if isinstance(v, str) and v.strip() and _safe_field(v, src_words):
                 meta[k] = v.strip()
         tags = [re.sub(r"[^a-z0-9]", "", str(t).lower()) for t in (gen.get("hashtags") or [])]
-        tags = [t for t in tags if 2 < len(t) <= 30 and (t in src_words or t in GENERIC_TAGS)]
+        tags = [t for t in tags if 2 < len(t) <= 30 and not SECRETISH.search(t) and (t in src_words or t in GENERIC_TAGS)]
         if tags:
             meta["hashtags"] = tags[:8]
         meta["source"] = "llm+checked"
