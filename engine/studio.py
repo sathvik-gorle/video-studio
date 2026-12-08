@@ -1871,6 +1871,14 @@ def music_sections(tl, mood, seed):
     return secs
 
 
+def _tune_moods():
+    try:
+        import music_tunes
+        return set(music_tunes.TUNE_MOODS)
+    except Exception:
+        return set()
+
+
 def _music_off(m):
     return m in (False, None, "none", "off", "") or (isinstance(m, dict) and str(m.get("mood", "")).lower() in ("none", "off"))
 
@@ -1900,9 +1908,28 @@ def cmd_music(pd, spec=None):
             key_f.write_text(key)
         log("music: using", src); return dst
     mood = m.get("mood", "focus")
+    seed = int(hashlib.sha1(spec.get("title", "x").encode()).hexdigest()[:6], 16)
+    if mood in _tune_moods():  # an actual tune (melody, bass, light percussion) for comedy shorts: one piece, no sections
+        import music_tunes
+        loop = bool(m.get("loop") or spec.get("loop"))
+        try:
+            seed = int(m.get("seed", seed))
+        except (TypeError, ValueError):
+            pass
+        key = H("tune-1", mood, seed, total, loop, file_digest(Path(music_tunes.__file__)))
+        if dst.exists() and key_f.exists() and key_f.read_text() == key:
+            log(f"music: cached '{mood}' tune"); progress("music", 1, "music cached"); return dst
+        x = music_tunes.synth_tune(total, mood, seed, fade_in=0 if loop else 1.5, loop=loop)
+        tmp = ad / "music.part.flac"
+        ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(MSR), "-ac", "2", "-i", "-", "-c:a", "flac", str(tmp)],
+                              stdin=subprocess.PIPE)
+        ff.stdin.write((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()); ff.stdin.close()
+        if ff.wait() != 0:
+            die("music encode failed")
+        os.replace(tmp, dst); key_f.write_text(key); safe_rm(pd, ad / "music.wav")
+        log(f"music: '{mood}' tune, {total:.0f}s"); progress("music", 1, "music ready"); return dst
     if mood not in MOODS:
         log(f"  warning: unknown mood '{mood}', using focus"); mood = "focus"
-    seed = int(hashlib.sha1(spec.get("title", "x").encode()).hexdigest()[:6], 16)
     secs = music_sections(tl, mood, seed)
     key = H("synth-2", mood, seed, total, secs)
     if dst.exists() and key_f.exists() and key_f.read_text() == key:
@@ -2051,7 +2078,8 @@ def cmd_mix(pd, spec=None):
     music = pd / "audio" / "music.flac"
     m = spec.get("music", {"mood": "focus"})
     use_music = music.exists() and not _music_off(m)
-    mvol = float(m.get("volume", 0.16)) if isinstance(m, dict) else 0.16
+    tune = isinstance(m, dict) and m.get("mood") in _tune_moods()  # tunes sit closer to the voice and duck gently
+    mvol = float(m.get("volume", 0.36 if tune else 0.16)) if isinstance(m, dict) else 0.16
     total = tl["total"]
     slug = _slug(spec, pd)
     final = out / f"{slug}.mp4"
@@ -2059,7 +2087,7 @@ def cmd_mix(pd, spec=None):
     vkey = (pd / "render" / "video.key").read_text() if (pd / "render" / "video.key").exists() else str(video.stat().st_mtime_ns)
     mkey = (pd / "audio" / "music.key").read_text() if use_music and (pd / "audio" / "music.key").exists() else None
     sfx = sfx_track(pd, spec, tl)
-    key = H("mix-6", vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
+    key = H("mix-7", tune, vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
             (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None, meta.read_text(), total)
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
@@ -2077,7 +2105,7 @@ def cmd_mix(pd, spec=None):
             g = f"if(lt(t,{a:.3f}),1,if(lt(t,{b:.3f}),1-0.65*(t-{a:.3f})/{b - a:.3f},if(lt(t,{c:.3f}),0.35,if(lt(t,{d:.3f}),0.35+0.65*(t-{c:.3f})/{d - c:.3f},1))))"
             dip = f",volume='{g}':eval=frame"
         fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
-               f"[m][sc]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=800[md]")
+               f"[m][sc]sidechaincompress={'threshold=0.05:ratio=3:attack=30:release=300' if tune else 'threshold=0.03:ratio=6:attack=20:release=800'}[md]")
         beds.append("[md]")
     else:
         fc += "[v]"
