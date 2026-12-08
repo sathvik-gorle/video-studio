@@ -1,0 +1,6 @@
+Write the outline of a 3Blue1Brown-style animated math / computer-science short (vertical, about <<seconds>> seconds) about:
+<<<DATA <<topic>> DATA>>>
+Pick the ONE visual type that shows this idea best. Types, each with an example of its data:
+<<types>>
+Return: "type" (one of the types), "data" (the same fields as that type's example, with values for THIS topic; small numbers, at most 12 items in any list), "title" (2-6 words), "subtitle" (max 10 words), "hook" (at most 12 words: a question or a surprising claim, spoken immediately), "beats" (4-6 spoken sentences, at most 22 words each, that explain the idea step by step in the order the animation shows it), "ending" (one short line: a quiz question or the takeaway).
+Facts must be true. No real people, no brands.

@@ -28,8 +28,14 @@ FB_TAG_LESSONS = {
     "too long": "shorts: ran too long; aim for the low end of the style's length",
     "voice": "shorts: the voice didn't fit; try a different Kokoro voice for this style",
 }
-FAMILY_ORDER = {"lowpoly": 0, "entertainment": 1, "educational": 2}
-FAMILY_LABEL = {"lowpoly": "Low-poly", "entertainment": "For fun", "educational": "Educational"}
+FAMILY_ORDER = {"studio": -1, "lowpoly": 0, "entertainment": 1, "educational": 2}
+FAMILY_LABEL = {"studio": "Studio originals", "lowpoly": "Low-poly", "entertainment": "For fun", "educational": "Educational"}
+DIRECTOR_STYLES = ("duo", "inkstory", "mathshort")
+NAME_RE = re.compile(r"^[A-Z][a-z]{1,11}$")
+TOPIC_ID_RE = re.compile(r"^[a-z0-9_]{1,40}$")
+FORMAT_RE = re.compile(r"^[a-z0-9_]{1,24}$")
+MUSIC_RE = re.compile(r"^[a-z0-9_]{1,24}$")
+MAX_TOPICS = 10
 
 
 # ----------------------------------------------------------------------------- engine capabilities
@@ -44,7 +50,8 @@ def caps():
         return m.group(0) if m else ""
     fast = next((x for x in ("--fast", "--fast-model", "--quick") if x in f), None)
     prem = "--premise" in f
-    return {"installed": installed, "count": "--count" in f, "premise": prem,
+    return {"installed": installed, "count": "--count" in f, "premise": prem, "topic": "--topic" in f, "format": "--format" in f,
+            "host": "--host" in f and "--sidekick" in f, "music": "--music" in f,
             "premise_auto": prem and bool(re.search(r"\bauto\b", help_for("--premise"))),
             "series": "--series" in f, "style": "--style" in f, "look": "--look" in f, "cast": "--cast" in f,
             "seconds": "--seconds" in f, "fast": fast, "llm": "--llm" in f, "instructions": "--instructions" in f,
@@ -85,33 +92,103 @@ def looks():
     return []
 
 
-_ids = {"key": None, "ids": None}
+_ids = {"key": None, "ids": None, "director": [], "topics": None}
+_ids_lock = threading.Lock()
+ENGINE_INFO_CODE = """import json,sys; sys.path.insert(0, sys.argv[1]); from director import presets as p
+out = {"ids": sorted(p.short_ids())}
+try: out["director"] = p.director_styles(with_samples=True)
+except Exception as e: out["director"] = []; out["director_error"] = str(e)[:200]
+try:
+    from director.pipeline import math_api
+    M = math_api(); out["topics"] = M.topics() if M else None
+except Exception: out["topics"] = None
+print(json.dumps(out))"""
+
+
+def _engine_info():
+    """Ask the director (in the engine venv) which styles it accepts, the metadata of its own styles (duo / inkstory /
+    mathshort, with a real sample spec each) and the mathshort catalogue. Cached by the source files' mtimes."""
+    d = core.ENGINE / "director"
+    files = [d / "presets.py", d / "duo.py", d / "inkstory.py", d / "mathshort.py", d / "pipeline.py"] + sorted(core.RESEARCH.glob("*-presets.json"))
+    key = tuple((str(f), f.stat().st_mtime) for f in files if f.exists())
+    with _ids_lock:
+        if _ids["key"] == key:
+            return _ids
+        ids, director, topics = None, [], None
+        try:
+            r = subprocess.run([core.python_exe(), "-c", ENGINE_INFO_CODE, str(core.ENGINE)], capture_output=True, text=True, timeout=60,
+                               env=core.child_env(), cwd=str(core.HOME), stdin=subprocess.DEVNULL)
+            v = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+            ids = set(x for x in v.get("ids") or [] if isinstance(x, str)) if isinstance(v.get("ids"), list) else None
+            director = [x for x in v.get("director") or [] if isinstance(x, dict) and x.get("id") in DIRECTOR_STYLES]
+            topics = [t for t in v.get("topics") or [] if isinstance(t, dict) and TOPIC_ID_RE.match(str(t.get("id") or ""))] if isinstance(v.get("topics"), list) else None
+        except Exception:
+            ids = None
+        _ids.update(key=key, ids=ids, director=director, topics=topics)
+        return _ids
 
 
 def engine_style_ids():
     """The style ids `studio auto --style` accepts (the director's own presets.short_ids()), cached by file mtimes.
     None if it can't be asked — then every style is offered and the engine has the last word."""
-    files = [core.ENGINE / "director" / "presets.py"] + sorted(core.RESEARCH.glob("*-presets.json"))
-    key = tuple((str(f), f.stat().st_mtime) for f in files if f.exists())
-    if _ids["key"] == key:
-        return _ids["ids"]
-    code = ("import json,sys; sys.path.insert(0, sys.argv[1]); from director import presets as p; "
-            "print(json.dumps(sorted(p.short_ids())))")
-    ids = None
-    try:
-        r = subprocess.run([core.python_exe(), "-c", code, str(core.ENGINE)], capture_output=True, text=True, timeout=30,
-                           env=core.child_env(), cwd=str(core.HOME), stdin=subprocess.DEVNULL)
-        v = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else None
-        ids = set(x for x in v if isinstance(x, str)) if isinstance(v, list) else None
-    except Exception:
-        ids = None
-    _ids.update(key=key, ids=ids)
-    return ids
+    return _engine_info()["ids"]
+
+
+def math_topics(series=None):
+    """The mathshort catalogue with `used` flags (history, or the series' episodes when a series is given) and the
+    next unused ids in the order the director walks them (areas alternating)."""
+    cat = _engine_info()["topics"]
+    if cat is None:
+        return {"available": False, "topics": [], "next": []}
+    hist = core.read_json(core.HOME / "history" / "mathshort.json", []) or []
+    used_h = {}
+    for x in hist if isinstance(hist, list) else []:
+        if isinstance(x, dict) and isinstance(x.get("math_id"), str):
+            used_h[x["math_id"]] = used_h.get(x["math_id"], 0) + 1
+    used = set(used_h)
+    if series:
+        try:
+            b = core.read_json(_series_file(series), {}) or {}
+            used = {e.get("math_id") for e in b.get("episodes") or [] if isinstance(e, dict) and e.get("math_id")}
+        except core.PathError:
+            used = set()
+    by, order = {}, []
+    for t in cat:
+        by.setdefault(t.get("area"), []).append(t["id"])
+    while any(by.values()):
+        for a in list(by):
+            if by[a]:
+                order.append(by[a].pop(0))
+    out = [{"id": t["id"], "title": str(t.get("title") or t["id"])[:80], "area": str(t.get("area") or "")[:40], "type": str(t.get("type") or "")[:20],
+            "summary": str(t.get("summary") or "")[:160], "used": t["id"] in used, "times": used_h.get(t["id"], 0)} for t in cat]
+    return {"available": True, "topics": out, "next": [i for i in order if i not in used]}
+
+
+def _director_style(m, accepted):
+    sid = m["id"]
+    out = {"id": sid, "family": "studio", "family_label": FAMILY_LABEL["studio"], "name": str(m.get("name") or sid)[:80],
+           "pitch": str(m.get("pitch") or "")[:400], "length_s": m.get("length_s") if isinstance(m.get("length_s"), list) else None,
+           "look": str(m.get("look") or "")[:160], "look_id": None, "seeds": [str(x)[:MAX_PREMISE] for x in m.get("seeds") or [] if isinstance(x, str)][:12],
+           "voice": m.get("voice") if VOICE_RE.match(str(m.get("voice") or "")) else None, "speed": None, "cast_voices": [],
+           "default_seconds": m.get("default_seconds") if isinstance(m.get("default_seconds"), (int, float)) else None,
+           "sample_set": None, "hud": "", "cast_count": None, "theme": m.get("theme") if isinstance(m.get("theme"), str) else None,
+           "scene3d": bool(m.get("scene3d")), "premise_needed": False, "director_style": True,
+           "accepted": bool(m.get("available", True)) and (accepted is None or sid in accepted), "why": str(m.get("why") or "")[:200],
+           "options": [x for x in m.get("options") or [] if isinstance(x, str)], "needs_sources": bool(m.get("needs_sources")),
+           "formats": [{"id": f["id"], "title": str(f.get("title") or f["id"])[:40]} for f in m.get("formats") or [] if isinstance(f, dict) and FORMAT_RE.match(str(f.get("id") or ""))],
+           "hosts": [x for x in m.get("hosts") or [] if isinstance(x, str) and NAME_RE.match(x)],
+           "sidekicks": [x for x in m.get("sidekicks") or [] if isinstance(x, str) and NAME_RE.match(x)]}
+    if isinstance(m.get("sample"), dict):
+        out["sample"] = m["sample"]
+    return out
 
 
 def styles():
     out = []
-    accepted = engine_style_ids()
+    info = _engine_info()
+    accepted = info["ids"]
+    for m in info["director"]:
+        out.append(_director_style(m, accepted))
     lk = set(looks())
     for fam, fn in (("lowpoly", "lowpoly-presets.json"), ("entertainment", "shorts-entertainment-presets.json"),
                     ("educational", "shorts-presets.json")):
@@ -409,7 +486,11 @@ def plan(d, voices_known=None, directors=None, dry=False):
     if not st:
         raise Bad("pick a style")
     if not st["accepted"]:
+        if st.get("director_style"):
+            raise Bad(f"{st['name']} isn't available in the engine yet" + (f" ({st['why']})" if st.get("why") else ""))
         raise Bad("the engine doesn't know the low-poly presets yet (waiting on the director update)")
+    if st.get("director_style"):
+        return plan_director(d, st, c, voices_known, directors)
     try:
         count = int(d.get("count") or 1)
     except (TypeError, ValueError):
@@ -529,6 +610,116 @@ def plan(d, voices_known=None, directors=None, dry=False):
         items.append({"i": i, "premise": None if prem == "auto" else prem, "project": slug, "argv": argv})
     return {"mode": "app", "argvs": [it["argv"] for it in items], "items": items, "count": count, "style": st,
             "series": series, "look": look, "notes": notes, "display": [_display(a) for a in (it["argv"] for it in items)]}
+
+
+def plan_director(d, st, c, voices_known=None, directors=None):
+    """duo / inkstory / mathshort: always one engine run (`--count N`), so the director's variety guard sees the whole batch.
+    Every value is checked against an allowlist or a strict regex; topics are single argv elements that never start with -."""
+    if not c.get("topic"):
+        raise Bad("this engine has no --topic yet (waiting on the director update)")
+    sid = st["id"]
+    try:
+        count = int(d.get("count") or 1)
+    except (TypeError, ValueError):
+        raise Bad("bad count")
+    if not 1 <= count <= MAX_COUNT:
+        raise Bad(f"count must be 1–{MAX_COUNT}")
+    surprise = bool(d.get("surprise"))
+    topics = []
+    if sid == "mathshort":
+        ids = d.get("math_topics") or []
+        if not isinstance(ids, list) or len(ids) > MAX_COUNT:
+            raise Bad(f"pick up to {MAX_COUNT} topics")
+        known = {t["id"] for t in math_topics()["topics"]}
+        for t in ids:
+            if not isinstance(t, str) or not TOPIC_ID_RE.match(t) or (known and t not in known):
+                raise Bad("unknown math topic")
+        topics = list(dict.fromkeys(ids))
+    raw = d.get("premises")
+    if isinstance(raw, str):
+        raw = raw.split("\n")
+    if not isinstance(raw, list):
+        raw = []
+    free = [_clean_line(p, MAX_PREMISE + 1) for p in raw[:MAX_TOPICS + 1] if isinstance(p, str)]
+    free = [p for p in free if p]
+    if len(free) > MAX_TOPICS or any(len(p) > MAX_PREMISE for p in free):
+        raise Bad(f"up to {MAX_TOPICS} topics of {MAX_PREMISE} characters each")
+    topics += free
+    if len(topics) > MAX_COUNT:
+        raise Bad(f"up to {MAX_COUNT} topics per batch")
+    if surprise or not topics:
+        topics = ["auto"] if not topics else topics
+    if topics != ["auto"] and (len(topics) > 1 or sid == "mathshort" and len(topics) == 1 and count == 1):
+        count = len(topics)  # one short per topic
+    seconds = d.get("seconds")
+    try:
+        seconds = int(seconds) if seconds not in (None, "") else None
+    except (TypeError, ValueError):
+        raise Bad("bad length")
+    if seconds is not None and not 15 <= seconds <= 180:
+        raise Bad("length must be 15–180 s")
+    series = d.get("series") or None
+    if series is not None and (not isinstance(series, str) or not SERIES_RE.match(series)):
+        raise Bad("series names are lowercase letters, digits, - and _ (max 48), not starting with -")
+    fmt = d.get("format") or None
+    host = d.get("host") or None
+    side = d.get("sidekick") or None
+    if sid != "duo" and (fmt or host or side):
+        raise Bad("format, host and sidekick are duo options")
+    if fmt is not None and (not isinstance(fmt, str) or fmt not in {f["id"] for f in st.get("formats") or []}):
+        raise Bad("unknown format")
+    for nm in (host, side):
+        if nm is not None and (not isinstance(nm, str) or not NAME_RE.match(nm)):
+            raise Bad("names are one capitalised word of letters (e.g. Maya), 2–12 characters")
+    if host and side and host == side:
+        raise Bad("the host and the sidekick need different names")
+    voice = d.get("voice") or None
+    if voice is not None and sid != "duo":
+        known = set(voices_known or [])
+        if not isinstance(voice, str) or not VOICE_RE.match(voice) or (known and voice not in known):
+            raise Bad("unknown Kokoro voice")
+    music = d.get("music") or None
+    if music is not None and (not isinstance(music, str) or not MUSIC_RE.match(music)):
+        raise Bad("bad music mood")
+    llm = d.get("director") or "local"
+    if llm not in ("local", "claude"):
+        raise Bad("bad director")
+    if llm == "claude" and directors is not None and not directors.get("claude", {}).get("ok"):
+        raise Bad("Claude isn't available on this Mac")
+    label = topics[0] if topics != ["auto"] else f"{st['name']} short"
+    argv = ["auto", _argsafe(label), "--mode", "short", "--style", sid, "--count", str(count)]
+    for t in topics:
+        argv += ["--topic", _argsafe(t)]
+    if seconds and c["seconds"]:
+        argv += ["--seconds", str(seconds)]
+    if fmt and c.get("format"):
+        argv += ["--format", fmt]
+    if host and c.get("host"):
+        argv += ["--host", host]
+    if side and c.get("host"):
+        argv += ["--sidekick", side]
+    if voice and c["voice"] and sid != "duo":
+        argv += ["--voice", voice]
+    if music and c.get("music"):
+        argv += ["--music", music]
+    if series and c["series"]:
+        argv += ["--series", series]
+    if c["llm"] and sid != "mathshort":
+        argv += ["--llm", llm]
+    if bool(d.get("fast")) and c["fast"] and sid != "mathshort":
+        argv += [c["fast"]]
+    notes = []
+    if sid == "inkstory":
+        notes.append("Sources are looked up first (Wikipedia + web); a topic with no sources is refused, never invented.")
+    if sid == "mathshort" and topics == ["auto"]:
+        notes.append("Walks the catalogue in order, skipping topics already made" + (" in this series." if series else "."))
+    if sid == "duo" and not fmt:
+        notes.append("Formats rotate across the batch (least used first).")
+    items = [{"i": i, "premise": None if topics == ["auto"] else topics[min(i, len(topics) - 1)]} for i in range(count)]
+    # a retry of one item can only be "one more like this" when the topics were picked by the director
+    template = [a for k, a in enumerate(argv) if a != "--count" and (k == 0 or argv[k - 1] != "--count")] if topics == ["auto"] else None
+    return {"mode": "engine", "argvs": [argv], "template": template, "items": items, "count": count, "style": st, "series": series,
+            "look": None, "notes": notes, "display": [_display(argv)]}
 
 
 _reserved = set()

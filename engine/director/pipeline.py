@@ -1312,3 +1312,1146 @@ TYPE_NOTES = {
     "cards": "items: 2-5 cards, each with an emoji icon, a 1-3 word title and a short text.",
     "timeline": "events: 2-6 with date, title, short text, in order.",
 }
+
+
+# =============================================================================================================================
+# Style shorts: duo (host + robot sidekick), inkstory (sourced true story, ink cartoon), mathshort (animated math / CS).
+# The local model writes only an OUTLINE (schema-constrained, fenced data in, JSON out); everything here validates and repairs
+# it deterministically, then the style's own make_spec builds video.json, which goes through validate.secure_spec like every
+# other style. Same [[progress]] / [[item]] / [[done]] protocol, director.series and director/caption.json as the low-poly
+# director (lowpoly.py), whose history / series / music helpers are reused.
+# =============================================================================================================================
+STYLE_SHORTS = ("duo", "inkstory", "mathshort")
+DUO_WPS = 2.75        # measured: the hash-table demo, 85 words -> 30.7 s
+INK_WPS = 3.5
+_CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f​-‏ -‮⁦-⁩﻿]")
+_URL = re.compile(r"\b(?:https?|ftp|file|javascript|vbscript|data)\s*:\S*|\bwww\.\S+", re.I)
+_PATH = re.compile(r"(?:^|(?<=\s))(?:\.{1,2}/|~/|/)(?:[\w.\-]+/)*[\w.\-]*|\b[A-Za-z]:\\\S*|\b[\w\-]+\.(?:json|js|mjs|py|sh|bash|zsh|html?|exe|bat|mp4|png|jpe?g|txt|env|plist)\b", re.I)
+_TAG = re.compile(r"<\s*/?\s*[A-Za-z!?][^>]{0,300}>|&(?:[a-z]+|#\d+);", re.I)
+_STAGEDIR = re.compile(r"\*[^*]{0,80}\*|\([^)]{0,120}\)|\[[^\]]{0,120}\]|\{[^}]{0,200}\}")
+_EMOJI = re.compile(r"[\U0001F000-\U0001FAFF☀-➿️‍]")
+_JUNK = re.compile(r"[<>{}\[\]`\\|$^~=#@*_]")
+VOICE_ID = re.compile(r"^[a-z]{2}_[a-z]+$", re.I)
+NAME_RE = re.compile(r"^[A-Z][a-z]{1,11}(?: Bot)?$")
+BRANDS = {w.lower() for w in """iPhone iPad MacBook Google Android YouTube Gmail Microsoft Xbox Amazon Facebook Instagram WhatsApp TikTok ByteDance Snapchat
+Twitter Tesla SpaceX Netflix Disney Pixar Nintendo Pokemon Pokémon PlayStation Samsung Huawei Xiaomi OpenAI ChatGPT Anthropic Copilot Nvidia AMD Uber
+Lyft Airbnb Spotify Walmart Costco IKEA Starbucks McDonald's McDonalds KFC Coca-Cola Pepsi Nike Adidas Gucci Rolex Ferrari Lamborghini Porsche BMW
+Toyota Boeing Airbus Roblox LEGO Minecraft Fortnite Reddit Twitch LinkedIn PayPal Venmo Mastercard Bitcoin Dogecoin Robinhood Shein Temu Duolingo""".split()}
+BRANDS_CAP = set("""Apple Mac Windows Alexa Kindle Meta Threads Claude Gemini Intel Mario Marvel Target Burger Coke Ford Discord Zoom Slack Visa Ethereum
+Alphabet Sony Oreo Lexus Jeep Dove Shell""".split())  # ordinary words too: a brand only when capitalised
+PEOPLE = {w.lower() for w in """Musk Bezos Zuckerberg Gates Jobs Cook Pichai Altman Nadella Buffett Trump Biden Obama Putin Xi Modi Sunak Starmer Macron Merkel
+Swift Beyonce Beyoncé Kardashian Drake Rihanna Bieber Ronaldo Messi LeBron Jordan Oprah MrBeast Rogan Tate Kanye Ye Einstein Newton Tesla Edison Hawking
+Feynman Curie Darwin Shakespeare Napoleon Hitler Stalin""".split()} - {"tesla", "jordan", "cook", "jobs", "gates", "swift", "ye", "xi"}
+PEOPLE_FULL = re.compile(r"\b(?:Elon Musk|Jeff Bezos|Mark Zuckerberg|Bill Gates|Steve Jobs|Tim Cook|Taylor Swift|Michael Jordan|Nikola Tesla|Albert Einstein|"
+                         r"Isaac Newton|Donald Trump|Joe Biden|Barack Obama|Xi Jinping|Kim Kardashian|Kanye West)\b", re.I)
+TITLED = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Professor|President|Senator|Governor|King|Queen|Prince|Princess|Sir|Lady|CEO|Pope)\.?\s+[A-Z][a-z]+")
+PROTECTED = re.compile(
+    r"\b(?:muslims?|islam\w*|christians?|christianity|jews?|jewish|judaism|hindus?|hinduism|buddhists?|sikhs?|catholics?|mormons?|atheists?|"
+    r"black people|white people|brown people|asians?|africans?|mexicans?|latinos?|latinas?|hispanics?|arabs?|gypsy|gypsies|immigrants?|refugees?|"
+    r"gays?|lesbians?|trans(?:gender)?|queers?|disabled|autistic|retard\w*|cripple\w*|midgets?|"
+    r"(?:women|men|girls|boys|old people|boomers|millennials)\s+(?:are|always|never|can't|cannot|just)|"
+    r"(?:chinese|indian|french|german|american|british|russian|japanese|korean|italian|irish|polish|nigerian)\s+(?:people|guys|folks|are|always|never))\b", re.I)
+GREETING = re.compile(r"^\s*(?:hey\b|hi\b|hello\b|welcome\b|what'?s up\b|today\b|in this (?:video|short)\b|so,|okay\b|ok\b|alright\b|let'?s (?:talk|dive|look)\b|"
+                      r"let me\b|did you know\b|have you ever wondered\b|ever wondered\b|quick question\b)", re.I)
+CLAIM = re.compile(r"\d|%|\b(?:never|nobody|no one|nothing|every|everyone|everything|always|actually|wrong|myth|secret|most|only|least|fastest|slowest|"
+                   r"biggest|smallest|first|last|impossible|lie|lies|lying|truth|really|billion|million|thousand|hundred|half|twice|times|zero|"
+                   r"faster|slower|hotter|colder|heavier|lighter|more|less|melted|exploded|broke|backwards|instantly)\b", re.I)
+
+
+def _w(s):
+    return re.findall(r"[A-Za-z0-9'’%$.-]+", str(s or ""))
+
+
+def spoken(s, max_words=None):
+    """Model-written text -> a safe spoken line: no markup, links, paths, stage directions, control chars or emoji."""
+    if isinstance(s, (dict, list, tuple)) or s is None:
+        return ""
+    s = _CTRL.sub(" ", str(s)[:2000])
+    s = _TAG.sub(" ", s)
+    s = _URL.sub(" ", s)
+    s = _PATH.sub(" ", s)
+    s = _STAGEDIR.sub(" ", s)
+    s = _EMOJI.sub("", s)
+    s = re.sub(r"^\s*(?:host|sidekick|narrator|[A-Z][a-z]{1,11})\s*:\s+", "", s)  # "Maya: ..." speaker prefixes
+    s = _JUNK.sub(" ", s)
+    s = re.sub(r"\s+", " ", s).strip(" -–—,;:")
+    if not re.search(r"[A-Za-z]", s):
+        return ""
+    s = V.clean_say(s)
+    if max_words:
+        s = clip_sentence(s, max_words)
+    return s
+
+
+def clip_sentence(s, n):
+    """At most n words, cut at the last sentence end that fits, else at n words (then a full stop)."""
+    w = s.split()
+    if len(w) <= n:
+        return s
+    head = " ".join(w[:n])
+    m = list(re.finditer(r"[.!?](?=\s|$)", head))
+    if m and len(head[:m[-1].end()].split()) >= max(3, n // 2):
+        return head[:m[-1].end()]
+    return V.clip_words(head, n).rstrip(",;:—- ") + "."
+
+
+def text_flags(s, allow=(), people_in_source=()):
+    """What a model-written line may not carry (each item is fed back to the model in a repair round)."""
+    s = str(s or "") if not isinstance(s, (dict, list)) else ""
+    out = []
+    if len(s) > 400:
+        out.append("is far too long")
+    if _TAG.search(s) or re.search(r"[<>{}`\\]", s):
+        out.append("contains markup or code characters")
+    if _URL.search(s):
+        out.append("contains a link")
+    if _PATH.search(s):
+        out.append("contains a file name or path")
+    if any(VOICE_ID.match(t) for t in re.findall(r"[A-Za-z]{2}_[A-Za-z]+", s)):
+        out.append("contains an internal id")
+    low = {t.lower().strip("'’.") for t in re.findall(r"[A-Za-z][A-Za-z'’.\-]+", s)}
+    allow_l = {a.lower() for a in allow}
+    caps = {t.strip("'’.") for t in re.findall(r"(?<![.!?]\s)(?<!^)\b[A-Z][a-z]+", s)}
+    b = sorted(((low & BRANDS) | {c.lower() for c in caps & BRANDS_CAP}) - allow_l)
+    if b:
+        out.append("names a brand/company/product (" + ", ".join(b[:3]) + "): use a generic description")
+    p = sorted((low & PEOPLE) - allow_l)
+    m = PEOPLE_FULL.search(s) or TITLED.search(s)
+    if p or m:
+        out.append("names a real person (" + (", ".join(p[:2]) or m.group(0)) + "): use a role instead")
+    for nm in people_in_source:
+        if nm and re.search(r"\b" + re.escape(nm) + r"\b", s) and nm.lower() not in allow_l:
+            out.append(f"names a real person from the source ({nm}): use their role instead")
+            break
+    if PROTECTED.search(s):
+        out.append("mentions a group of people (religion, ethnicity, nationality, gender, sexuality or disability): leave groups out")
+    return out
+
+
+def scrub(s, people_in_source=()):
+    """Last-resort deterministic repair after the model's repair rounds: brands and real names become generic words."""
+    s = PEOPLE_FULL.sub("someone", s)
+    s = TITLED.sub("someone", s)
+    for nm in sorted(people_in_source, key=len, reverse=True):
+        if nm:
+            s = re.sub(r"\b" + re.escape(nm) + r"\b", "someone", s)
+    toks = re.split(r"(\s+)", s)
+    out = []
+    for t in toks:
+        k = t.lower().strip("'’.,!?;:")
+        if k in BRANDS:
+            t = re.sub(re.escape(t.strip(".,!?;:")), "a big company", t)
+        elif k in PEOPLE:
+            t = re.sub(re.escape(t.strip(".,!?;:")), "someone", t)
+        out.append(t)
+    return "".join(out)
+
+
+def hook_problems(say):
+    w = say.split()
+    p = []
+    if len(w) > 12:
+        p.append(f"line 1 is the hook: at most 12 words (it has {len(w)})")
+    if GREETING.match(say):
+        p.append("the hook must start the topic immediately: no greeting, no 'today', no 'did you know'")
+    if "?" not in say and not CLAIM.search(say):
+        p.append("the hook must ask a sharp question or state a specific, surprising claim")
+    return p
+
+
+def fix_hook(say):
+    """Deterministic last resort: drop a greeting, keep the first sentence/question, at most 12 words."""
+    s = GREETING.sub("", say).strip(" ,.!-")
+    s = s[:1].upper() + s[1:] if s else say
+    first = re.split(r"(?<=[.!?])\s+", s)[0]
+    s = clip_sentence(first, 12)
+    if "?" not in s and not CLAIM.search(s):
+        s = s.rstrip(".!") + "? Really?"
+        s = clip_sentence(s, 12)
+    return s
+
+
+def name_ok(n):
+    """A character name: one capitalised word (letters), not a voice id, a brand or a real person."""
+    return isinstance(n, str) and bool(NAME_RE.match(n)) and n.lower() not in BRANDS and n.lower() not in PEOPLE and not VOICE_ID.match(n)
+
+
+def _sim(a, b):
+    from .feedback import similar
+    return similar(a or "", b or "")
+
+
+def near_dup(x, others, thr=0.5):
+    return any(_sim(x, o) >= thr for o in others if o)
+
+
+# ---------------------------------------------------------------------------------------------------- duo outline
+DUO_EXTRA = [
+    {"who": "sidekick", "beat": "asks the sharp follow-up question a viewer would ask next", "emote": "thinking", "icon": "question"},
+    {"who": "host", "beat": "answers with one concrete example or number", "emote": "neutral", "gesture": "palms"},
+    {"who": "sidekick", "beat": "tries to apply it and gets it slightly wrong", "emote": "smug", "icon": "idea"},
+    {"who": "host", "beat": "corrects it: the common mistake people make", "emote": "skeptical", "gesture": "point", "sticker": {"text": "MISTAKE", "tone": "warning"}},
+    {"who": "sidekick", "beat": "asks where this shows up in real life", "emote": "confused", "icon": "question"},
+    {"who": "host", "beat": "one specific real-world use", "emote": "happy", "gesture": "palms", "sticker": {"text": "REAL LIFE", "tone": "fact"}},
+]
+DUO_ROTATE = ["myth_vs_fact", "is_it_true", "eli5", "three_reasons", "quiz_bot", "hot_take"]  # news_30s needs current sources: only on request
+
+
+def duo_beats(fmt, seconds):
+    """The format's beats, plus real extra beats (follow-up, example, mistake, real use) inserted before the takeaway when
+    the target length needs them; >= 61 s always gets at least four."""
+    from . import duo
+    base = [dict(b) for b in duo.FORMATS[fmt]["beats"]]
+    want = round(float(seconds) * DUO_WPS / 11.5)
+    k = max(0, min(len(DUO_EXTRA), want - len(base)))
+    if seconds >= 61:
+        k = max(k, 4)
+    return base[:-1] + [dict(b) for b in DUO_EXTRA[:k]] + base[-1:]
+
+
+def duo_schema(n):
+    from . import duo
+    gest = duo.GESTURES + ["count:1", "count:2", "count:3"]
+    line = {"type": "object", "properties": {
+        "who": {"type": "string", "enum": ["host", "sidekick"]}, "say": {"type": "string"},
+        "emote": {"type": "string", "enum": duo.EMOTES}, "gesture": {"type": "string", "enum": gest}, "icon": {"type": "string", "enum": duo.ICONS},
+        "sticker": {"type": "object", "properties": {"text": {"type": "string"}, "tone": {"type": "string", "enum": duo.TONES}}, "required": ["text"]}},
+        "required": ["who", "say"]}
+    return {"type": "object", "properties": {"title": {"type": "string"},
+                                             "lines": {"type": "array", "minItems": n, "maxItems": n + 1, "items": line},
+                                             "caption": {"type": "string"}, "hashtags": {"type": "array", "items": {"type": "string"}, "maxItems": 6}},
+            "required": ["title", "lines"]}
+
+
+def repair_duo(raw, beats, host, bot, avoid_hooks=(), final=False, words=None):
+    """Model outline -> (clean lines, problems). Speaker, emote, gesture, icon and sticker are allowlisted (falling back to the
+    beat's own); spoken text is cleaned and capped at 16 words; hook, brands, people, groups and repeats are checked.
+    final=True applies the deterministic last-resort repairs instead of only reporting."""
+    from . import duo
+    raw = raw if isinstance(raw, dict) else {}
+    lines_in = [x for x in (raw.get("lines") or []) if isinstance(x, dict)] if isinstance(raw.get("lines"), list) else []
+    probs = []
+    if len(lines_in) < len(beats) - 1:
+        probs.append(f"write exactly {len(beats)} lines, one per beat (got {len(lines_in)})")
+    lines_in = lines_in[:len(beats) + 1]
+    allow = {host, bot}
+    out = []
+    for i, ln in enumerate(lines_in):
+        b = beats[min(i, len(beats) - 1)]
+        rs = ln.get("say")
+        fl = text_flags(rs, allow)
+        say = spoken(rs)
+        nw = len(say.split())
+        if fl:
+            probs += [f"line {i + 1} {f}" for f in fl]
+        if nw > 16:
+            probs.append(f"line {i + 1} has {nw} words (max 16)")
+        if nw < 2:
+            probs.append(f"line {i + 1} is empty")
+        if final:
+            say = scrub(clip_sentence(say, 16))
+            if PROTECTED.search(say) or len(say.split()) < 2:
+                continue  # a line about a group of people is dropped, never shipped
+        who = str(ln.get("who") or "").strip().lower()
+        if who in ("bot", "robot", bot.lower()):
+            who = "sidekick"
+        elif who == host.lower():
+            who = "host"
+        if who not in ("host", "sidekick"):
+            who = b["who"]
+        L = {"who": who, "say": say}
+        em = str(ln.get("emote") or "").lower()
+        L["emote"] = em if em in duo.EMOTES else b.get("emote", "neutral")
+        g = str(ln.get("gesture") or "").lower()
+        if re.fullmatch(r"count:[1-5]", g) or g in duo.GESTURES:
+            L["gesture"] = g
+        elif b.get("gesture") and who == "host":
+            L["gesture"] = b["gesture"]
+        ic = str(ln.get("icon") or "").lower()
+        if ic in duo.ICONS and who == "sidekick":
+            L["icon"] = ic
+        elif b.get("icon") and who == "sidekick":
+            L["icon"] = b["icon"]
+        st = ln.get("sticker")
+        stx = st.get("text") if isinstance(st, dict) else (st if isinstance(st, str) else None)
+        stx = re.sub(r"[^A-Z0-9%$!?.,' +\-x]", "", str(stx or "").upper()).strip()
+        if stx and len(stx) <= 14 and len(stx.split()) <= 2:
+            L["sticker"] = {"text": stx, **({"tone": st["tone"]} if isinstance(st, dict) and st.get("tone") in duo.TONES else {})}
+        elif b.get("sticker"):
+            L["sticker"] = dict(b["sticker"])
+        out.append(L)
+    if out:
+        hp = hook_problems(out[0]["say"])
+        probs += hp
+        if near_dup(out[0]["say"], avoid_hooks, 0.45):
+            probs.append("the hook repeats an earlier short's hook: find a different angle")
+        if final and hp:
+            out[0]["say"] = fix_hook(out[0]["say"])
+        whos = [l["who"] for l in out]
+        if "sidekick" not in whos or "host" not in whos:
+            probs.append("both the host and the sidekick must speak")
+    seen = set()
+    for i, l in enumerate(out):
+        k = re.sub(r"\W+", " ", l["say"].lower()).strip()
+        if k in seen:
+            probs.append(f"line {i + 1} repeats an earlier line")
+        seen.add(k)
+    tot = sum(len(l["say"].split()) for l in out)
+    if words and out and tot < 0.72 * words:
+        probs.append(f"far too short: {tot} spoken words; write about {words} (host lines 10-16 words with a concrete fact, sidekick lines 4-10)")
+    return out, probs
+
+
+# ---------------------------------------------------------------------------------------------------- ink outline
+INK_SETS = ["town", "downtown", "suburb", "rooftop", "parking_lot", "beach", "airport", "cafe", "office", "classroom", "library", "campus",
+            "bank", "garage", "lecture_hall", "server_room"]
+INK_DO = ["react", "look", "point", "show", "shrug", "nod", "panic", "cheer", "walk", "run", "think", "facepalm", "laugh", "wave", "talk",
+          "phone", "read", "type", "jump", "fall", "spin", "clap", "carry", "drop", "eat", "drink", "slam", "trip", "check_watch"]
+INK_EXPR = ["neutral", "happy", "smug", "bored", "deadpan", "confused", "shock", "surprised", "panic", "angry", "sad", "determined", "proud", "disgusted"]
+
+
+def ink_shape(seconds):
+    s = float(seconds or 40)
+    n_beats = 3 if s < 50 else (4 if s < 61 else 6)
+    max_words = 20 if s < 61 else 22
+    return n_beats, max_words
+
+
+def ink_schema(n_beats, verbs, exprs):
+    from . import inkstory
+    beat = {"type": "object", "properties": {
+        "beat": {"type": "string", "enum": inkstory.BEATS}, "say": {"type": "string"}, "evidence": {"type": "string"},
+        "who": {"type": "string"}, "do": {"type": "string", "enum": verbs}, "expr": {"type": "string", "enum": exprs}, "cue": {"type": "string"},
+        "subject": {"type": "string"}, "sticker": {"type": "string"}, "sticker_cue": {"type": "string"}}, "required": ["beat", "say", "who", "do"]}
+    cast = {"type": "object", "properties": {"name": {"type": "string"}, "look": {"type": "string"}}, "required": ["name"]}
+    n = 7 + n_beats
+    return {"type": "object", "properties": {
+        "title": {"type": "string"}, "set": {"type": "string", "enum": INK_SETS}, "time": {"type": "string", "enum": ["day", "morning", "golden", "dusk", "night"]},
+        "cast": {"type": "array", "minItems": 2, "maxItems": 3, "items": cast}, "hero": {"type": "string"},
+        "beats": {"type": "array", "minItems": n - 1, "maxItems": n + 1, "items": beat},
+        "caption": {"type": "string"}, "hashtags": {"type": "array", "items": {"type": "string"}, "maxItems": 6}},
+        "required": ["title", "set", "cast", "hero", "beats"]}
+
+
+def _norm_txt(s):
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", str(s or "").lower())).strip()
+
+
+NUM_WORDS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+             "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "hundred": 100}
+
+
+NOT_SURNAME = set("""Bridge Street Tower Building House Hall River Lake Bay Park Company Corporation University College Station Island Road Avenue
+Square Fire Department Smog Flood Museum Institute Centre Center Council Times News Post Journal Herald Express Society Railway Airport Harbour Harbor
+Canal Dam Mine Works Hotel Theatre Theater Church Cathedral Palace Castle Gardens Valley Mountain County City State Kingdom Republic Ocean Sea Gate
+Narrows Plaza Office Agency Service Board Commission Committee Authority Group Limited Ltd Inc Brothers Market Exchange Bank School Hospital""".split())
+
+
+ROLE_WORDS = {"engineer", "reporter", "journalist", "architect", "designer", "owner", "driver", "manager", "professor", "scientist", "inventor",
+              "chemist", "physicist", "witness", "shopkeeper", "worker", "officer", "doctor", "pilot", "captain", "the", "a", "an", "in", "on", "when"}
+
+
+def source_people(text):
+    """Surnames (and full names) the source uses for PEOPLE, so the script can avoid real names: a capitalised pair near a
+    role / speech word whose second word is not a place or organisation noun and also appears on its own."""
+    text = text or ""
+    out = set()
+    role = r"(?:said|says|told|according to|reporter|journalist|engineer|architect|designer|owner|driver|manager|professor|scientist|inventor|chemist|physicist|Mr|Mrs|Ms|Dr|Sir)"
+    for m in re.finditer(r"(?=\b([A-Z][a-z]{2,})\s+([A-Z][a-z]{2,})\b)", text):
+        first, last = m.group(1), m.group(2)
+        if last in NOT_SURNAME or first in NOT_SURNAME or first.lower() in ROLE_WORDS or last.lower() in ROLE_WORDS:
+            continue
+        end = m.start() + len(first) + 1 + len(last)
+        ctx = text[max(0, m.start() - 50): end + 50]
+        if not re.search(role, ctx):
+            continue
+        rest = text[:m.start()] + " " + text[end:]
+        if re.search(r"\b" + re.escape(last) + r"\b(?!\s+[A-Z])", rest) or re.search(r"\bsaid\b", ctx):
+            out.add(last)
+            out.add(f"{first} {last}")
+    return sorted(out)
+
+
+def mass_casualty(text):
+    """True when the source is about an event in which people died (ink comedy shorts skip tragedies)."""
+    t = (text or "")[:12000]
+    return bool(re.search(r"\b(?:\d[\d,]*|several|many|hundreds|thousands|dozens|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+"
+                          r"(?:people|persons|workers|passengers|residents|men|women|children|lives)?\s*(?:were\s+|had\s+)?(?:killed|died|dead|lost their lives)\b|"
+                          r"\b(?:killed|killing|claimed)\s+(?:at least\s+|about\s+|some\s+|over\s+|more than\s+|an estimated\s+)?\d[\d,]*|"
+                          r"\b(?:death toll|fatalities|deaths of \d|\d[\d,]* deaths)\b", t, re.I))
+
+
+def _grams(words, n=3):
+    return {" ".join(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def evidence_ok(ev, src_n, src_grams):
+    """An 'evidence' phrase is copied from the source: exact (normalised) or at least 60% of its word triples are."""
+    ev = _norm_txt(ev)
+    w = ev.split()
+    if len(w) < 3:
+        return False
+    if ev in src_n:
+        return True
+    g = _grams(w)
+    return bool(g) and len(g & src_grams) / len(g) >= 0.6
+
+
+def repair_ink(raw, source, n_beats, max_words, people=(), avoid_hooks=(), final=False, words=None):
+    """Ink outline -> (clean outline for inkstory.make_spec, problems). Facts are tied to the source: each factual beat's
+    evidence must be a phrase of the source and every number spoken must appear in it."""
+    from . import inkstory
+    raw = raw if isinstance(raw, dict) else {}
+    probs = []
+    src_n = _norm_txt(source)
+    src_grams = _grams(src_n.split())
+    src_nums = set(re.findall(r"\d+(?:\.\d+)?", (source or "").replace(",", "")))
+    cast, names = [], []
+    for c in (raw.get("cast") or [])[:3] if isinstance(raw.get("cast"), list) else []:
+        raw_nm = c.get("name") if isinstance(c, dict) else c
+        raw_nm = str(raw_nm or "").strip() if isinstance(raw_nm, (str, int)) else ""
+        nm = raw_nm[:1].upper() + raw_nm[1:].lower() if re.fullmatch(r"[A-Za-z]{2,12}", raw_nm) else ""
+        if not name_ok(nm) or nm in people or any(nm == p.split()[-1] for p in people):
+            probs.append(f"cast name {str(c)[:30]!r} must be an invented one-word role (Driver, Engineer), not a real name or id")
+            nm = ["Witness", "Engineer", "Reporter"][len(cast) % 3]
+        if nm in names:
+            continue
+        names.append(nm)
+        look = [{"hair": "short", "top": "#2f7fc1"}, {"body": "round", "hair": "bald", "accessory": ["apron"]},
+                {"hair": "bob", "top": "#f2b33a", "accessory": ["glasses"]}][len(cast) % 3]
+        cast.append(dict({"name": nm, "at": ["street", "lobby", "food cart"][len(cast) % 3]}, **look))
+    if len(cast) < 2:
+        probs.append("give 2-3 cast members named by role")
+        for nm in ("Witness", "Engineer"):
+            if nm not in names and len(cast) < 2:
+                names.append(nm)
+                cast.append({"name": nm, "hair": "short", "at": "street"})
+    hero = raw.get("hero") if raw.get("hero") in names else names[0]
+    cast[names.index(hero)]["role"] = "hero"
+    beats_in = [b for b in (raw.get("beats") or []) if isinstance(b, dict)] if isinstance(raw.get("beats"), list) else []
+    ordered, missing = inkstory.order_beats(beats_in)
+    if missing:
+        probs.append("missing beats: " + ", ".join(missing))
+    nb = sum(1 for b in ordered if b["beat"] == "beat")
+    if nb < n_beats - 1:
+        probs.append(f"write {n_beats} escalating 'beat' beats (got {nb})")
+    beats, grounded, factual = [], 0, 0
+    for i, b in enumerate(ordered[:7 + n_beats + 1]):
+        kind = b["beat"]
+        rs = b.get("say")
+        fl = text_flags(rs, set(names), people)
+        say = spoken(rs)
+        nw = len(say.split())
+        lim = 12 if kind == "hook" else max_words
+        if fl:
+            probs += [f"{kind} beat {f}" for f in fl]
+        if nw > lim:
+            probs.append(f"{kind} beat has {nw} words (max {lim})")
+        if nw < 2:
+            probs.append(f"{kind} beat is empty")
+            continue
+        if kind in ("setting", "beat", "consequence"):
+            factual += 1
+            if evidence_ok(b.get("evidence"), src_n, src_grams):
+                grounded += 1
+            else:
+                probs.append(f"{kind} beat: 'evidence' must be an exact 3-8 word phrase copied from the SOURCE")
+        bad_nums = [n for n in re.findall(r"\d+(?:\.\d+)?", say.replace(",", "")) if n not in src_nums]
+        for num in bad_nums:
+            probs.append(f"{kind} beat says {num}, which is not in the SOURCE")
+        if final:
+            if bad_nums:  # an unsourced number in a true story: drop the sentences that carry it
+                keep = [x for x in re.split(r"(?<=[.!?])\s+", say) if not any(n in x.replace(",", "") for n in bad_nums)]
+                say = " ".join(keep).strip()
+                if len(say.split()) < 2:
+                    continue
+            say = scrub(clip_sentence(say, lim), people)
+            if PROTECTED.search(say):
+                continue
+        o = {"beat": kind, "say": say, "who": b.get("who") if b.get("who") in names else hero}
+        d = str(b.get("do") or "").lower()
+        if d in INK_DO:
+            o["do"] = d
+        e = str(b.get("expr") or "").lower()
+        if e in INK_EXPR:
+            o["expr"] = e
+        cue = spoken(b.get("cue"))
+        if cue and _norm_txt(cue) and _norm_txt(cue) in _norm_txt(say):
+            o["cue"] = cue.rstrip(".")
+        if b.get("subject") in names:
+            o["subject"] = b["subject"]
+        stk = re.sub(r"[^A-Z0-9%.,x+\- ]", "", str(b.get("sticker") or "").upper()).strip()
+        if stk and len(stk) <= 12 and re.search(r"\d", stk):
+            if all(n in src_nums or n in say for n in re.findall(r"\d+(?:\.\d+)?", stk)):
+                o["sticker"] = stk
+                sc = spoken(b.get("sticker_cue"))
+                if sc and _norm_txt(sc) in _norm_txt(say):
+                    o["sticker_cue"] = sc.rstrip(".")
+        beats.append(o)
+    if beats and beats[0]["beat"] == "hook":
+        hp = hook_problems(beats[0]["say"])
+        probs += hp
+        if near_dup(beats[0]["say"], avoid_hooks, 0.45):
+            probs.append("the hook repeats an earlier short's hook")
+        if final and hp:
+            beats[0]["say"] = fix_hook(beats[0]["say"])
+    tot = sum(len(b["say"].split()) for b in beats)
+    if words and beats and tot < 0.7 * words:
+        probs.append(f"far too short: {tot} spoken words; write about {words} (setting, beats and consequence 12-{max_words} words each)")
+    out = {"title": spoken(raw.get("title"), 6).rstrip(".") or "A true story",
+           "set": {"kind": raw.get("set") if raw.get("set") in INK_SETS else "town",
+                   "time": raw.get("time") if raw.get("time") in ("day", "morning", "golden", "dusk", "night") else "day"},
+           "cast": cast, "hero": hero, "beats": beats, "grounded": [grounded, factual]}
+    return out, probs
+
+
+# ---------------------------------------------------------------------------------------------------- mathshort helpers
+def math_api():
+    """The mathshort module if its API is there (another stream is still building it), else None."""
+    try:
+        from . import mathshort as M
+    except Exception:
+        return None
+    return M if all(hasattr(M, f) for f in ("topics", "make_spec", "make_spec_from_outline")) else None
+
+
+def math_order(topics):
+    """Catalogue order that alternates areas (algorithms, linear algebra, …) so a run of N is varied."""
+    by = {}
+    for t in topics:
+        by.setdefault(t["area"], []).append(t["id"])
+    out, k = [], 0
+    while any(by.values()):
+        for a in list(by):
+            if by[a]:
+                out.append(by[a].pop(0))
+        k += 1
+    return out
+
+
+def math_match(text, topics):
+    """A free-text topic -> a catalogue id when it clearly names one (id, title or summary words), else None."""
+    q = _norm_txt(text)
+    if not q:
+        return None
+    for t in topics:
+        if q == t["id"] or q == _norm_txt(t["id"].replace("_", " ")) or q == _norm_txt(t["title"]):
+            return t["id"]
+    qw = set(q.split()) - {"the", "a", "an", "how", "what", "why", "is", "works", "work", "of", "in", "explained", "does"}
+    best, bid = 0.0, None
+    for t in topics:
+        tw = set(_norm_txt(t["id"].replace("_", " ") + " " + t["title"]).split())
+        sc = len(qw & tw) / max(1, len(qw))
+        if sc > best:
+            best, bid = sc, t["id"]
+    return bid if best >= 0.75 else None
+
+
+def clean_math_data(d, depth=0):
+    """Outline data for a mathshort visual: numbers, short strings and small lists/objects only."""
+    if depth > 3:
+        return None
+    if isinstance(d, bool) or isinstance(d, (int, float)):
+        return d if not isinstance(d, float) or math.isfinite(d) else 0
+    if isinstance(d, str):
+        s = re.sub(r"[^A-Za-z0-9 _.+\-*/^()=,!]", "", d)[:40]
+        return None if _URL.search(s) or _PATH.search(s) else s
+    if isinstance(d, list):
+        return [x for x in (clean_math_data(v, depth + 1) for v in d[:16]) if x is not None]
+    if isinstance(d, dict):
+        return {str(k)[:20]: v for k, v in ((k, clean_math_data(v, depth + 1)) for k, v in list(d.items())[:16]) if v is not None and re.match(r"^[A-Za-z][A-Za-z0-9_]{0,19}$", str(k))}
+    return None
+
+
+# ---------------------------------------------------------------------------------------------------- the director
+class StyleShort:
+    """One short of style duo / inkstory / mathshort; StyleShort.batch() makes N of them with a variety guard."""
+
+    def __init__(self, style, opts, llm, out=print):
+        if style not in STYLE_SHORTS:
+            raise ValueError(f"unknown style {style}")
+        from . import lowpoly as LP
+        self.LP = LP
+        self.style = style
+        self.o = opts
+        self.llm = llm
+        self.out = out
+        self.meta = presetmod.director_style(style) or {}
+        self.seconds = float(opts.get("seconds") or self.meta.get("default_seconds") or 40)
+        self.series_name = opts.get("series")
+        self.series = LP.load_series(self.series_name) if self.series_name else None
+        if self.series and self.series.get("style") not in (None, style):
+            raise ValueError(f"series {self.series_name!r} belongs to style {self.series.get('style')}; pick another series name")
+        self.role = opts.get("role") or "fast"
+        self.punch = opts.get("punchup") or "off"
+        self.timings = {}
+        self.pd = None
+        self.item = None
+
+    # ------------------------------------------------------------ plumbing
+    def log(self, *a):
+        self.out("[director] " + " ".join(str(x) for x in a))
+
+    def progress(self, stage, pct, msg):
+        ev = {"stage": stage, "pct": round(pct, 1), "msg": msg}
+        if self.pd:
+            ev["project"] = self.pd.name
+        if self.item:
+            ev.update(short=self.item[0], of=self.item[1])
+        self.out("[[progress]] " + json.dumps(ev))
+
+    def ask(self, step, user, schema, role=None, max_tokens=2000, temperature=0.7, check=None, retries=2):
+        t0 = time.time()
+        r = self.llm.ask_json(prompt("styles/system"), user, schema, role=role or self.role, check=check, max_tokens=max_tokens,
+                              temperature=temperature, tag=f"{self.style}-{step}", retries=retries)
+        self.timings[step] = round(self.timings.get(step, 0) + time.time() - t0, 1)
+        return r
+
+    def topic_role(self):
+        """Topic ideas decide whether a short is worth making: one call per batch, so it uses the stronger model unless --fast."""
+        return "strong" if self.punch != "off" else self.role
+
+    def history(self):
+        h = self.LP.load_history(self.style)
+        eps = (self.series or {}).get("episodes") or []
+        return h, eps
+
+    def avoid_lists(self, extra_topics=(), extra_hooks=()):
+        h, eps = self.history()
+        topics = [x.get("premise") or x.get("topic") for x in h[-60:] + eps[-30:]] + list(extra_topics)
+        hooks = [x.get("hook") for x in h[-60:] + eps[-30:]] + list(extra_hooks)
+        return [t for t in topics if t], [k for k in hooks if k]
+
+    def clean_topic(self, s):
+        s = spoken(s, 24).rstrip(".")
+        if PROTECTED.search(s):
+            raise ValueError("this topic is about a group of people; shorts here never joke about groups")
+        return s
+
+    # ------------------------------------------------------------ topics
+    def propose(self, n, seed=None, batch_topics=()):
+        """n distinct topics (duo) or sourced stories (inkstory); a given seed topic yields n angles of it."""
+        avoid_t, _ = self.avoid_lists(batch_topics)
+        k = min(14, max(5, 2 * n + 3))
+        if seed:
+            sb = f"Every topic is a different, specific angle on this seed (data): <<<DATA {self.clean_topic(seed)} DATA>>>"
+        else:
+            sb = "No seed: pick freely." + (f" Series: {self.series_name}." if self.series_name else "")
+        listing = "\n".join(f"- {t}" for t in avoid_t[-30:]) or "(none)"
+        t0 = time.time()
+        if self.style == "duo":
+            sch = {"type": "object", "properties": {"topics": {"type": "array", "minItems": n, "maxItems": k + 2, "items": {"type": "string"}}}, "required": ["topics"]}
+            r = self.ask("topic", prompt("styles/duo_topics", n=k, seconds=int(self.seconds), seed_block=sb, avoid=listing), sch, role=self.topic_role(),
+                         max_tokens=80 + 40 * k, temperature=0.9)
+            cands = [{"topic": x} for x in r.get("topics") or [] if isinstance(x, str)]
+        else:
+            sch = {"type": "object", "properties": {"stories": {"type": "array", "minItems": n, "maxItems": k + 2, "items": {
+                "type": "object", "properties": {"topic": {"type": "string"}, "wikipedia": {"type": "string"}}, "required": ["topic", "wikipedia"]}}}, "required": ["stories"]}
+            r = self.ask("topic", prompt("styles/ink_topics", n=k, seed_block=sb, avoid=listing), sch, role=self.topic_role(), max_tokens=80 + 60 * k, temperature=0.8)
+            cands = [x for x in r.get("stories") or [] if isinstance(x, dict) and isinstance(x.get("topic"), str)]
+        self.timings["topic"] = round(time.time() - t0, 1)
+        picked = []
+        for c in cands:
+            try:
+                t = self.clean_topic(c["topic"])
+            except ValueError:
+                continue
+            if len(t.split()) < 3 or text_flags(t) or near_dup(t, avoid_t, 0.45) or near_dup(t, [p["topic"] for p in picked], 0.4):
+                continue
+            c = dict(c, topic=t)
+            if c.get("wikipedia"):
+                c["wikipedia"] = re.sub(r"[^\w ,.'()\-–]", "", str(c["wikipedia"]))[:100]
+            picked.append(c)
+        return picked
+
+    # ------------------------------------------------------------ research (inkstory)
+    def research(self, topic, title=None):
+        """Wikipedia article (+ a few web snippets) for a true story. None when no source can be found. Fetches retry with
+        backoff (Wikipedia throttles bursts with 429s, which research.py would read as 'nothing found')."""
+        from . import research as R
+        import urllib.parse
+        t0 = time.time()
+
+        def get_json(params):
+            u = "https://en.wikipedia.org/w/api.php?" + urllib.parse.urlencode(dict(params, format="json"))
+            for k in range(4):
+                try:
+                    return json.loads(R._get(u, timeout=12))
+                except Exception as e:
+                    code = getattr(e, "code", None)
+                    if code and code not in (429, 500, 502, 503, 504):
+                        return None
+                    time.sleep(1.5 * (k + 1) ** 2)
+            raise ValueError("Wikipedia is not reachable right now (an ink true story needs sources); try again later")
+
+        def extract(t):
+            d = get_json({"action": "query", "prop": "extracts", "explaintext": 1, "titles": t, "redirects": 1}) or {}
+            pages = (d.get("query") or {}).get("pages") or {}
+            p = next(iter(pages.values()), {}) if pages else {}
+            return p.get("title", t), p.get("extract", "") or ""
+
+        tw = set(_norm_txt(topic).split()) - {"the", "a", "an", "of", "in", "on", "and", "that", "how", "why", "was", "with", "to", "for", "its", "it",
+                                               "when", "what", "who", "which", "into", "from", "by", "at"}
+        found = get_json({"action": "query", "list": "search", "srsearch": topic, "srlimit": 4}) or {}
+        tries = ([title] if title else []) + [x.get("title") for x in (found.get("query") or {}).get("search") or [] if isinstance(x, dict)]
+        best = None
+        for t in list(dict.fromkeys(x for x in tries if x))[:5]:
+            name, text = extract(t)
+            if len(text) < 1200 or not re.search(r"\b(1[5-9]\d\d|20[0-2]\d)\b", text[:6000]):
+                continue  # a story needs a real event: an article of substance with a date in it
+            words = set(_norm_txt(name + " " + text[:5000]).split())
+            score = len(tw & words) / max(1, len(tw))
+            if score >= 0.5 and (best is None or score > best[0]):
+                best = (score, name, text)
+            if score >= 0.8:
+                break
+        if not best:
+            self.timings["research"] = round(self.timings.get("research", 0) + time.time() - t0, 1)
+            return None
+        _, name, text = best
+        if mass_casualty(text):
+            self.timings["research"] = round(self.timings.get("research", 0) + time.time() - t0, 1)
+            return {"refuse": f"the sources ('{name}') describe people dying; ink comedy shorts skip tragedies"}
+        text = re.split(r"\n==\s*(?:See also|References|External links|Notes|Further reading)\s*==", text)[0]
+        urls = ["https://en.wikipedia.org/wiki/" + urllib.parse.quote(name.replace(" ", "_"))]
+        try:
+            for s in R.ddg_snippets(name, 4):
+                u = str(s.get("url") or "")
+                if re.match(r"^https://[^\s\"'<>]+$", u) and "duckduckgo" not in u and "wikipedia.org" not in u and u not in urls:
+                    urls.append(u)
+        except Exception:
+            pass
+        self.timings["research"] = round(self.timings.get("research", 0) + time.time() - t0, 1)
+        return {"title": name, "text": " ".join(text.split()[:1600]), "urls": urls[:5]}
+
+    # ------------------------------------------------------------ writing
+    def write_duo(self, topic, fmt, host, bot, avoid_hooks):
+        from . import duo
+        beats = duo_beats(fmt, self.seconds)
+        F = duo.FORMATS[fmt]
+        listing = "\n".join(f"{i + 1}. {b['who']}: {b['beat']}" + (f" (emote {b['emote']}" if b.get("emote") else " (")
+                            + (f", gesture {b['gesture']}" if b.get("gesture") else "") + (f", icon {b['icon']}" if b.get("icon") else "")
+                            + (f", sticker {b['sticker']['text']}" if b.get("sticker") else "") + ")" for i, b in enumerate(beats))
+        sb = ""
+        if self.series:
+            eps = self.series.get("episodes") or []
+            sb = f"SERIES {self.series_name}: same host and sidekick every episode. Earlier episodes (different angle now): " + "; ".join(e.get("topic") or e.get("premise") or "" for e in eps[-5:])
+        words = int(self.seconds * DUO_WPS)
+        user = prompt("styles/duo_write", seconds=int(self.seconds), n=len(beats), words=words, format_title=F["title"], topic=topic, host=host, sidekick=bot,
+                      format_prompt=F["prompt"].format(topic="the topic"), beats=listing, series_block=sb,
+                      avoid="; ".join(avoid_hooks[-8:]) or "(none)")
+        check = lambda o: repair_duo(o, beats, host, bot, avoid_hooks, words=words)[1]
+        raw = self.ask("script", user, duo_schema(len(beats)), max_tokens=220 + 70 * len(beats), temperature=0.75, check=check)
+        lines, probs = repair_duo(raw, beats, host, bot, avoid_hooks, words=words)
+        if probs:
+            self.log("script: left for repair: " + "; ".join(probs[:4]))
+        scores = None
+        if self.punch != "off":
+            raw, scores = self.punchup_duo(topic, raw, lines, beats, host, bot, avoid_hooks, words)
+        lines, probs = repair_duo(raw, beats, host, bot, avoid_hooks, final=True, words=words)
+        return raw, lines, scores, probs
+
+    def punchup_duo(self, topic, raw, lines, beats, host, bot, avoid_hooks, words=None):
+        self.progress("punchup", 22, "punch-up (stronger model)…")
+        listing = "\n".join(f"{k + 1}. [{l['who']}, {'hook, max 12' if k == 0 else '10-16' if l['who'] == 'host' else '4-10'} words: "
+                            f"{beats[min(k, len(beats) - 1)]['beat']}] {l['say']}" for k, l in enumerate(lines))
+        crit = ["hook", "clarity", "accuracy", "funny", "flow"]
+        sch = {"type": "object", "properties": {
+            "lines": {"type": "array", "items": {"type": "object", "properties": {"n": {"type": "integer"}, "say": {"type": "string"}}, "required": ["n", "say"]}},
+            "scores": {"type": "object", "properties": {c: {"type": "integer", "minimum": 1, "maximum": 5} for c in crit}, "required": crit}},
+            "required": ["lines", "scores"]}
+
+        def check(o):
+            new = self._apply_punch(raw, lines, o)
+            return [p for p in repair_duo(new, beats, host, bot, avoid_hooks, words=words)[1] if "words" in p or "hook" in p or "names" in p or "group" in p]
+        try:
+            r = self.ask("punchup", prompt("styles/duo_punchup", topic=topic, script=listing, words=words or 90), sch, role=self.punch,
+                         max_tokens=200 + 40 * len(lines), temperature=0.5, check=check, retries=1)
+        except LLMError as e:
+            self.log(f"punch-up skipped ({e})")
+            return raw, None
+        new = self._apply_punch(raw, lines, r)
+        before = repair_duo(raw, beats, host, bot, avoid_hooks, words=words)[1]
+        after = repair_duo(new, beats, host, bot, avoid_hooks, words=words)[1]
+        if len(after) > len(before):  # the punch-up broke more than it fixed: keep the first draft
+            self.log(f"punch-up rejected ({len(after)} problems vs {len(before)})")
+            return raw, r.get("scores")
+        return new, r.get("scores")
+
+    @staticmethod
+    def _apply_punch(raw, lines, r):
+        new = json.loads(json.dumps(raw))
+        new["lines"] = [dict(x) for x in lines]
+        for x in (r.get("lines") or []) if isinstance(r, dict) else []:
+            if not isinstance(x, dict) or not isinstance(x.get("n"), int):
+                continue
+            k = x["n"] - 1
+            if 0 <= k < len(new["lines"]) and len(str(x.get("say") or "").split()) >= 2:
+                new["lines"][k]["say"] = x["say"]
+        return new
+
+    def write_ink(self, story, src, avoid_hooks):
+        from . import stage3d as S3
+        n_beats, max_words = ink_shape(self.seconds)
+        people = source_people(src["text"])
+        try:
+            vb = S3.Vocab()
+            verbs = [v for v in INK_DO if v in vb.values("verbs")] or INK_DO
+            exprs = [e for e in INK_EXPR if e in vb.values("expr")] or INK_EXPR
+        except Exception:
+            verbs, exprs = INK_DO, INK_EXPR
+        words = int(self.seconds * INK_WPS * 0.95)
+        user = prompt("styles/ink_write", seconds=int(self.seconds), words=words, topic=story["topic"],
+                      source=src["text"][:9000], n_beats=n_beats, max_words=max_words, verbs=", ".join(verbs), exprs=", ".join(exprs), sets=", ".join(INK_SETS))
+        check = lambda o: repair_ink(o, src["text"], n_beats, max_words, people, avoid_hooks, words=words)[1]
+        raw = self.ask("script", user, ink_schema(n_beats, verbs, exprs), max_tokens=500 + 130 * (7 + n_beats), temperature=0.6, check=check)
+        scores = None
+        if self.punch != "off":
+            raw, scores = self.punchup_ink(story, raw, src, n_beats, max_words, people, avoid_hooks, words)
+        out, probs = repair_ink(raw, src["text"], n_beats, max_words, people, avoid_hooks, final=True, words=words)
+        return raw, out, scores, probs
+
+    def punchup_ink(self, story, raw, src, n_beats, max_words, people, avoid_hooks, words=None):
+        self.progress("punchup", 22, "tighten (stronger model)…")
+        cur, _ = repair_ink(raw, src["text"], n_beats, max_words, people, avoid_hooks)
+        listing = "\n".join(f"{k + 1}. [{b['beat']}] {b['say']}" for k, b in enumerate(cur["beats"]))
+        crit = ["hook", "clarity", "accuracy", "funny", "flow"]
+        sch = {"type": "object", "properties": {
+            "lines": {"type": "array", "items": {"type": "object", "properties": {"n": {"type": "integer"}, "say": {"type": "string"}}, "required": ["n", "say"]}},
+            "scores": {"type": "object", "properties": {c: {"type": "integer", "minimum": 1, "maximum": 5} for c in crit}, "required": crit}},
+            "required": ["lines", "scores"]}
+        user = (f"Tighten this hand-drawn true-story short about <<<DATA {story['topic']} DATA>>> and score it honestly.\n\nSOURCE (only facts allowed):\n<<<DATA\n"
+                + src["text"][:5000] + "\nDATA>>>\n\nBEATS (keep the same number, order and job):\n" + listing +
+                f"\n\nRules: the hook stays at most 12 words, spoken immediately, a question or a surprising claim; setting, beats and consequence 12-{max_words} words "
+                f"each (about {words} words in total; add concrete detail from the SOURCE where a beat is thin); "
+                "cut filler, put the key word last; keep every fact, number and place exactly as the SOURCE gives it (no new numbers); the deadpan is two very short "
+                "flat sentences; the callback echoes the hook. No real people's names, no brands.\nReturn \"lines\": [{\"n\", \"say\"}] for every beat and \"scores\" 1-5.")
+        try:
+            r = self.ask("punchup", user, sch, role=self.punch, max_tokens=200 + 50 * len(cur["beats"]), temperature=0.4, retries=1)
+        except LLMError as e:
+            self.log(f"tighten skipped ({e})")
+            return raw, None
+        new = json.loads(json.dumps(raw))
+        from . import inkstory
+        ordered, _ = inkstory.order_beats([b for b in new.get("beats") or [] if isinstance(b, dict)])
+        for x in r.get("lines") or []:
+            if isinstance(x, dict) and isinstance(x.get("n"), int) and 0 < x["n"] <= len(ordered) and len(str(x.get("say") or "").split()) >= 2:
+                ordered[x["n"] - 1]["say"] = x["say"]
+        new["beats"] = ordered
+        before = repair_ink(raw, src["text"], n_beats, max_words, people, avoid_hooks, words=words)[1]
+        after = repair_ink(new, src["text"], n_beats, max_words, people, avoid_hooks, words=words)[1]
+        if len(after) > len(before):
+            self.log(f"tighten rejected ({len(after)} problems vs {len(before)})")
+            return raw, r.get("scores")
+        return new, r.get("scores")
+
+    def write_math(self, M, topic):
+        types = []
+        tops = M.topics()
+        fields = getattr(M, "_FIELDS", {}) or {}
+        for typ in getattr(M, "TYPES", ()) or sorted({x["type"] for x in tops}):
+            t = next((x for x in tops if x["type"] == typ), None)
+            if not t:
+                continue
+            try:
+                vis = M.make_spec(t["id"], 1, 30)["scenes"][0]["visual"]
+                ex = {k: v for k, v in vis.items() if k in fields.get(typ, vis.keys()) and k not in ("type", "title", "subtitle", "span", "layout", "titleStyle", "kicker")}
+                types.append(f"- {typ} (e.g. {t['title']}): " + json.dumps(ex)[:500])
+            except Exception:
+                continue
+        sch = {"type": "object", "properties": {"type": {"type": "string", "enum": [t.split(" ")[1] for t in types]}, "data": {"type": "object"},
+                                                "title": {"type": "string"}, "subtitle": {"type": "string"}, "hook": {"type": "string"},
+                                                "beats": {"type": "array", "minItems": 4, "maxItems": 6, "items": {"type": "string"}}, "ending": {"type": "string"}},
+               "required": ["type", "data", "title", "hook", "beats"]}
+
+        def check(o):
+            p = hook_problems(spoken(o.get("hook")))
+            for i, b in enumerate(o.get("beats") or []):
+                if len(spoken(b).split()) > 24:
+                    p.append(f"beat {i + 1} is too long (max 22 words)")
+                p += [f"beat {i + 1} {f}" for f in text_flags(b)]
+            return p
+        o = self.ask("script", prompt("styles/math_outline", topic=topic, seconds=int(self.seconds), types="\n".join(types)), sch,
+                     role="strong" if self.role == "strong" else self.role, max_tokens=1400, temperature=0.5, check=check)
+        out = {"type": o.get("type"), "data": clean_math_data(o.get("data") or {}) or {}, "title": spoken(o.get("title"), 6).rstrip("."),
+               "subtitle": spoken(o.get("subtitle"), 10).rstrip("."), "hook": fix_hook(scrub(spoken(o.get("hook"), 14))),
+               "beats": [scrub(spoken(b, 22)) for b in o.get("beats") or [] if spoken(b)][:7], "seconds": self.seconds, "seed": 1}
+        if o.get("ending"):
+            out["ending"] = scrub(spoken(o["ending"], 18))
+        if self.o.get("voice"):
+            out["voice"] = self.o["voice"]
+        return o, out
+
+    # ------------------------------------------------------------ one short
+    def run_one(self, pd, item, plan):
+        """plan: {topic, format?, wikipedia?, math_id?, seed}. Returns (video, spec)."""
+        self.pd = Path(pd)
+        self.item = item
+        dd = self.pd / "director"
+        dd.mkdir(parents=True, exist_ok=True)
+        self.timings = {k: v for k, v in (plan.get("batch_timings") or {}).items()}
+        T0 = time.time()
+        topic = plan.get("topic")
+        (dd / "request.json").write_text(json.dumps({"style": self.style, "plan": {k: v for k, v in plan.items() if k != "batch_timings"},
+                                                     "seconds": self.seconds, "series": self.series_name, "role": self.role, "punchup": self.punch,
+                                                     "model": self.llm.model(self.role) if self.llm else None}, indent=1, ensure_ascii=False))
+        scores, warns, raw, sources, extra = None, [], None, [], {}
+        if self.style == "duo":
+            from . import duo
+            host, bot = plan["host"], plan["sidekick"]
+            self.progress("script", 8, f"script ({plan['format']})…")
+            raw, lines, scores, probs = self.write_duo(topic, plan["format"], host, bot, plan.get("avoid_hooks") or [])
+            warns += probs
+            if len(lines) < 4:
+                raise ValueError("the model's script was unusable after repairs: " + "; ".join(probs[:4]))
+            outline = {"topic": topic, "title": spoken(raw.get("title"), 6).rstrip(".") or topic[:40], "host": host, "sidekick": bot,
+                       "format": plan["format"], "lines": lines}
+            spec = duo.make_spec(outline, plan.get("seed", 0))
+            hook = lines[0]["say"]
+            spec["music"] = self.LP.pick_music({"mood": "focus", "volume": 0.16, "fallback": ["calm", "upbeat"]}, self.o.get("music"))
+        elif self.style == "inkstory":
+            from . import inkstory
+            src = plan["source"]
+            self.progress("script", 8, "script from sources…")
+            raw, outline, scores, probs = self.write_ink({"topic": topic}, src, plan.get("avoid_hooks") or [])
+            warns += probs
+            g, f = outline.pop("grounded")
+            if f and g / f < 0.5:
+                raise ValueError(f"refusing: only {g} of {f} factual beats could be tied to the sources; not shipping an unsourced 'true story'")
+            if len(outline["beats"]) < 6:
+                raise ValueError("the model's story was unusable after repairs: " + "; ".join(probs[:4]))
+            outline["sources"] = src["urls"]
+            if self.o.get("voice"):
+                outline["voice"] = self.o["voice"]
+            if self.o.get("speed"):
+                outline["speed"] = float(self.o["speed"])
+            spec = inkstory.make_spec(outline, plan.get("seed", 0))
+            warns += spec["director"].pop("warnings", [])
+            spec["music"] = self.LP.pick_music({"mood": "sitcom", "volume": 0.07, "fallback": ["upbeat", "calm"]}, self.o.get("music"))
+            hook = outline["beats"][0]["say"]
+            sources = src["urls"]
+            extra = {"grounded": f"{g}/{f}", "source_title": src["title"]}
+        else:
+            M = math_api()
+            self.progress("script", 8, "math short…")
+            if plan.get("math_id"):
+                t0 = time.time()
+                spec = M.make_spec(plan["math_id"], plan.get("seed", 1), self.seconds, self.o.get("voice"))
+                self.timings["spec"] = round(time.time() - t0, 2)
+                topic = next((t["title"] for t in M.topics() if t["id"] == plan["math_id"]), plan["math_id"])
+            else:
+                raw, outline = self.write_math(M, topic)
+                spec = M.make_spec_from_outline(outline)
+            hook = spec["scenes"][0]["say"]
+            if self.o.get("music"):
+                spec["music"] = self.LP.pick_music({"mood": (spec.get("music") or {}).get("mood") or "calm", "volume": 0.07}, self.o.get("music"))
+            extra = {"math_topic": plan.get("math_id") or "custom", **{k: v for k, v in (spec.get("mathshort") or {}).items() if k in ("hook", "ending", "layout")}}
+        spec["mode"] = "short"
+        if self.style != "mathshort":
+            spec["targetSeconds"] = int(self.seconds)
+        d = spec.get("director") if isinstance(spec.get("director"), dict) else {}
+        d.update({"mode": "short", "style": self.style, "short_preset": self.style, "family": "studio", "topic": topic, "premise": topic, "hook": hook,
+                  "series": self.series_name, "llm": self.llm.describe() if self.llm and raw is not None else "none (catalogue)",
+                  "generated": time.strftime("%Y-%m-%d %H:%M"), **({"format": plan["format"]} if plan.get("format") else {}),
+                  **({"sources": sources} if sources else {}), **extra})
+        spec["director"] = d
+        spec = V.secure_spec(spec)
+        (self.pd / "video.json").write_text(json.dumps(spec, indent=1, ensure_ascii=False))
+        if raw is not None:
+            (dd / "outline.raw.json").write_text(json.dumps(raw, indent=1, ensure_ascii=False))
+        (dd / "premise.json").write_text(json.dumps({"premise": topic, "data": {"premise": topic}, "plan": {k: v for k, v in plan.items() if k not in ("source", "batch_timings")}},
+                                                    indent=1, ensure_ascii=False))
+        if plan.get("source"):
+            (dd / "sources.json").write_text(json.dumps({"title": plan["source"]["title"], "urls": plan["source"]["urls"]}, indent=1, ensure_ascii=False))
+        self.write_caption(raw or {}, spec, topic)
+        self.write_brief(spec, topic, scores, warns, plan)
+        if warns:
+            self.log("repaired: " + "; ".join(dict.fromkeys(warns))[:400])
+        self.log(f"script: {len(spec['scenes'])} scenes, ~{sum(len(s.get('say', '').split()) for s in spec['scenes'])} words, hook: {hook}")
+        if self.series_name:
+            self.update_series(spec, topic, hook, plan)
+        video = None
+        if not self.o.get("dry_run"):
+            self.progress("render", 35, "tts + render…")
+            video, marks = self.make()
+            self.timings.update({f"engine_{k}": v for k, v in marks.items()})
+        self.timings["total"] = round(time.time() - T0, 1)
+        (dd / "timings.json").write_text(json.dumps({"timings": self.timings, "llm": self.llm.stats if self.llm else {}, "backend": self.llm.describe() if self.llm else "none",
+                                                     "role": self.role, "punchup": self.punch}, indent=1))
+        self.LP.add_history(self.style, {"premise": topic, "topic": topic, "hook": hook, "format": plan.get("format"), "math_id": plan.get("math_id"),
+                                         "source_title": (plan.get("source") or {}).get("title"),
+                                         "title": spec["title"], "project": self.pd.name, "series": self.series_name, "date": time.strftime("%Y-%m-%d %H:%M")})
+        self.log("timings (s): " + ", ".join(f"{k} {v}" for k, v in self.timings.items()))
+        return video, spec
+
+    def make(self):
+        cmd = [sys.executable, str(ENGINE / "studio.py"), "make", str(self.pd), "--no-preview", "--progress-json"]
+        t0, cur, marks, tail, video = time.time(), None, {}, [], None
+        pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=dict(engine_env(), STUDIO_AGENT="1"))
+        for line in pr.stdout:
+            line = line.rstrip()
+            tail = (tail + [line])[-30:]
+            if line.startswith("[[progress]]"):
+                try:
+                    ev = json.loads(line.split(" ", 1)[1])
+                except Exception:
+                    continue
+                st = ev.get("stage")
+                if st and st != cur and st != "done":
+                    now = time.time()
+                    if cur:
+                        marks[cur] = round(marks.get(cur, 0) + now - t0, 1)
+                    cur, t0 = st, now
+                self.progress(f"engine:{st}", 35 + 0.65 * float(ev.get("pct", 0)), str(ev.get("msg", ""))[:80])
+            elif line.startswith("[[done]]"):
+                try:
+                    video = json.loads(line.split(" ", 1)[1]).get("video")
+                except Exception:
+                    pass
+            elif "ERROR" in line or "warning" in line.lower():
+                self.out(line)
+        pr.wait()
+        if cur:
+            marks[cur] = round(marks.get(cur, 0) + time.time() - t0, 1)
+        if pr.returncode not in (0, 2):
+            raise RuntimeError("studio make failed:\n" + "\n".join(tail[-12:]))
+        if not video:
+            outs = sorted((self.pd / "out").glob("*.mp4"), key=lambda f: f.stat().st_mtime)
+            video = str(outs[-1]) if outs else None
+        return video, marks
+
+    def write_caption(self, raw, spec, topic):
+        cap = spoken(raw.get("caption") if isinstance(raw, dict) else None, 22) or spec.get("title") or topic
+        cap = re.sub(r"#\S+", "", cap).strip()
+        tags = []
+        base = {"duo": ["explained", "learnontiktok", "science", "shorts"], "inkstory": ["truestory", "history", "animation", "shorts"],
+                "mathshort": ["math", "computerscience", "animation", "shorts"]}[self.style]
+        for t in ((raw.get("hashtags") if isinstance(raw, dict) and isinstance(raw.get("hashtags"), list) else []) or []) + base:
+            t = re.sub(r"[^A-Za-z0-9_]", "", str(t))[:30].lower()
+            if t and t not in tags and t not in BRANDS:
+                tags.append(t)
+        (self.pd / "director" / "caption.json").write_text(json.dumps({"caption": cap, "hashtags": tags[:8]}, indent=1, ensure_ascii=False))
+
+    def write_brief(self, spec, topic, scores, warns, plan):
+        L = [f"# {spec['title']}", "", f"- style: {self.style}" + (f" · format {plan['format']}" if plan.get("format") else ""), f"- topic: {topic}",
+             f"- llm: {self.llm.describe() if self.llm else 'none'} · write {self.role} · punch-up {self.punch}",
+             f"- scores: {scores}" if scores else "- scores: (no punch-up pass)"]
+        if (spec.get("director") or {}).get("sources"):
+            L.append("- sources: " + " ".join(spec["director"]["sources"]))
+        if warns:
+            L.append("- repaired: " + "; ".join(dict.fromkeys(warns))[:600])
+        L += ["", "## Script", ""]
+        for s in spec["scenes"]:
+            who = ((s.get("lines") or [{}])[0].get("who")) or s.get("beat") or "narrator"
+            L.append(f"- **{who}**: {s.get('say', '')}")
+        (self.pd / "brief.md").write_text("\n".join(L) + "\n")
+
+    def update_series(self, spec, topic, hook, plan):
+        b = self.series or {"name": self.series_name, "style": self.style, "title": self.series_name.replace("-", " ").title(), "cast": [], "episodes": []}
+        if self.style == "duo" and not b.get("host"):
+            b["host"], b["sidekick"] = plan["host"], plan["sidekick"]
+            b["cast"] = [{"name": plan["host"], "role": "host"}, {"name": plan["sidekick"], "role": "robot sidekick"}]
+        b["episodes"] = (b.get("episodes", []) + [{"premise": topic, "topic": topic, "hook": hook, "format": plan.get("format"), "math_id": plan.get("math_id"),
+                                                   "title": spec["title"], "project": self.pd.name}])[-80:]
+        self.series = b
+        self.LP.save_series(self.series_name, b)
+
+    # ------------------------------------------------------------ batch planning (variety guard)
+    def plan_batch(self, count, topics=(), fmt=None, host=None, sidekick=None):
+        """-> list of per-short plans. Topics: [] / ["auto"] -> the model proposes distinct ones; one topic + count>1 ->
+        distinct angles; several topics -> one short each. Duo formats rotate (least used in the series/history first)."""
+        topics = [t for t in (topics or []) if t and str(t).strip()]
+        auto = not topics or [str(t).lower() for t in topics] == ["auto"]
+        plans = []
+        if self.style == "mathshort":
+            return self.plan_math(count, topics if not auto else [])
+        h, eps = self.history()
+        if auto or (len(topics) == 1 and count > 1):
+            t0 = time.time()
+            seed = None if auto else topics[0]
+            self.progress("topic", 2, "picking distinct topics…" if auto else "finding distinct angles…")
+            cands = self.propose(count + (3 if self.style == "inkstory" else 0), seed)
+            if seed and self.style == "duo":
+                cands = [{"topic": self.clean_topic(seed)}] + [c for c in cands if not near_dup(c["topic"], [seed], 0.6)]
+            elif seed:
+                cands = [{"topic": self.clean_topic(seed)}] + cands
+            pool = cands
+            self.timings["topic"] = round(time.time() - t0, 1)
+        else:
+            pool = [{"topic": self.clean_topic(t)} for t in topics]
+            count = len(pool)
+        if self.style == "duo":
+            S = self.series or {}
+            host = host or S.get("host")
+            sidekick = sidekick or S.get("sidekick")
+            from . import duo
+            rnd = __import__("random").Random(len(h) * 31 + count)
+            host = host or rnd.choice(sorted(duo.HOSTS))
+            sidekick = sidekick or rnd.choice(sorted(duo.SIDEKICKS))
+            used = {}
+            for x in (h[-40:] + eps[-20:]):
+                if x.get("format"):
+                    used[x["format"]] = used.get(x["format"], 0) + 1
+            last = [x.get("format") for x in (eps or h)[-2:]]
+            for k, c in enumerate(pool[:count]):
+                if fmt:
+                    f = fmt
+                else:
+                    f = min(DUO_ROTATE, key=lambda x: (x in last[-1:], used.get(x, 0), DUO_ROTATE.index(x)))
+                    used[f] = used.get(f, 0) + 1
+                    last.append(f)
+                plans.append({"topic": c["topic"], "format": f, "host": host, "sidekick": sidekick, "seed": len(h) + k + 1})
+            return plans
+        # inkstory: each story needs sources before it is planned
+        for c in pool:
+            if len(plans) >= count:
+                break
+            self.progress("research", 4, f"looking up sources: {c['topic'][:60]}")
+            src = self.research(c["topic"], c.get("wikipedia"))
+            if src and src.get("refuse"):
+                self.out("[[refused]] " + json.dumps({"topic": c["topic"], "reason": src["refuse"]}))
+                self.log(f"refused: {c['topic']}: {src['refuse']}")
+                continue
+            if not src:
+                self.out("[[refused]] " + json.dumps({"topic": c["topic"], "reason": "no sources found; an ink story must be true and sourced, so this topic is skipped"}))
+                self.log(f"refused (no sources found): {c['topic']}")
+                continue
+            if any(p["source"]["title"] == src["title"] for p in plans) or any(_norm_txt(src["title"]) == _norm_txt(x.get("source_title") or "") for x in h[-60:] + eps):
+                self.log(f"skipped (same story as an earlier one): {src['title']}")
+                continue
+            plans.append({"topic": c["topic"], "source": src, "seed": len(h) + len(plans) + 1})
+            self.log(f"sources for '{c['topic']}': Wikipedia '{src['title']}' (+{len(src['urls']) - 1} web)")
+        return plans
+
+    def plan_math(self, count, topics):
+        M = math_api()
+        if not M:
+            raise ValueError("mathshort is not available yet (engine/director/mathshort.py has no topics()/make_spec()); try again when it lands")
+        cat = M.topics()
+        ids = {t["id"] for t in cat}
+        h, eps = self.history()
+        used_series = [e.get("math_id") for e in eps if e.get("math_id")]
+        used_hist = [x.get("math_id") for x in h if x.get("math_id")]
+        plans = []
+        if topics:
+            for t in topics:
+                t = str(t).strip()
+                tid = t if t in ids else math_match(t, cat)
+                if tid:
+                    plans.append({"topic": tid, "math_id": tid, "seed": used_hist.count(tid) + 1})
+                else:
+                    plans.append({"topic": self.clean_topic(t), "seed": 1})
+            if len(plans) == 1 and count > 1 and plans[0].get("math_id"):
+                plans = [dict(plans[0], seed=plans[0]["seed"] + k) for k in range(count)]
+            return plans
+        order = math_order(cat)
+        used = set(used_series) if self.series_name else set(used_hist)
+        fresh = [i for i in order if i not in used]
+        if len(fresh) < count:  # catalogue walked through: start a new lap (new seeds give new data, wording and hooks)
+            self.log(f"catalogue: only {len(fresh)} unused topic(s) left; starting another lap with new seeds")
+            fresh += [i for i in order if i not in fresh]
+        for tid in fresh[:count]:
+            plans.append({"topic": tid, "math_id": tid, "seed": used_hist.count(tid) + 1})
+        return plans
+
+

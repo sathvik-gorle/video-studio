@@ -87,7 +87,7 @@ def get_short(pid):
 
 
 def short_ids():
-    return [p["id"] for p in (shorts() or {}).get("presets", [])] + lowpoly_ids()
+    return [p["id"] for p in (shorts() or {}).get("presets", [])] + lowpoly_ids() + director_style_ids()
 
 
 def recent_short_choices(n=3):
@@ -157,3 +157,84 @@ def short_text(p, rules):
         if rules.get(k) and isinstance(rules[k], str):
             lines.append(f"{k}: {rules[k]}")
     return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------- director styles (pipeline.StyleShort)
+# Styles with their own spec builder (director/duo.py, inkstory.py, mathshort.py). The local model writes only an outline.
+DIRECTOR_STYLES = [
+    {"id": "duo", "name": "Host + robot sidekick", "family": "studio", "scene3d": True, "default_seconds": 35, "length_s": [25, 75],
+     "pitch": "A human host and a floating robot sidekick talk one topic through: myth vs fact, is it true, explain like I'm five, three reasons, "
+              "quiz the bot, hot take. One line per shot in a faceted 3D studio; two voices.",
+     "look": "faceted 3D studio, night", "voice": "af_bella", "options": ["topic", "format", "host", "sidekick"],
+     "seeds": ["why ice floats on water", "how noise-cancelling headphones work", "why the sky is blue but sunsets are red",
+               "what a hash table actually does", "why your phone battery hates the cold"]},
+    {"id": "inkstory", "name": "Ink true story", "family": "studio", "scene3d": True, "default_seconds": 40, "length_s": [30, 75],
+     "pitch": "A true, sourced cause-and-effect story as a hand-drawn ink cartoon: hook, escalating beats, the snap, a deadpan, an analogy, the "
+              "consequence. Sources are looked up first; with no sources the topic is refused, never invented.",
+     "look": "hand-drawn ink, painted sky", "voice": "am_michael", "options": ["topic"], "needs_sources": True,
+     "seeds": ["the London skyscraper that melted a car", "the Boston molasses flood's physics", "the Tacoma Narrows bridge twisting apart",
+               "the Mentos and diet soda reaction"]},
+    {"id": "mathshort", "name": "Math / CS in 40 s", "family": "studio", "scene3d": False, "default_seconds": 40, "length_s": [30, 90],
+     "pitch": "3Blue1Brown-style animated math and computer science: binary search, hash tables, eigenvectors, gradient descent and more, "
+              "from a ready catalogue (no model call) or a free topic the local model outlines.",
+     "look": "chalk, animated", "theme": "chalk", "voice": None, "options": ["topic_picker"], "seeds": []},
+]
+
+
+def director_style_ids():
+    return [s["id"] for s in DIRECTOR_STYLES]
+
+
+def director_style(sid):
+    s = next((x for x in DIRECTOR_STYLES if x["id"] == sid), None)
+    return json.loads(json.dumps(s)) if s else None
+
+
+def director_styles(with_samples=False):
+    """Metadata for the app: plus duo formats / host and sidekick names, and whether each builder is importable right now."""
+    out = []
+    for s in DIRECTOR_STYLES:
+        s = json.loads(json.dumps(s))
+        try:
+            if s["id"] == "duo":
+                from . import duo
+                s["formats"] = [{"id": k, "title": F["title"]} for k, F in duo.FORMATS.items()]
+                s["hosts"], s["sidekicks"] = sorted(duo.HOSTS), sorted(duo.SIDEKICKS)
+            elif s["id"] == "inkstory":
+                from . import inkstory  # noqa: F401
+            else:
+                from .pipeline import math_api
+                if not math_api():
+                    raise ImportError("mathshort API not ready")
+            s["available"] = True
+        except Exception as e:
+            s["available"], s["why"] = False, f"{type(e).__name__}: {e}"[:200]
+        if with_samples and s["available"]:
+            try:
+                s["sample"] = director_sample(s["id"])
+            except Exception as e:
+                s["sample_error"] = str(e)[:200]
+        out.append(s)
+    return out
+
+
+def director_sample(sid):
+    """A short real spec (2-3 scenes from the style's own demo / catalogue) for the app's preview still."""
+    from . import validate as V
+    if sid == "duo":
+        from . import duo
+        spec = duo.make_spec(duo.DEMOS["cs"], 3)
+        spec["scenes"] = spec["scenes"][:3]
+    elif sid == "inkstory":
+        from . import inkstory
+        spec = inkstory.make_spec(None, 1)
+        spec["scenes"] = spec["scenes"][:3]
+    else:
+        from .pipeline import math_api
+        M = math_api()
+        spec = M.make_spec("binary_search" if any(t["id"] == "binary_search" for t in M.topics()) else M.topics()[0]["id"], 1, 30)
+        n = len(spec["scenes"])
+        spec["scenes"] = [spec["scenes"][0], spec["scenes"][n // 2]]
+    spec["music"] = {"mood": "none"}
+    spec.pop("director", None)
+    return V.secure_spec(spec)

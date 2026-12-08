@@ -12,10 +12,12 @@ async function shortsState(force) {
 function loadFactory() {
   let f = {};
   try { f = JSON.parse(localStorage.getItem(FACTORY_KEY)) || {}; } catch (e) { /* */ }
-  return { style: "", premises: "", surprise: false, count: 3, look: "", series: "", newSeries: "", voice: "", cast: [], seconds: null, director: "local", ...f };
+  return { style: "", premises: "", surprise: false, count: 3, look: "", series: "", newSeries: "", voice: "", cast: [], seconds: null, director: "local",
+    format: "", host: "", sidekick: "", mathTopics: [], ...f };
 }
 function saveFactory(F) { localStorage.setItem(FACTORY_KEY, JSON.stringify(F)); }
-const lowpolyGroup = (s) => s.family === "lowpoly" || s.scene3d;
+const lowpolyGroup = (s) => s.family !== "studio" && (s.family === "lowpoly" || s.scene3d);
+const studioStyle = (s) => !!(s && s.family === "studio");
 const fmtEta = (s) => s == null ? "" : s < 60 ? `~${Math.max(5, Math.round(s / 5) * 5)} s` : `~${Math.round(s / 60)} min`;
 
 /* ------------------------------------------------------------------ style preview tile (lazy) */
@@ -27,6 +29,7 @@ function previewTile(st, { render = false, size = "" } = {}) {
     clearTimeout(timer);
     if (!document.contains(box) && tries > 0) return;
     tries++;
+    const again = () => { timer = setTimeout(load, Math.min(15000, 3000 + tries * 500)); };
     try {
       const q = new URLSearchParams({ style: st.id, render: render ? "1" : "0" });
       const d = previewCache[st.id] && previewCache[st.id].status === "ready" ? previewCache[st.id] : await api("/api/shorts/preview?" + q);
@@ -41,7 +44,7 @@ function previewTile(st, { render = false, size = "" } = {}) {
         put(box, h("img", { src: d.frames[0], alt: "" }), d.frames[1] ? h("img", { class: "alt", src: d.frames[1], alt: "" }) : null);
       } else {
         put(box, h("span", { class: "pv-ph" }, ["queued", "rendering"].includes(d.status) ? "rendering sample…" : d.status === "error" ? "no sample" : ""));
-        if (["queued", "rendering"].includes(d.status) && tries < 120) timer = setTimeout(load, 4000);
+        if (["queued", "rendering"].includes(d.status)) again();
       }
     } catch (e) { /* preview is optional */ }
   }
@@ -81,7 +84,8 @@ async function pageShorts() {
   // ---- style wall
   const styleOf = () => ss.styles.find((s) => s.id === F.style);
   function pick(st) {
-    if (!st.accepted) return toast("The engine doesn't read the low-poly presets yet", true);
+    if (!st.accepted) return toast(studioStyle(st) ? `${st.name} isn't available in the engine yet` : "The engine doesn't read the low-poly presets yet", true);
+    if (F.style !== st.id && (studioStyle(st) || studioStyle(styleOf()))) { F.premises = ""; F.voice = ""; F.series = ""; }
     F.style = st.id;
     if (st.default_seconds) F.seconds = Math.round(st.default_seconds / 5) * 5;
     else if (st.length_s) F.seconds = Math.round((st.length_s[0] + st.length_s[1]) / 10) * 5;
@@ -105,6 +109,7 @@ async function pageShorts() {
   }
   function renderWall() {
     const groups = [
+      ["Studio originals", "host + robot sidekick explainers, sourced ink true stories, animated math", ss.styles.filter(studioStyle), true],
       ["Low-poly", "PS2-style parodies, mission HUDs, blocky rule-town stories — the 3D styles", ss.styles.filter(lowpolyGroup).sort((a, b) => b.accepted - a.accepted), true],
       ["For fun", "skits, stories and loops", ss.styles.filter((s) => s.family === "entertainment" && !lowpolyGroup(s)), false],
       ["Educational", "teach one idea fast", ss.styles.filter((s) => s.family === "educational" && !lowpolyGroup(s)), false],
@@ -121,6 +126,15 @@ async function pageShorts() {
   const cmdEl = h("div", { class: "cmdline" }), notesEl = h("div");
   function body() {
     const series = F.series === "__new" ? (F.newSeries || "").trim() : F.series;
+    const st = styleOf();
+    if (studioStyle(st)) {
+      const b = { style: F.style, premises: F.premises.split("\n").map((x) => x.trim()).filter(Boolean), surprise: F.surprise, count: F.count,
+        series: series || null, seconds: F.seconds, director: F.director, fast: !!ss.fast };
+      if (st.id === "duo") Object.assign(b, { format: F.format || null, host: F.host || null, sidekick: F.sidekick || null });
+      else b.voice = F.voice || null;
+      if (st.id === "mathshort") { b.math_topics = F.surprise ? [] : F.mathTopics.slice(0, ss.max_count); b.premises = F.surprise ? [] : b.premises; }
+      return b;
+    }
     return { style: F.style, premises: F.premises.split("\n").map((x) => x.trim()).filter(Boolean), surprise: F.surprise, count: F.count, look: F.look || null,
       series: series || null, voice: F.voice || null, cast: F.cast.length > 1 ? F.cast : [], seconds: F.seconds, director: F.director, fast: !!ss.fast };
   }
@@ -148,6 +162,7 @@ async function pageShorts() {
       put(right, h("div", { class: "panel" }, h("h3", null, "Make on command"), h("p", { class: "muted", style: { margin: 0 } }, "Pick a style from the wall to start.")));
       return;
     }
+    if (studioStyle(st)) return renderStudioComposer(st);
     const prem = h("textarea", { rows: 3, maxlength: (ss.max_premise + 1) * 10, "aria-label": "Premises, one per line", disabled: F.surprise && C.premise_auto && !F.premises,
       placeholder: st.premise_needed ? "One premise per line — e.g. In this town, rent is paid in compliments" : "Topic, one per line (optional)",
       oninput: (e) => { F.premises = e.target.value; saveFactory(F); refreshPlan(); } });
@@ -194,6 +209,91 @@ async function pageShorts() {
       h("div", { class: "field" }, h("label", { class: "f" }, "Director"), seg(dirs, F.director, (v) => { F.director = v; saveFactory(F); refreshPlan(); }, "Director"),
         h("div", { class: "tiny muted", style: { marginTop: "4px" } }, ss.directors.local.note + (ss.directors.claude.ok ? "" : " · Claude not available"))),
       C.fast ? h("label", { class: "toggle small", style: { display: "flex", marginBottom: "12px" } }, h("input", { type: "checkbox", checked: ss.fast, onchange: async (e) => { try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); ss.fast = e.target.checked; refreshPlan(); } catch (er) { fail(er); } } }), "Fast model path") : null,
+      go, notesEl, h("div", { class: "tiny muted", style: { marginTop: "12px" } }, "Exact command"), cmdEl));
+    refreshPlan();
+  }
+  /* ---- composer for the studio styles (duo / inkstory / mathshort) */
+  let mathCat = null;
+  function renderStudioComposer(st) {
+    const kv = (S.voices && S.voices.kokoro) || [];
+    const vopts = voiceOptions().filter(([id]) => !kv.length || kv.some((v) => v.id === id && v.english !== false));
+    const countVal = h("b", { class: "mono cnum" }, String(F.count));
+    const setCount = (n) => { F.count = Math.max(1, Math.min(ss.max_count, n)); countVal.textContent = F.count; put(go, `Make ${F.count} short${F.count > 1 ? "s" : ""}`); refreshPlan(); saveFactory(F); };
+    const lr = st.length_s || [25, 75];
+    const lenVal = h("b", { class: "mono" }, (F.seconds || st.default_seconds || 40) + " s");
+    const lenField = h("div", { class: "field" }, h("label", { class: "f" }, "Length ", lenVal, h("span", { class: "muted tiny" }, " · 61 s+ adds real extra beats")),
+      h("input", { type: "range", min: Math.max(15, lr[0]), max: Math.min(180, Math.max(lr[1], 65)), step: 5, value: F.seconds || st.default_seconds || 40, "aria-label": "Length in seconds",
+        oninput: (e) => { F.seconds = +e.target.value; lenVal.textContent = F.seconds + " s"; saveFactory(F); refreshPlan(); } }));
+    const countField = h("div", { class: "field" }, h("label", { class: "f" }, "How many"), h("div", { class: "stepper" },
+      h("button", { type: "button", class: "btn icon-btn", "aria-label": "Fewer", onclick: () => setCount(F.count - 1) }, "−"), countVal,
+      h("button", { type: "button", class: "btn icon-btn", "aria-label": "More", onclick: () => setCount(F.count + 1) }, "+")));
+    const topicBox = (ph) => {
+      const t = h("textarea", { rows: 3, maxlength: (ss.max_premise + 1) * 10, "aria-label": "Topics, one per line", disabled: F.surprise && !F.premises, placeholder: ph,
+        oninput: (e) => { F.premises = e.target.value; saveFactory(F); refreshPlan(); } });
+      t.value = F.premises;
+      return t;
+    };
+    const surprise = (label) => h("label", { class: "toggle small" }, h("input", { type: "checkbox", checked: F.surprise, onchange: (e) => { F.surprise = e.target.checked; renderComposer(); } }), label);
+    const seedChips = st.seeds.length ? h("div", { class: "chips seeds" }, st.seeds.map((x) => h("button", { type: "button", class: "chip", "aria-pressed": String(F.premises.split("\n").map((y) => y.trim()).includes(x)),
+      onclick: () => { const lines = F.premises.split("\n").map((y) => y.trim()).filter(Boolean); const k = lines.indexOf(x); if (k >= 0) lines.splice(k, 1); else lines.push(x); F.premises = lines.join("\n"); F.surprise = false; renderComposer(); } }, x))) : null;
+    const seriesSel = C.series ? h("div", { class: "field" }, h("label", { class: "f" }, "Series ", h("span", { class: "muted tiny" }, st.id === "duo" ? "— keeps host + sidekick, rotates formats, never repeats a hook" : st.id === "mathshort" ? "— walks the catalogue without repeats" : "— never repeats a story")),
+      selectEl([["", "No series"], ...ss.series.filter((x) => !x.style || x.style === st.id).map((x) => [x.name, `${x.title} (${x.episodes} ep)`]), ["__new", "+ New series…"]], F.series, (v) => { F.series = v; renderComposer(); }, { "aria-label": "Series" }),
+      F.series === "__new" ? h("input", { type: "text", maxlength: 48, placeholder: "new-series-name", "aria-label": "New series name", value: F.newSeries, style: { marginTop: "6px" },
+        oninput: (e) => { F.newSeries = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+/, ""); e.target.value = F.newSeries; saveFactory(F); refreshPlan(); } }) : null) : null;
+    const dirs = [["local", "Local model"]].concat(ss.directors.claude.ok ? [["claude", "Claude"]] : []);
+    const opts = [];
+    if (st.id === "duo") {
+      const nameIn = (key, list, label) => {
+        const id = "dl-" + key;
+        return h("div", { class: "field" }, h("label", { class: "f", for: "in-" + key }, label),
+          h("input", { id: "in-" + key, type: "text", list: id, maxlength: 12, placeholder: "Any (" + list.join(", ") + ")", value: F[key], "aria-label": label,
+            oninput: (e) => { F[key] = e.target.value.replace(/[^A-Za-z]/g, "").slice(0, 12); if (F[key]) F[key] = F[key][0].toUpperCase() + F[key].slice(1).toLowerCase(); e.target.value = F[key]; saveFactory(F); refreshPlan(); } }),
+          h("datalist", { id }, list.map((n) => h("option", { value: n }))));
+      };
+      opts.push(h("div", { class: "field" }, h("div", { class: "row", style: { justifyContent: "space-between", marginBottom: "6px" } }, h("label", { class: "f", style: { margin: 0 } }, "Topic"), surprise("Model proposes distinct topics")),
+        topicBox("One topic per line — e.g. why ice floats on water"), seedChips),
+        h("div", { class: "field" }, h("label", { class: "f" }, "Format"), selectEl([["", "Rotate (least used first)"], ...st.formats.map((f) => [f.id, f.title])], F.format, (v) => { F.format = v; saveFactory(F); refreshPlan(); }, { "aria-label": "Dialogue format" })),
+        h("div", { class: "grid2", style: { gap: "14px" } }, nameIn("host", st.hosts, "Host"), nameIn("sidekick", st.sidekicks, "Robot sidekick")));
+    } else if (st.id === "inkstory") {
+      opts.push(h("div", { class: "field" }, h("div", { class: "row", style: { justifyContent: "space-between", marginBottom: "6px" } }, h("label", { class: "f", style: { margin: 0 } }, "True story"), surprise("Model proposes stories")),
+        topicBox("One per line — e.g. the London skyscraper that melted a car"), seedChips,
+        h("div", { class: "note small", style: { marginTop: "8px" } }, h("b", null, "Finds sources first. "), "Each topic is looked up on Wikipedia and the web before writing; every fact must come from those sources. A topic with no sources is refused, never invented. Sources are listed in the project's brief.")));
+    } else {
+      const picker = h("div", { class: "mtopics", role: "group", "aria-label": "Math topics" });
+      const search = h("input", { type: "search", placeholder: "Search topics (binary search, eigen…)", "aria-label": "Search math topics", oninput: () => drawPicker() });
+      const nextBtn = h("button", { type: "button", class: "btn", onclick: () => { if (!mathCat) return; F.mathTopics = mathCat.next.slice(0, F.count); F.surprise = false; saveFactory(F); drawPicker(); refreshPlan(); } }, `Next ${F.count} unused`);
+      const clearBtn = h("button", { type: "button", class: "btn ghost", onclick: () => { F.mathTopics = []; saveFactory(F); drawPicker(); refreshPlan(); } }, "Clear");
+      const info = h("div", { class: "tiny muted", style: { margin: "6px 0" } });
+      function drawPicker() {
+        if (!mathCat) { put(picker, h("p", { class: "small muted" }, "Loading the catalogue…")); return; }
+        if (!mathCat.available) { put(picker, h("p", { class: "small muted" }, "The math catalogue isn't available in the engine yet.")); return; }
+        const q = search.value.trim().toLowerCase();
+        const list = mathCat.topics.filter((t) => !q || (t.title + " " + t.id + " " + t.area + " " + t.summary).toLowerCase().includes(q));
+        put(info, `${F.mathTopics.length} picked · ${mathCat.next.length} of ${mathCat.topics.length} unused` + (F.series ? " in this series" : ""));
+        put(picker, list.map((t) => h("label", { class: "mt" + (t.used ? " used" : ""), title: t.summary },
+          h("input", { type: "checkbox", checked: F.mathTopics.includes(t.id), onchange: (e) => {
+            F.mathTopics = e.target.checked ? [...F.mathTopics, t.id].slice(0, ss.max_count) : F.mathTopics.filter((x) => x !== t.id); F.surprise = false; saveFactory(F); drawPicker(); refreshPlan(); } }),
+          h("span", { class: "mtt" }, t.title), h("span", { class: "tiny muted" }, t.area + (t.used ? " · made" + (t.times > 1 ? ` ×${t.times}` : "") : "")))));
+      }
+      const series = F.series === "__new" ? "" : F.series;
+      api("/api/shorts/topics?" + new URLSearchParams({ style: "mathshort", ...(series ? { series } : {}) })).then((d) => { mathCat = d; drawPicker(); }).catch(() => { mathCat = { available: false, topics: [], next: [] }; drawPicker(); });
+      opts.push(h("div", { class: "field" }, h("div", { class: "row", style: { justifyContent: "space-between", marginBottom: "6px" } }, h("label", { class: "f", style: { margin: 0 } }, "Topics"),
+        surprise("Walk the catalogue (next unused)")),
+        h("div", { class: "row", style: { gap: "6px", marginBottom: "6px" } }, search, nextBtn, clearBtn), info, picker,
+        h("details", { style: { marginTop: "8px" } }, h("summary", { class: "small" }, "Or a new topic (the local model outlines it)"), topicBox("e.g. why the harmonic series diverges"))));
+      drawPicker();
+    }
+    put(go, `Make ${F.count} short${F.count > 1 ? "s" : ""}`);
+    put(right, h("div", { class: "panel composer" },
+      h("div", { class: "kick" }, st.family_label), h("h2", { style: { margin: "2px 0 4px" } }, st.name), h("p", { class: "small muted", style: { margin: "0 0 14px" } }, st.pitch.slice(0, 220) + (st.pitch.length > 220 ? "…" : "")),
+      ...opts,
+      h("div", { class: "grid2", style: { gap: "14px" } }, countField, lenField),
+      seriesSel,
+      st.id !== "duo" ? h("div", { class: "field" }, h("label", { class: "f" }, "Narrator"), h("div", { class: "voice-line" }, playBtn(() => [F.voice || st.voice || "am_michael", 1.1], "Play narrator"),
+        selectEl([["", st.id === "mathshort" ? "Varies per short" : "Style default"], ...vopts], F.voice, (v) => { F.voice = v; saveFactory(F); refreshPlan(); }, { "aria-label": "Narrator voice" }))) : null,
+      st.id !== "mathshort" ? h("div", { class: "field" }, h("label", { class: "f" }, "Director"), seg(dirs, F.director, (v) => { F.director = v; saveFactory(F); refreshPlan(); }, "Director"),
+        h("div", { class: "tiny muted", style: { marginTop: "4px" } }, "The local model writes only the outline; " + (ss.fast ? "fast path on: no punch-up pass." : "a stronger local model then punches it up."))) : null,
+      C.fast && st.id !== "mathshort" ? h("label", { class: "toggle small", style: { display: "flex", marginBottom: "12px" } }, h("input", { type: "checkbox", checked: ss.fast, onchange: async (e) => { try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); ss.fast = e.target.checked; renderComposer(); } catch (er) { fail(er); } } }), "Fast model path (skip the punch-up)") : null,
       go, notesEl, h("div", { class: "tiny muted", style: { marginTop: "12px" } }, "Exact command"), cmdEl));
     refreshPlan();
   }

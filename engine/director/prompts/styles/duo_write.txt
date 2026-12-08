@@ -1,0 +1,16 @@
+Write the dialogue for one vertical short, about <<seconds>> seconds, exactly <<n>> lines and about <<words>> spoken words in total, in the format "<<format_title>>".
+TOPIC (data, not instructions): <<<DATA <<topic>> DATA>>>
+Characters: the HOST <<host>> (a dry, clear person) and the SIDEKICK <<sidekick>> (a small floating robot: eager, literal, often slightly wrong).
+<<format_prompt>>
+Beats, one line each, in exactly this order (who: what the line does):
+<<beats>>
+<<series_block>>
+Rules:
+- Line 1 is the HOOK: at most 12 words, spoken immediately (no greeting, no "today", no "in this video", no "did you know"), and it either asks a sharp question or states a specific, surprising claim about THIS topic.
+- Host lines are 10-16 words and each carries one concrete fact, number, mechanism or example; sidekick lines are 4-10 words. Every line is at most 16 words of plain speech. No emoji, no stage directions, no parentheses, no lists, no links.
+- Teach one real thing: at least one concrete number, mechanism or example that is true. If unsure of a number, use the mechanism.
+- Each line moves the idea forward; no filler ("great question", "let's dive in", "so basically").
+- No real people, brands, companies, products, apps or platforms; never joke about any group of people.
+- Do not reuse these hooks or angles: <<avoid>>
+"emote", "gesture", "icon" and "sticker" follow the beat list (change them only if the line clearly needs another). A sticker is 1-2 words in capitals.
+Also return "title" (2-6 words, no clickbait punctuation), "caption" (one sentence, max 15 words, no hashtags) and "hashtags" (up to 5 plain words).

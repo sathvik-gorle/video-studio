@@ -208,7 +208,10 @@ def _style_set(style):
 
 
 def style_spec(style, look=None):
-    """A two-scene vertical sample in the style's own world: real engine output, not a mock."""
+    """A two-scene vertical sample in the style's own world: real engine output, not a mock. Director styles (duo,
+    inkstory, mathshort) bring their own sample spec, built by their own spec builder from its demo / catalogue."""
+    if isinstance(style.get("sample"), dict) and style["sample"].get("scenes"):
+        return json.loads(json.dumps(style["sample"]))
     line = (style.get("seeds") or [style["name"]])[0]
     words = re.sub(r"\s+", " ", line).split()[:14]
     say = " ".join(words).rstrip(".!?") + "."
@@ -238,10 +241,17 @@ def style_spec(style, look=None):
 
 class StyleFrames:
     """Lazily renders a vertical still pair per short style through `studio tts` + `studio preview`.
-    Waits while a real job is running so previews never slow down the shorts being made."""
+
+    Why cards used to sit on "rendering sample…": samples are keyed by their spec and stamped with the runtime hash, and
+    the runtime is rebuilt all the time (every bundle changes runtime.js), the looks list changes the spec, the worker
+    waited for *every* running job before rendering anything, Home never asked for a render, and the page stopped polling
+    after a few minutes. Now: a style with no still at all is rendered first and even while a job runs (one ~15 s preview);
+    refreshing a stale still waits for an idle moment; the last good still of a style is shown while a new one renders;
+    and `prewarm()` queues every style at start-up."""
 
     def __init__(self, busy=lambda: False):
-        self.q = queue.Queue()
+        self.q = queue.PriorityQueue()
+        self.n = 0
         self.state = {}
         self.lock = threading.Lock()
         self.busy = busy
@@ -251,41 +261,62 @@ class StyleFrames:
     def key(spec):
         return hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:10]
 
-    def get(self, spec, enqueue=True):
+    @staticmethod
+    def _index():
+        return core.read_json(STYLE_DIR / "index.json", {}) or {}
+
+    def get(self, spec, enqueue=True, style_id=None):
         key = self.key(spec)
         d = STYLE_DIR / key
         meta = core.read_json(d / "meta.json") or {}
         frames = sorted(p.name for p in d.glob("frame*.jpg")) if d.exists() else []
         rh = core.runtime_hash()
         stale = bool(frames) and meta.get("runtime") != rh
+        shown_key = key
+        if not frames and style_id:  # last good still of this style (its spec or the runtime changed since)
+            old = self._index().get(style_id)
+            if isinstance(old, str) and re.match(r"^[0-9a-f]{10}$", old) and (STYLE_DIR / old).is_dir():
+                of = sorted(p.name for p in (STYLE_DIR / old).glob("frame*.jpg"))
+                if of:
+                    frames, shown_key, stale = of, old, True
         with self.lock:
             st = self.state.get(key, {})
             pending = st.get("status") in ("queued", "rendering")
-            if enqueue and (not frames or stale) and not pending and st.get("error_at_runtime") != rh:
+            have_own = shown_key == key and bool(frames)
+            if enqueue and (not have_own or stale) and not pending and st.get("error_at_runtime") != rh:
                 self.state[key] = {"status": "queued"}
-                self.q.put((key, spec))
+                self.n += 1
+                self.q.put((1 if frames else 0, self.n, key, spec, style_id, bool(frames)))
                 pending = True
             st = self.state.get(key, {})
-        return {"key": key, "frames": [f"/cache/styles/{key}/{f}" for f in frames],
-                "status": st.get("status") if pending else ("ready" if frames else st.get("status", "missing")),
-                "stale": stale, "error": st.get("error")}
+        return {"key": shown_key, "frames": [f"/cache/styles/{shown_key}/{f}" for f in frames],
+                "status": "ready" if frames else (st.get("status") if pending else st.get("status", "missing")),
+                "refreshing": bool(frames) and pending, "stale": stale, "error": st.get("error")}
+
+    def prewarm(self, specs):
+        """[(style_id, spec)] -> queue every style that has no still of its current spec."""
+        for sid, spec in specs:
+            try:
+                self.get(spec, enqueue=True, style_id=sid)
+            except Exception:
+                continue
 
     def _loop(self):
         while True:
-            key, spec = self.q.get()
-            while self.busy():
+            _, _, key, spec, sid, has_old = self.q.get()
+            while has_old and self.busy():  # refreshing an existing still never competes with a real job
                 time.sleep(3)
             with self.lock:
                 self.state[key] = {"status": "rendering"}
             try:
-                self._render(key, spec)
+                self._render(key, spec, sid)
                 with self.lock:
                     self.state[key] = {"status": "ready"}
             except Exception as e:
                 with self.lock:
                     self.state[key] = {"status": "error", "error": str(e)[-600:], "error_at_runtime": core.runtime_hash()}
 
-    def _render(self, key, spec):
+    def _render(self, key, spec, sid=None):
         from PIL import Image
         d = STYLE_DIR / key
         work = d / "project"
@@ -306,6 +337,11 @@ class StyleFrames:
             im = Image.open(s).convert("RGB")
             im = im.resize((360, int(im.height * 360 / im.width)), Image.LANCZOS)
             im.save(d / f"frame{i:02d}.jpg", quality=84)
-        core.write_json(d / "meta.json", {"runtime": rh, "seconds": round(time.time() - t0, 1)})
+        core.write_json(d / "meta.json", {"runtime": rh, "seconds": round(time.time() - t0, 1), "style": sid})
+        if sid:
+            with self.lock:
+                idx = self._index()
+                idx[sid] = key
+                core.write_json(STYLE_DIR / "index.json", idx)
         for sub in ("audio", "render", "qa"):
             shutil.rmtree(work / sub, ignore_errors=True)

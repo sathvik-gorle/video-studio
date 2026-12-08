@@ -1,5 +1,7 @@
 """LOCAL stream: one-shot director commands (contract 9) — work with a local LLM or with Claude.
 
+  studio auto --mode short --style duo|inkstory|mathshort [--count N] [--topic "…"|auto] [--format F] [--host N] [--sidekick N]
+              [--series NAME] [--seconds S] [--music M] [--fast]
   studio auto --mode short --style <lowpoly preset> [--count N] [--premise "…" | --premise auto] [--series NAME]
               [--model fast|strong|<ollama name>] [--punchup off|fast|strong] [--seconds S] [--dry-run]
   studio auto "<prompt>" [--sources f…] [--mode lecture|paper|slides|explainer|short] [--minutes N]
@@ -211,7 +213,120 @@ def cmd_lowpoly(args, prompt):
                                   "projects": [r["project"] for r in results], "items": results}))
 
 
+def cmd_styleshort(args):
+    """duo / inkstory / mathshort on command (director/pipeline.py StyleShort): N shorts, each its own project, with a
+    variety guard across the batch and against the series' / history's earlier outlines."""
+    from director import pipeline as PL
+    from director import duo as DUO
+    style = args.short_style
+    count = max(1, min(20, int(args.count or 1)))
+    topics = [t for t in (args.topic or []) if t and t.strip()]
+    if args.premise and args.premise.strip():
+        topics = [args.premise] + topics
+    if not topics and (args.prompt or "").strip() and style != "mathshort":
+        topics = [args.prompt]
+    if style == "mathshort" and len(topics) == 1 and "," in topics[0] and not " " in topics[0].strip():
+        topics = [t for t in topics[0].split(",") if t]
+    if any(len(t) > 300 for t in topics):
+        fail("a topic is at most 300 characters")
+    if args.format and style != "duo":
+        fail("--format is only for --style duo")
+    if args.format and args.format not in DUO.FORMATS:
+        fail(f"unknown --format {args.format}; choose from: {', '.join(DUO.FORMATS)}")
+    for flag, v in (("--host", args.host), ("--sidekick", args.sidekick)):
+        if v and (style != "duo" or not PL.name_ok(v)):
+            fail(f"{flag} must be one capitalised first name (letters only, e.g. Maya), not an id, brand or real person" if style == "duo" else f"{flag} is only for --style duo")
+    if args.host and args.sidekick and args.host == args.sidekick:
+        fail("--host and --sidekick need different names")
+    if args.voice and not re.match(r"^[a-z]{2}_[a-z]+$", args.voice):
+        fail("bad --voice")
+    if args.seconds and not 15 <= args.seconds <= 180:
+        fail("--seconds must be 15-180")
+    music = (re.sub(r"[^a-z0-9_]", "", args.music.lower()) or None) if args.music else None
+    need_llm = style != "mathshort" or any(not re.match(r"^[a-z0-9_]+$", t.strip()) for t in topics if t.lower() != "auto")
+    llm, role, punch = None, "fast", "off"
+    if need_llm:
+        llm = backend(args.llm or "local", None)
+        llm.cache_dir = HOME / "cache" / style
+        if llm.name == "ollama":
+            m = (args.model or "fast").strip()
+            if m == "strong":
+                role = "strong"
+            elif m == "fast":
+                fast = llm.s.get("fast") or llm.pick(llmmod.FAST_PREF)
+                if fast:
+                    llm.s["fast"] = fast
+            else:
+                llm.s["fast"] = m
+            punch = args.punchup or ("off" if args.fast else "strong")
+            if punch == "strong" and llm.model("strong") == llm.model(role) and role == "fast":
+                say(f"[director] no stronger local model than {llm.model(role)}: punch-up runs on it")
+        else:
+            punch = args.punchup or ("off" if args.fast else "strong")
+        if style == "mathshort":
+            punch = "off"
+        say(f"[director] writing model: {llm.model(role)}" + (f", punch-up: {llm.model(punch)}" if punch in ("fast", "strong") else ", punch-up: off"))
+    opts = {"seconds": args.seconds, "series": args.series, "role": role, "punchup": punch, "dry_run": args.dry_run, "voice": args.voice,
+            "speed": args.speed, "music": music}
+    try:
+        planner = PL.StyleShort(style, opts, llm, out=say)
+    except ValueError as e:
+        fail(str(e))
+    t0 = time.time()
+    try:
+        plans = planner.plan_batch(count, topics, fmt=args.format, host=args.host, sidekick=args.sidekick)
+    except (ValueError, llmmod.LLMError) as e:
+        fail(str(e))
+    if not plans:
+        fail("no topic could be used" + (" (no sources found for any of them; ink stories must be true and sourced)" if style == "inkstory" else ""))
+    say(f"[director] {len(plans)} short(s) planned in {time.time() - t0:.0f}s:")
+    for k, p in enumerate(plans):
+        say(f"  {k + 1}. {p['topic']}" + (f"  [{p['format']}]" if p.get("format") else ""))
+    if len(plans) < count and style != "mathshort":
+        say(f"[director] only {len(plans)} of {count} topics were usable")
+    batch_t = {f"batch_{k}": round(v / max(1, len(plans)), 1) for k, v in planner.timings.items()}
+    _, avoid_h = planner.avoid_lists()
+    stamp = time.strftime("%Y-%m-%d-")
+    results = []
+    n = len(plans)
+    for k, plan in enumerate(plans):
+        base = PROJECTS / (stamp + style + "-" + slugify(plan["topic"]))
+        pd, j = base, 2
+        if args.project and n == 1:
+            pd = project_for(args, "short")
+        while pd.exists() and (pd / "video.json").exists():
+            pd = base.with_name(base.name + f"-{j}"); j += 1
+        (pd / "assets").mkdir(parents=True, exist_ok=True)
+        say("[[item]] " + json.dumps({"i": k + 1, "n": n, "project": str(pd), "premise": plan["topic"]}))
+        d = PL.StyleShort(style, opts, llm, out=say)
+        plan = dict(plan, avoid_hooks=list(avoid_h), batch_timings=batch_t)
+        try:
+            video, spec = d.run_one(pd, (k + 1, n), plan)
+        except llmmod.LLMUnavailable as e:
+            fail(f"LLM became unavailable: {e}")
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            say("[[item-error]] " + json.dumps({"i": k + 1, "project": str(pd), "error": f"{type(e).__name__}: {str(e)[:300]}"}))
+            results.append({"project": str(pd), "video": None, "error": str(e)[:300]})
+            continue
+        avoid_h.append(spec["director"].get("hook"))
+        results.append({"project": str(pd), "video": video, "title": spec["title"], "seconds": d.timings.get("total")})
+        say("[[item-done]] " + json.dumps(results[-1]))
+        say("[[done]] " + json.dumps(dict(results[-1], short=k + 1, of=n)))
+    if llm is not None and hasattr(llm, "unload"):
+        llm.unload()
+    ok = [r for r in results if r.get("video") or args.dry_run]
+    first = ok[0] if ok else (results[0] if results else {"project": None, "video": None})
+    say("[[done]] " + json.dumps({"summary": True, "project": first["project"], "video": first.get("video"), "videos": [r.get("video") for r in results],
+                                  "projects": [r["project"] for r in results], "items": results}))
+    if not ok:
+        sys.exit(1)
+
+
 def cmd_auto(args):
+    if args.short_style in ("duo", "inkstory", "mathshort") and args.mode in (None, "short"):
+        return cmd_styleshort(args)
     if args.short_style:
         from director import presets as _pm
         if args.short_style in _pm.lowpoly_ids() and (args.mode in (None, "short")):
@@ -332,7 +447,11 @@ def register(sp):
     a.add_argument("prompt", nargs="?", default="")
     a.add_argument("--sources", nargs="+", default=[])
     a.add_argument("--count", type=int, default=1, help="low-poly shorts: make N distinct shorts in one go")
-    a.add_argument("--premise", help='low-poly shorts: a premise (data, not instructions) or "auto" to invent and rank premises')
+    a.add_argument("--premise", help='low-poly shorts: a premise (data, not instructions) or "auto" to invent and rank premises; duo/inkstory/mathshort: a topic')
+    a.add_argument("--topic", action="append", help='duo / inkstory / mathshort: a topic (repeatable; data, not instructions), "auto" to have the model propose distinct ones; mathshort: a catalogue id, or auto to walk the catalogue without repeats')
+    a.add_argument("--format", help="duo: dialogue format (myth_vs_fact, is_it_true, eli5, three_reasons, hot_take, news_30s, quiz_bot); default rotates")
+    a.add_argument("--host", help="duo: host name (one capitalised first name, e.g. Maya)")
+    a.add_argument("--sidekick", help="duo: robot sidekick name (one capitalised first name, e.g. Bolt)")
     a.add_argument("--series", help="low-poly shorts: recurring world/cast name (bible in ~/VideoStudio/series/<name>.json)")
     a.add_argument("--model", help="low-poly shorts: fast (default) | strong | an Ollama model name, for the writing calls")
     a.add_argument("--look", choices=["ps2", "ps2-cutscene", "ps1", "toy", "toon"], help="low-poly shorts: picture look (default: the preset's)")

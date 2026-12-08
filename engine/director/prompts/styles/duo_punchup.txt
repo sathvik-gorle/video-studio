@@ -1,0 +1,13 @@
+You are the punch-up writer. Tighten this host + robot sidekick explainer short about <<<DATA <<topic>> DATA>>> and score it honestly.
+
+LINES (keep the same number of lines, the same speaker and the same job for each line):
+<<script>>
+
+Rules:
+- Line 1 is the hook: at most 12 words, starts the topic immediately, a sharp question or a specific surprising claim. Make it the strongest line of the short.
+- Keep about <<words>> spoken words in total: host lines 10-16 words with a concrete fact, sidekick lines 4-10 words. Rewrite any weak or vague line completely. Each line at most 16 words. Cut filler ("so", "basically", "actually" at the start, "you know", "great question"). Put the key word last in its sentence.
+- Fact-check every line. Fix anything false, vague or confusing (a question answered in a different unit, a number you are not sure of, a sentence that makes no sense). Use a mechanism instead of a number you are unsure of.
+- Each line must follow from the one before: an answer answers the question just asked.
+- The sidekick stays short, eager and literal; the host stays clear and dry; the last line lands the takeaway or a callback to line 1.
+- No real people, brands, companies, products or platforms; never joke about any group of people.
+Return "lines": [{"n": line number, "say": the improved line}] for every line, and "scores" 1-5 for hook, clarity, accuracy, funny, flow.

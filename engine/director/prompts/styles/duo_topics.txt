@@ -1,0 +1,7 @@
+Propose <<n>> topics for vertical host + robot sidekick explainer shorts (about <<seconds>> seconds each).
+<<seed_block>>
+Each topic is ONE specific, surprising, checkable idea that a curious 16-year-old would stop scrolling for: everyday science, how everyday tech works, the body, space, animals, food chemistry, money basics, computing, history of everyday objects. Specific beats generic: "why ice floats on water" not "physics"; "why your phone battery dies faster in the cold" not "batteries".
+Not allowed: current news, real people, brands or companies, medical or financial advice, politics, religion, anything about a group of people.
+Every topic must be clearly different from the others AND from these earlier ones:
+<<avoid>>
+Return "topics": a list of topic phrases (4-12 words each).

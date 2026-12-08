@@ -591,3 +591,11 @@ table.t tr.thin td { color: var(--muted); }
 .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 label.btn:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 table.t.checks td.mono.small { font-size: 11.5px; max-width: 220px; }
+
+/* math topic picker (Shorts factory, mathshort) */
+.mtopics { max-height: 260px; overflow-y: auto; border: 1px solid var(--line2); border-radius: var(--r); background: var(--surface); padding: 4px; }
+.mtopics .mt { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; cursor: pointer; }
+.mtopics .mt:hover { background: var(--bg); }
+.mtopics .mt.used .mtt { color: var(--muted); }
+.mtopics .mtt { font-size: 13px; }
+.composer input[type="search"] { flex: 1; min-width: 0; }

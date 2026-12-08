@@ -528,14 +528,37 @@ def r_shorts_preview(h, q):
     ex = next((p for p in shorts.short_projects(limit=80) if p.get("style") == sid and p.get("video")), None)
     res = {"style": sid, "example": {k: ex.get(k) for k in ("slug", "title", "video", "thumb")} if ex else None}
     render = q.get("render") != "0"
-    if st["scene3d"]:
-        res.update(h.app.styleframes.get(style_spec(st, look), enqueue=render))
+    if st["scene3d"] or st.get("sample"):
+        res.update(h.app.styleframes.get(style_spec(st, look), enqueue=render, style_id=sid))
     else:
         theme = st.get("theme") if st.get("theme") in core.theme_names() else "poster"
         f = h.app.frames.get({"theme": theme, "format": "vertical"}, enqueue=render)
         res.update({k: f[k] for k in ("key", "frames", "status", "stale", "error")})
         res["frames"] = res["frames"][:1]
     return res
+
+
+def _prewarm_styles(app):
+    """Queue a preview still for every short style that has none yet, so every card gets a real still."""
+    try:
+        specs = []
+        for st in shorts.styles():
+            if st.get("accepted") and (st["scene3d"] or st.get("sample")):
+                look = st.get("look_id") if st.get("look_id") in shorts.looks() else None
+                specs.append((st["id"], style_spec(st, look)))
+        app.styleframes.prewarm(specs)
+    except Exception as e:  # previews are optional
+        sys.stderr.write(f"[studio] style previews: {e}\n")
+
+
+def r_shorts_topics(h, q):
+    """The mathshort catalogue for the topic picker (read-only): used flags from history or the given series."""
+    if q.get("style", "mathshort") != "mathshort":
+        raise HTTPError(400, "topics are listed for mathshort only")
+    series = q.get("series") or None
+    if series is not None and not shorts.SERIES_RE.match(series):
+        raise HTTPError(400, "bad series name")
+    return shorts.math_topics(series)
 
 
 def r_cache_style(h, q, key, name):
@@ -606,6 +629,7 @@ GET_ROUTES = [
     (re.compile(r"^/api/shorts/state$"), r_shorts_state),
     (re.compile(r"^/api/shorts/results$"), r_shorts_results),
     (re.compile(r"^/api/shorts/preview$"), r_shorts_preview),
+    (re.compile(r"^/api/shorts/topics$"), r_shorts_topics),
     (re.compile(r"^/api/shorts/speed$"), r_shorts_speed),
     (re.compile(r"^/api/series$"), r_series_list),
     (re.compile(r"^/api/series/([^/]+)$"), r_series),
@@ -1497,6 +1521,7 @@ def serve(port=8765, open_browser=True):
         raise SystemExit("[studio] no free port for the Studio app")
     Handler.app = App(port)
     core.write_json(core.APPDATA / "server.json", {"pid": os.getpid(), "port": port, "started": time.time()})
+    threading.Timer(3.0, _prewarm_styles, args=(Handler.app,)).start()
     url = f"http://127.0.0.1:{port}/"
     print(f"[studio] Studio running at {url}  (Ctrl-C to stop)", flush=True)
     if open_browser:
