@@ -1709,7 +1709,12 @@ S3SET_BUILD.studio_night = (K, set) => {
   sh.done();
   const key = new K.T3.PointLight(new K.T3.Color('#ffc98a'), 2.2, 6.5, 1.5); key.position.set(dx - .95, 1.55, dz + .55); Wd.scene.add(key);
   const rim = new K.T3.PointLight(new K.T3.Color('#7f9cff'), 1.3, 6, 1.6); rim.position.set(1.4, 2.1, -1.7); Wd.scene.add(rim);
-  const fill = new K.T3.PointLight(new K.T3.Color('#c9b8ff'), .6, 8, 1.4); fill.position.set(.2, 1.6, 2.4); Wd.scene.add(fill);
+  const fill = new K.T3.PointLight(new K.T3.Color('#c9b8ff'), .35, 6, 1.6); fill.position.set(.2, 1.6, 2.4); Wd.scene.add(fill);
+  // faces: a short-throw warm key just in front of the host's face and a cool rim behind (falls off before the walls: night stays in the background)
+  { const fx = Math.sin(cry), fz = Math.cos(cry), hx = cx, hz = cz;
+    const fk = new K.T3.PointLight(new K.T3.Color('#ffd9b0'), 3.2, 2.4, 2); fk.position.set(hx + fx * .95 - fz * .25, 1.5, hz + fz * .95 + fx * .25); Wd.scene.add(fk);
+    const fr = new K.T3.PointLight(new K.T3.Color('#9fbcff'), 2.4, 2.2, 2); fr.position.set(hx - fx * .7 + fz * .35, 1.85, hz - fz * .7 - fx * .35); Wd.scene.add(fr);
+    const bk = new K.T3.PointLight(new K.T3.Color('#fff0dc'), 1.4, 1.8, 2); bk.position.set(.52 + .15, 1.3, -.92 + .85); Wd.scene.add(bk); }
   const hp = s3L2W(cx, cz, cry, 0, .55);
   P('host chair', hp, cry, { aliases: ['host', 'desk', 'chair', 'seat', 'left'], view: .25, r: 1.6 });
   P('bot spot', [.52, -.92], 0, { aliases: ['sidekick', 'robot', 'bot', 'drone', 'hover', 'right', 'float'], view: -.25, r: 1.4 });

@@ -212,6 +212,14 @@ function s3AddChar(Wd, d, extra, idx) {
   let p = null, yaw = null;
   const tg = at != null ? s3Target(Wd, at, null, 0) : null;
   if (tg) { p = tg.p.slice(); yaw = tg.face; }
+  // never spawn inside someone: "at: <person>" (or a spot already taken) stands beside them, facing them
+  if (p && kind !== 'sidekick' && !extra) {
+    const busy = (x, z) => Wd.chars.some(o => !o.extra && o.kind !== 'sidekick' && Math.hypot(o.x0 - x, o.z0 - z) < .7) || (Wd.solids || []).some(b => x > b.min.x - .25 && x < b.max.x + .25 && z > b.min.z - .25 && z < b.max.z + .25 && b.max.y > .5);
+    if ((tg && tg.c) || busy(p[0], p[1])) {
+      const cx = p[0], cz = p[1], f = tg && tg.c ? (tg.face ?? 0) : (yaw ?? Wd.homeYaw ?? 0);
+      for (const r of [.95, 1.3]) { let hit = false; for (const da of [70, -70, 120, -120, 35, -35, 180]) { const a = f + da * D2R, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r; if (!busy(x, z)) { p = [x, z]; if (tg && tg.c) yaw = Math.atan2(cx - x, cz - z); hit = true; break; } } if (hit) break; }
+    }
+  }
   if (!p) { const k = extra ? 0 : idx; p = [Wd.home[0] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 1.25, Wd.home[1] + (k ? .3 : 0)]; }
   if (d.facing != null || d.face != null) { const f = d.facing ?? d.face; if (typeof f === 'number') yaw = f * D2R; else { const t2 = s3Target(Wd, f, null, 0); if (t2) yaw = Math.atan2(t2.p[0] - p[0], t2.p[1] - p[1]); } }
   if (yaw == null) yaw = Wd.homeYaw;
@@ -929,7 +937,7 @@ function s3dMotionReport(opt = {}) {
       const len = b - a;
       out.push({ scene: s.i, shot: k, t0: +a.toFixed(2), len: +len.toFixed(2), type: sh.type, move: sh.move, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'),
         cameraStill: +camStill.toFixed(2), bodyStill: +bodyStill.toFixed(2), dead: +dead.toFixed(2), static: dead > Math.max(.8, len * .5),
-        ...(sh._guard ? { subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, occluded: sh._guard.occluded, fallback: sh._guard.fallback } : {}) });
+        ...(sh._guard ? { subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, occluded: sh._guard.occluded, fallback: sh._guard.fallback, headFrac: sh._guard.headFrac, tooSmall: sh._guard.tooSmall, offCentre: sh._guard.offCentre, wallOnLens: sh._guard.wallOnLens } : {}) });
     }));
   });
   const tot = out.reduce((a, x) => a + x.len, 0);
@@ -1511,6 +1519,15 @@ function s3PlanShots(Wd, s) {
 // aftermath / overhead of a place) holds at most ~1.5 s, then cuts to a medium on the nearest named character
 function s3dGuardPlan(Wd, s, out) {
   const named = t => Wd.chars.filter(c => !c.extra && !c.crosser && !s3dGone(c, t));
+  // a subject who goes down mid-shot (trip, faint, lie down): cut to a full shot from above when they land
+  for (let i = 0; i < out.length; i++) {
+    const sh = out[i], ppl = sh.subs.filter(x => x.c); if (ppl.length !== 1 || ppl[0].c.kind !== 'person' || /^(iso|top_down|wide|full|aftermath|insert)$/.test(sh.type)) continue;
+    const c = ppl[0].c, h0 = s3dSubjPt(c, sh.t0 + .05).h; if (h0 < 1) continue;
+    let tc = null, dn = false; for (let u = 1; u <= 24; u++) { const t = sh.t0 + (sh.t1 - sh.t0) * u / 24, h = s3dSubjPt(c, t).h; if (h < .8) dn = true; if (tc == null && h < h0 * .88) tc = t; if (dn) break; }
+    if (!dn || tc == null) continue; tc = Math.max(sh.t0 + .6, tc - .1); if (sh.t1 - tc < .6) continue;
+    const nx = { ...sh, t0: tc, type: 'full', move: sh.move === 'static' ? 'static' : 'push', high: true, line: null, ang: null, explicitSubj: true, author: false, split: true, _down: true };
+    sh.t1 = tc; out.splice(i + 1, 0, nx); i++;
+  }
   for (let i = 0; i < out.length; i++) {
     const sh = out[i], ppl = sh.subs.filter(x => x.c);
     if (sh.type === 'over_shoulder' && ppl.length === 1 && sh.lookAt == null) {
@@ -1811,13 +1828,41 @@ function s3SfxEvents() {
 }
 
 // ---------- composition check (per shot): subject inside the safe area, facing the lens, nothing covering the face ----------
-function s3Comp(Wd, sh, tt, aspect, tcam) {
+// framing guard v2: the smallest readable head (fraction of the visible picture's height) per shot type; a vertical
+// full-frame canvas reads heads smaller than an inset picture, so its floor is scaled down
+const S3D_HMIN = { close: .18, medium: .18, address: .18, over_shoulder: .12, full: .07, tracking: .07, third_person: .06, wide: .06, aftermath: .04 };
+function s3dHMin(Wd, sh, aspect) { const m = S3D_HMIN[sh.type]; if (m == null || sh.subs.filter(x => x.c).length > 2) return m == null ? 0 : Math.min(m, .06); return m * (!Wd.inset && aspect < 1 ? .62 : 1); }
+// set meshes that really block a view (static, opaque, not hidden at render when in the way); built once, deterministically
+function s3dOccl(Wd) {
+  if (Wd._occl) return Wd._occl;
+  const T3 = Wd.T3, skip = new Set(), objs = [];
+  Wd.chars.forEach(c => c.rig.root.traverse(o => skip.add(o)));
+  (Wd.occ || []).forEach(o => o.obj.traverse(x => skip.add(x)));
+  (Wd.movers || []).forEach(m => m.traverse && m.traverse(x => skip.add(x)));
+  Wd.scene.traverse(o => { if (!o.isMesh || o.isInstancedMesh || skip.has(o) || o.userData.live) return; const m = o.material; if (!m || Array.isArray(m) || m.side === T3.BackSide || m.isShadowMaterial || (m.transparent && (m.opacity ?? 1) < .6)) return; objs.push(o); });
+  // anything an ambient animation moves is not a wall: compare world matrices at two times, then restore every transform
+  const all = []; Wd.scene.traverse(o => all.push([o, o.position.clone(), o.quaternion.clone(), o.scale.clone(), o.visible]));
+  const snap = () => { Wd.scene.updateMatrixWorld(true); return objs.map(o => o.matrixWorld.elements.slice()); };
+  let a = null, b = null; try { Wd.anims.forEach(f => f(0)); a = snap(); Wd.anims.forEach(f => f(1.7)); b = snap(); } catch (e) { a = b = null; }
+  all.forEach(([o, p, q, k, v]) => { o.position.copy(p); o.quaternion.copy(q); o.scale.copy(k); o.visible = v; }); Wd.scene.updateMatrixWorld(true);
+  const vis = o => { for (let x = o; x; x = x.parent) if (!x.visible) return false; return true; };
+  Wd._occl = objs.filter((o, i) => vis(o) && (!a || a[i].every((e, j) => Math.abs(e - b[i][j]) < 1e-4)) && (o.geometry.boundingSphere || o.geometry.computeBoundingSphere() || o.geometry.boundingSphere).radius < 40);
+  Wd._occl.forEach(o => o.updateMatrixWorld(true));
+  Wd._ray = new T3.Raycaster(); return Wd._occl;
+}
+function s3dRayHit(Wd, a, b, far) {
+  const occ = s3dOccl(Wd), rc = Wd._ray, d = b.clone().sub(a), L = d.length(); if (L < 1e-4) return false;
+  rc.set(a, d.divideScalar(L)); rc.near = .05; rc.far = far != null ? far : Math.max(.05, L - .22);
+  return rc.intersectObjects(occ, false).length > 0;
+}
+function s3Comp(Wd, sh, tt, aspect, tcam, rays) {
   const V = Wd.T3.Vector3, v = new V(), cp = s3CamPose(Wd, sh, tt, aspect); s3Collide(Wd, cp.pos, cp.tgt);
   tcam.fov = cp.fov; tcam.aspect = aspect; tcam.near = .1; tcam.far = 400; tcam.position.copy(cp.pos); tcam.up.set(0, 1, 0); tcam.lookAt(cp.tgt); tcam.updateProjectionMatrix(); tcam.updateMatrixWorld();
   const xr = aspect < 1 ? .7 : .85, right = new V().setFromMatrixColumn(tcam.matrixWorld, 0);
   const persons = sh.subs.filter(x => x.c).map(x => x.c);
   const noFace = sh.type === 'over_shoulder' || sh.type === 'third_person' || sh.type === 'aftermath' || sh.type === 'top_down' || sh.type === 'wide' || sh.type === 'iso' || sh.type === 'insert' || (sh.ang != null && Math.abs(sh.ang) > 100);
-  let frame = 0, face = 0, occ = 0, vis = 0, size = 0, los = 0, faceA = 0, n = 0, soft = 0;
+  let frame = 0, face = 0, occ = 0, vis = 0, size = 0, los = 0, faceA = 0, n = 0, soft = 0, small = 0, ctr = 0, ray = 0, wall = 0, hf = 9;
+  const hmin = s3dHMin(Wd, sh, aspect), noRay = sh.type === 'iso' || sh.type === 'top_down' || sh.type === 'insert';
   // framing guard: the head must sit inside the picture's safe area — clear of the caption band (vertical full frame) and the top HUD
   const yLo = Wd.inset ? -.8 : aspect < 1 ? -.34 : -.55, yHi = Wd.inset ? .86 : .8, xg = aspect < 1 ? .8 : .88, HF = S3D_HEADFRAC[sh.type] || S3D_HEADFRAC.medium;
   // over-the-shoulder: the near shoulder is meant to be cut; only the far subject must sit in the safe area
@@ -1828,7 +1873,9 @@ function s3Comp(Wd, sh, tt, aspect, tcam) {
     // head: inside the safe area, readable size, a clear line of sight (walls, vehicles, tall props)
     const hp = new V(sp.head[0], Wd.groundY(sp.head[0], sp.head[2]) + sp.head[1], sp.head[2]); n++;
     v.copy(hp).project(tcam); const inV = v.z < 1 && Math.abs(v.x) < xg && v.y > yLo && v.y < yHi; if (!inV) vis++;
-    if (sh.type !== 'insert') { const a = v.y; v.set(hp.x, hp.y + sp.hh * .5, hp.z).project(tcam); const fr_ = Math.abs(v.y - a); if (fr_ < HF[0] || fr_ > HF[1]) size += fr_ < HF[0] ? Math.min(2, (HF[0] - fr_) / HF[0] * 2) : Math.min(2, (fr_ - HF[1]) / HF[1] * 2); }
+    if (sh.type !== 'iso' && sh.type !== 'top_down' && v.z < 1 && (Math.abs(v.x) > .8 || v.y < Math.max(yLo, -.8) || v.y > Math.min(yHi, .8))) ctr++;   // head centre in the central 80%
+    if (rays && !noRay && (s3dRayHit(Wd, cp.pos, hp) || s3dRayHit(Wd, cp.pos, new V(hp.x, hp.y - sp.hh * .25, hp.z)))) ray++;   // real set geometry between lens and face
+    if (sh.type !== 'insert') { const a = v.y; v.set(hp.x, hp.y + sp.hh * .5, hp.z).project(tcam); const fr_ = Math.abs(v.y - a); hf = Math.min(hf, fr_); if (hmin && fr_ < hmin) small++; if (fr_ < HF[0] || fr_ > HF[1]) size += fr_ < HF[0] ? Math.min(2, (HF[0] - fr_) / HF[0] * 2) : Math.min(2, (fr_ - HF[1]) / HF[1] * 2); }
     for (const b of Wd.solids) { if (b.max.y < Math.min(.9, hp.y + .05) || s3dEncl(b, hp) || b.containsPoint(hp)) continue; const tq = s3SegBox(cp.pos, hp, b); if (tq != null && tq < .94) { los++; break; } }
     // over-the-shoulder: the near shoulder must not cover the far subject's face
     if (sh.type === 'over_shoulder' && persons[0] && persons[0] !== c) { const a = s3dSubjPt(persons[0], tt), d = hp.clone().sub(cp.pos); for (let u = .1; u < .9; u += .05) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - a.head[0], pz - a.head[2]) < Math.max(.2, (persons[0].rig.B ? persons[0].rig.B.head[0] * persons[0].rig.sc : .4) * .55) && py < a.y + a.h + .05) { los++; break; } } }
@@ -1844,7 +1891,9 @@ function s3Comp(Wd, sh, tt, aspect, tcam) {
   for (const o of Wd.chars) { if (o.extra || persons.includes(o)) continue; const p = s3PosAt(o, tt); if (Math.hypot(p.x - cp.pos.x, p.z - cp.pos.z) < 1.8) { v.set(p.x, p.y + o.rig.height * .6, p.z).project(tcam); if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) occ += 2; } }
   // the lens itself inside a wall / van / tall prop
   for (const b of Wd.solids) { const m = .15; if (b.max.y < .9 || s3dEncl(b, cp.tgt)) continue; if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y && cp.pos.y > b.min.y - m) { los++; break; } }
-  return { frame, face, occ, vis, size, los, faceA, n, soft };
+  // a wall / panel right in front of the lens covering most of the picture
+  if (rays && sh.type !== 'over_shoulder') { let hit = 0; for (const gx of [-.6, 0, .6]) for (const gy of [-.6, 0, .6]) { v.set(gx, gy, .5).unproject(tcam); if (s3dRayHit(Wd, cp.pos, v.clone(), .6)) hit++; } if (hit >= 5) wall++; }
+  return { frame, face, occ, vis, size, los, faceA, n, soft, small, ctr, ray, wall, hf: hf === 9 ? null : hf };
 }
 
 // segment a→b vs box: entry parameter in [0,1] or null (slab method)
@@ -1893,13 +1942,13 @@ S.scene3d = (root, v, sc, ctx) => {
     if (sh._azOff != null) return;
     const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
     const tight = sh.line || sh.type === 'address' || sh.type === 'third_person' || sh.move === 'lead' || sh.photoAz != null;
-    const cands = (tight ? [0, 15, -15, 30, -30] : person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
-    const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35], [-4, .85], [24, 1.15]];
-    let best = null, bs = 1e9;
-    search: for (let vi = 0; vi < vars.length; vi++) for (const off of cands) {
+    const cands = (sh._fb && !sh._noFb ? [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180] : tight ? [0, 15, -15, 30, -30] : person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
+    // (the last two variants move the lens closer: they are reached only when heads read too small)
+    const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35], [-4, .85], [24, 1.15], [4, .72], [10, .6], [40, 1.05]];
+    const evalC = (off, vi, rays) => {
       sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
-      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0;
-      for (const u of [.04, .5, .96]) {
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, HF = 9;
+      for (const u of [.04, .27, .5, .73, .96]) {   // start to end: lens and subject both move
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         if (cp.squeeze != null && cp.squeeze < .6) { sc += (.6 - cp.squeeze) * 12; Sq++; }   // an interior wall right behind the lens: turn instead
         for (const b of Wd.solids) {
@@ -1907,28 +1956,38 @@ S.scene3d = (root, v, sc, ctx) => {
           if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m && cp.pos.y > b.min.y - m) sc += 6;
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
-        const cm = s3Comp(Wd, sh, tt, aspect, tcam); F += cm.frame; Fa += cm.face; O += cm.occ; Vi += cm.vis; Sz += cm.size; Lo += cm.los; FA = Math.max(FA, cm.faceA); Nn += cm.n; sc += cm.soft * .8;
+        const cm = s3Comp(Wd, sh, tt, aspect, tcam, rays); F += cm.frame; Fa += cm.face; O += cm.occ; Vi += cm.vis; Sz += cm.size; Lo += cm.los; FA = Math.max(FA, cm.faceA); Nn += cm.n; sc += cm.soft * .8;
+        Sm += cm.small; Ct += cm.ctr; Ray += cm.ray; Wall += cm.wall; if (cm.hf != null) HF = Math.min(HF, cm.hf);
       }
-      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4;
-      if (sc < bs - 1e-9) { bs = sc; best = { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn }; }
-      if (sc < .7 + vi * .35) break search;
-    }
+      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4 + Sm * 2.5 + Ct * 2 + Ray * 5 + Wall * 6;
+      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, HF: HF === 9 ? null : HF, rays };
+    };
+    const search = early => { const L = []; for (let vi = 0; vi < vars.length; vi++) for (const off of cands) { const c = evalC(off, vi, false); L.push(c); if (early && c.sc < .7 + vi * .35 && !(c.Sm || c.Ct || c.O >= 2)) return L; } return L; };
+    // cheap pass (projections only), then real-geometry rays on the best few; widen to the full search if none is clear
+    const clear = r => !r.Ray && !r.Wall && !r.Sm && !r.Ct && r.O < 2 && r.Vi === 0;
+    const verify = L => { let bb = null; for (const c of L.slice().sort((x, y) => x.sc - y.sc).slice(0, 8)) { const r = evalC(c.off, c.vi, true); if (!bb || r.sc < bb.sc - 1e-9) bb = r; if (clear(r)) break; } return bb; };
+    let best = verify(search(true));
+    if (best.Nn > 0 && !clear(best)) { const b2 = verify(search(false)); if (b2.sc < best.sc - 1e-9) best = b2; }
+    // heads too small to read: tighten the lens to the floor (once) before anything else
+    if (best.Nn > 0 && best.Sm > 0 && best.HF > 0 && !sh._tight && sh.type !== 'iso' && sh.type !== 'top_down') { const hm = s3dHMin(Wd, sh, aspect); if (hm > 0) { sh._tight = true; sh.zoom = (sh.zoom || 1) * clamp(hm / best.HF * 1.08, 1, 2.2); sh._azOff = null; return pickAz(sh, k); } }
     // the 180° line (or a tight move) must not cost a face: fall back to the free search
-    if (tight && sh.line && sh.photoAz == null && (best.Fa > 0 || best.F > 2 || best.Sq > 1 || best.Vi > 0 || best.Lo > 0)) { sh.line = null; sh._azOff = null; return pickAz(sh, k); }
-    // framing guard failed (head out of the safe area, blocked line of sight, back to the lens): a safe medium on the subject, once
+    if (tight && sh.line && sh.photoAz == null && (best.Fa > 0 || best.F > 2 || best.Sq > 1 || best.Vi > 0 || best.Lo > 0 || best.Ray > 0 || best.Wall > 0)) { sh.line = null; sh._azOff = null; return pickAz(sh, k); }
+    // framing guard failed (head off-picture / too small / off-centre, blocked line of sight, a wall on the lens, back to the lens):
+    // a safe medium on the subject, once; kept only if it is not worse
     const faceReq = !/^(over_shoulder|third_person|wide|iso|top_down|aftermath|insert)$/.test(sh.type) && !(sh.ang != null && Math.abs(sh.ang) > 100);
-    const bad = b => b.Nn > 0 && (b.Vi > 1 || b.Lo > 1 || (faceReq && b.Fa > 1.5));
+    const badN = b => b.Vi + b.Lo + 2 * b.Ray + 2 * b.Wall + b.Sm + b.Ct + Math.floor(b.O / 2) + (faceReq && b.Fa > 1.5 ? 2 : 0);
+    const bad = b => b.Nn > 0 && (b.Vi > 0 || b.Lo > 1 || b.Ray > 0 || b.Wall > 0 || b.Sm > 0 || b.Ct > 0 || b.O >= 2 || (faceReq && b.Fa > 1.5));
     if (bad(best) && !sh._fb && sh.photoAz == null && sh.subs.some(x => x.c)) {
       const keep = { ...sh, subs: sh.subs.slice() }, prevBest = best;
       const lying = sh.subs.some(x => x.c && x.c.kind === 'person' && s3dSubjPt(x.c, (sh.t0 + sh.t1) / 2).h < .8);
-      sh._fb = true; sh.type = lying ? 'full' : 'medium'; sh.line = null; sh.ang = null; sh.low = false; sh.high = false; sh.height = null; sh.zoom = 1;
-      sh.subs = sh.subs.filter(x => x.c).slice(0, 2); if (sh.move !== 'static') sh.move = 'push'; sh._azOff = null;
+      sh._fb = true; sh._tight = false; sh.type = lying ? 'full' : 'medium'; sh.line = null; sh.ang = null; sh.low = false; sh.high = false; sh.height = null; sh.zoom = 1;
+      sh.subs = keep.type === 'over_shoulder' && sh.subs.filter(x => x.c).length > 1 ? [sh.subs.filter(x => x.c)[1]] : sh.subs.filter(x => x.c).slice(0, 2); if (sh.move !== 'static') sh.move = 'push'; sh._azOff = null;
       pickAz(sh, k);
-      const g = sh._guard; if (g && !g.subjectVisible && prevBest.Vi < g._vi) { Object.assign(sh, keep, { _fb: true, _azOff: null }); sh._noFb = true; pickAz(sh, k); }
+      const g = sh._guard; if (g && g._bad > badN(prevBest)) { Object.assign(sh, keep, { _fb: true, _azOff: null }); sh._noFb = true; pickAz(sh, k); }
       return;
     }
     sh._azOff = best.off; sh._elAdd = vars[best.vi][0]; sh._wideK = vars[best.vi][1];
-    sh._guard = { subjectVisible: best.Nn === 0 ? null : best.Vi === 0, faceAngle: Math.round(best.FA), occluded: best.Lo > 0, fallback: !!sh._fb && !sh._noFb, headSize: +(best.Sz).toFixed(2), _vi: best.Vi };
+    sh._guard = { subjectVisible: best.Nn === 0 ? null : best.Vi === 0 && !best.Ray && !best.Wall && !best.Sm && !best.Ct && best.O < 2, faceAngle: Math.round(best.FA), occluded: best.Lo > 0 || best.Ray > 0 || best.Wall > 0 || best.O >= 2, fallback: !!sh._fb && !sh._noFb, headSize: +(best.Sz).toFixed(2), headFrac: best.HF == null ? null : +best.HF.toFixed(3), tooSmall: best.Sm > 0, offCentre: best.Ct > 0, wallOnLens: best.Wall > 0, _vi: best.Vi, _bad: badN(best) };
     const rep = { scene: s.i, shot: k, type: sh.type, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'), t0: +sh.t0.toFixed(2),
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
       subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, blocked: sh._guard.occluded, fallback: sh._guard.fallback,
@@ -2190,6 +2249,12 @@ function s3DuoPlan(Wd, s, prevShots) {
     glide: false, height: null, lookAt: null, author: false, mont: false, hold: false, text: o.text || '', react: o.react || null, crossers: null, line: o.line || null, duo: true });
   // two-shot: the lens on the side both faces point to (mean of the two facings)
   const fyOf = (c, t) => c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, t) : s3PosAt(c, t).yaw;
+  // singles: the lens sits in front of the subject's face/screen, turned a little toward the partner (a reverse shot from the
+  // listener's side), so a speaking robot is never side-on; people get a larger head (medium-close, eyes in the upper third)
+  let want = '';
+  const single = sh => { const x = sh.subs[0].c, o = (sh.react || (Ls.find(L => L.c === x) || {}).to), tm = (sh.t0 + sh.t1) / 2, f = fyOf(x, tm);
+    let az = f; if (o && o !== x) { const q = s3PosAt(x, tm), r = s3PosAt(o, tm), d = wrapA(Math.atan2(r.x - q.x, r.z - q.z) - f); az = f + Math.sign(d) * Math.min(Math.abs(d), 20 * D2R); }
+    sh.photoAz = az; sh.line = null; if (x.kind === 'person') { if (sh.type === 'medium' && !want) sh.type = 'close'; sh.zoom = (sh.zoom || 1) * 1.3; } return sh; };
   const twoShot = sh => { const [x, y] = sh.subs.map(o => o.c), tm = sh.t0 + .3, fa = fyOf(x, tm), fb = fyOf(y, tm); sh.photoAz = Math.atan2(Math.sin(fa) + Math.sin(fb), Math.cos(fa) + Math.cos(fb)); return sh; };
   Ls.forEach((L, i) => {
     const a = i === 0 ? s.a : Math.max(out.length ? out[out.length - 1].t0 + .6 : s.a, L.t0 - .1), b = i + 1 < Ls.length ? Math.max(a + .6, Ls[i + 1].t0 - .1) : end;
@@ -2198,16 +2263,16 @@ function s3DuoPlan(Wd, s, prevShots) {
     const say = String(ln.say || '').trim(), words = say.split(/\s+/).length, punch = /!\s*$/.test(say) || words <= 5;
     let t = a;
     if (si === 0 && i === 0 && p && b - a > 2.2) { const t2 = a + Math.min(1.8, (b - a) * .4); out.push(twoShot(mk(t, t2, 'medium', [c, p], 'drift', { zoom: 1.45, text: say }))); t = t2; }
-    const want = ln.shot != null ? s3n(ln.shot) : '';
+    want = ln.shot != null ? s3n(ln.shot) : '';
     let type = /two|both|pair|wide/.test(want) ? 'two' : s3ShotType(want) || (punch ? 'close' : n % 2 ? 'medium' : 'close');
     if (type === 'two' && !p) type = 'medium';
-    const speak = (t0, t1, ty, mv) => out.push(ty === 'two' ? twoShot(mk(t0, t1, 'medium', [c, p], mv, { zoom: 1.45, text: say })) : mk(t0, t1, ty, [c], mv, { line, text: say }));
+    const speak = (t0, t1, ty, mv) => out.push(ty === 'two' ? twoShot(mk(t0, t1, 'medium', [c, p], mv, { zoom: 1.45, text: say })) : single(mk(t0, t1, ty, [c], mv, { line, text: say })));
     const bv = Math.min(b, s.b), len = bv - t, react = p && ln.cutaway !== false && (ln.react || len > 3.6) && len > 2.3;
     const mv0 = n % 3 === 2 ? 'drift' : 'push';
     if (!react) { speak(t, b, type, mv0); return; }
     const cut = s3dCutAt(t + len * .56, t + 1.1, bv - 1.0) ?? t + len * .56, rEnd = Math.min(bv, cut + 1.3);
     speak(t, cut, type, mv0);
-    out.push(mk(cut, bv - rEnd < .9 ? b : rEnd, 'close', [p], 'push', { line, react: c, text: say }));
+    out.push(single(mk(cut, bv - rEnd < .9 ? b : rEnd, 'close', [p], 'push', { line, react: c, text: say })));
     if (bv - rEnd >= .9) speak(rEnd, b, type === 'close' ? 'medium' : 'close', 'push');
   });
   return out.length ? out : null;

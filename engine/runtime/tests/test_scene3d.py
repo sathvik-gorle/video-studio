@@ -258,6 +258,28 @@ def main():
         pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
         sh0 = pg.evaluate("window.__s3MotionReport()")["shots"]
         check(sh0[0]["len"] <= 1.55 and len(sh0) >= 2, f"guard: empty wide not capped at 1.5 s: {sh0[:2]}")
+        # 11. framing guard on a real generated short (fixtures/frame_leaf.json: a crowded 4:3 office mockumentary that used to
+        # show a blank wall at ~35% and ~55% of the runtime and a tiny back-turned figure at ~85%): rays against set geometry,
+        # a wall on the lens, head size/centre in the visible (inset) picture, sampled at start/middle/end of every shot
+        fx = json.loads((Path(__file__).parent / "fixtures" / "frame_leaf.json").read_text())
+        spec, tl = fx["spec"], fx["timeline"]; spec.update({"_w": 540, "_h": 960, "_fps": 30})
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        tot = tl["total"]
+        for i in range(int(tot / .5)): pg.evaluate(f"async()=>{{await window.seek({i * .5})}}")
+        mr = pg.evaluate("window.__s3MotionReport()")["shots"]
+        ppl = [x for x in mr if x.get("subjectVisible") is not None and x["type"] not in ("iso", "top_down", "insert")]
+        check(len(ppl) >= 8 and all("headFrac" in x for x in ppl), f"leaf: guard fields missing: {mr[:2]}")
+        check(not any(x.get("wallOnLens") for x in ppl), f"leaf: a wall covers the lens: {[x for x in ppl if x.get('wallOnLens')]}")
+        check(not any(x.get("occluded") for x in ppl), f"leaf: subject blocked: {[(x['scene'], x['shot'], x['type']) for x in ppl if x.get('occluded')]}")
+        check(all((x.get("headFrac") or 0) >= .045 for x in ppl), f"leaf: a subject's head is tiny: {[(x['scene'], x['shot'], x['type'], x.get('headFrac')) for x in ppl]}")
+        check(max(x["dead"] for x in mr) < 1, f"leaf: a dead stretch of 1 s or more: {[(x['scene'], x['shot'], x['dead']) for x in mr if x['dead'] >= 1]}")
+        # the reported problem frames: a blank wall is a flat picture; demand detail in the 4:3 picture at those moments
+        pstd = "(()=>{const c=document.querySelector('.s3-cv'); const g=c.getContext('2d').getImageData(0,c.height*.2|0,c.width,c.height*.55|0).data; let s=0,s2=0,n=0; for(let i=0;i<g.length;i+=4*53){const l=(g[i]+g[i+1]+g[i+2])/3; s+=l; s2+=l*l; n++;} return Math.sqrt(s2/n-(s/n)**2);})()"
+        flat = []
+        for f in (.33, .35, .37, .53, .55, .57, .82, .85, .88):
+            pg.evaluate(f"async()=>{{await window.seek({tot * f})}}"); sd = pg.evaluate(pstd)
+            if sd < 22: flat.append((f, round(sd, 1)))
+        check(not flat, f"leaf: flat (blank-wall) pictures at {flat}")
         b.close()
     print(f"{checks} checks, {fails} failed")
     sys.exit(1 if fails else 0)
