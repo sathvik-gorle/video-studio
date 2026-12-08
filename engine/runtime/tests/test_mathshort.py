@@ -142,6 +142,15 @@ def main():
             n_bad = pg.evaluate("document.querySelectorAll('.ms-root img, .ms-root script, .ms-root b, .ms-root i:not(.katex *)').length")
             checks += 1
             if pg.evaluate("window.__pwned") or n_bad: bad("escaping", vis["type"], n_bad)
+        # hostile colour / role strings (pointer colours, roles) never become markup or attributes
+        HC = ['var(x)" onload="window.__pwned=1', 'color-mix(in srgb, red 50%, blue)"><script>window.__pwned=1</script>', '#fff" onmouseover="x', 'red;background:url(x)']
+        v = {**HEAD, "type": "algo_array", "values": [1, 2, 3, 4], "steps": [{"ptr": {"lo": 0}, "pcol": {"lo": HC[0]}, "hl": {"0": HC[1]}, "cap": "a"}, {"g": 1, "mk": {"1": HC[2]}, "hl": {"2": HC[3]}, "pcol": {"lo": HC[1]}, "ptr": {"lo": 2}, "cap": "b"}]}
+        load(spec_with(v))
+        for t in (0, 1, 2.5, 4, 7.9):
+            pg.evaluate(f"async()=>{{await window.seek({t})}}")
+            n_bad = pg.evaluate("""() => { let bad = 0; for (const e of document.querySelectorAll('.ms-root svg *')) { if (/^(script|foreignObject|image|a)$/i.test(e.tagName)) bad++; for (const a of e.attributes) if (/^on/i.test(a.name) || /url\\(|onload|script/i.test(a.value)) bad++; } return bad; }""")
+            checks += 1
+            if n_bad or pg.evaluate("window.__pwned"): bad("hostile colours", t, n_bad)
         # explicit steps + span/from windows + cues
         v = {**HEAD, "type": "algo_array", "values": [1, 2, 3, 4], "steps": [{"cap": "zero"}, {"g": 1, "hl": {"0": "hot"}, "cap": "one"}, {"g": 1, "swap": [0, 3], "cap": "two"}, {"g": 1, "mk": {"3": "ok"}, "cap": "three"}], "from": 2, "to": 4}
         load(spec_with(v))
@@ -153,6 +162,78 @@ def main():
         load(spec_with(v)); pg.evaluate("async()=>{await window.seek(0)}")
         checks += 1
         if pg.evaluate("document.querySelector('.ms-state').textContent") != "one": bad("span window start")
+        # ---------- motion (47-motion.js): one case per type ----------
+        import random, io
+        from PIL import Image, ImageChops
+        rnd = random.Random(7)
+        SNAP = "(() => { const r = document.querySelector('.ms-root'); return document.querySelector('.ms-svg').getAttribute('viewBox') + '|' + r.outerHTML.replaceAll(' style=\"\"', ''); })()"
+        GEOM = """(() => { const o = [], r = document.querySelector('.ms-root'); const vb = document.querySelector('.ms-svg').getAttribute('viewBox').split(' ').map(Number);
+          o.push(...vb); const s = r.querySelector('.ms-stage').getBoundingClientRect(); o.push(s.top, s.height, s.width);
+          for (const c of ['ms-read','ms-state','ms-note']) o.push(r.querySelector('.'+c).getBoundingClientRect().height); return o; })()"""
+        # per-shape draw-on progress recorded by moCreate (1 for every shape once the opening is drawn)
+        PROG = "(() => { const s = document.querySelector('.ms-svg'); return s.__ia < 1 && s.__moq ? s.__moq : null; })()"
+        MOTION = ["algo_array/binary", "num_grid/sieve", "descent/bowl", "linmap/shear", "circle_fn/wave", "buckets/chain", "graph_walk/dijkstra", "fn_plot/newton"]
+        for name in MOTION:
+            v = {**HEAD, **CASES[name]}
+            load(spec_with(v))
+            # determinism under random seeks: the same time gives the same DOM (svg, camera, text morph state) whatever
+            # was visited before it
+            ts = [round(rnd.uniform(0, DUR - .05), 3) for _ in range(6)]
+            ref = {}
+            for t in ts:
+                pg.evaluate(f"async()=>{{await window.seek({t})}}"); ref[t] = pg.evaluate(SNAP)
+            order = ts[:]; rnd.shuffle(order)
+            for t in order:
+                pg.evaluate(f"async()=>{{await window.seek({round(rnd.uniform(0, DUR), 3)})}}")
+                pg.evaluate(f"async()=>{{await window.seek({t})}}")
+                checks += 1
+                got = pg.evaluate(SNAP)
+                if got != ref[t]:
+                    i = next((i for i in range(min(len(got), len(ref[t]))) if got[i] != ref[t][i]), 0)
+                    bad(name, "random-seek not deterministic at", t, repr(ref[t][max(0, i - 60):i + 40]), "vs", repr(got[max(0, i - 60):i + 40]))
+            # no instant flips of the camera or the layout: frame-to-frame change is bounded (at 30 fps)
+            prev, worst, dvs = None, [0, 0, None], []
+            for i in range(int(DUR * 30)):
+                pg.evaluate(f"async()=>{{await window.seek({i / 30})}}"); g = pg.evaluate(GEOM)
+                if prev:
+                    dv = max(abs(a - b) for a, b in zip(g[:4], prev[:4])) / max(1, prev[2]); dl = max(abs(a - b) for a, b in zip(g[4:], prev[4:]))
+                    dvs.append(dv)
+                    if dl > worst[1]: worst[1], worst[2] = dl, i / 30
+                prev = g
+            checks += 1
+            # a jump = a frame moving > 3x both neighbours (and > 1 % of the view), or anything over 8 % in one frame;
+            # a fast but eased move (zooming in on a converging root) is allowed
+            jumps = [round((i + 1) / 30, 3) for i, x in enumerate(dvs) if x > .08 or (x > .01 and x > 3 * max(dvs[i - 1] if i else 0, dvs[i + 1] if i + 1 < len(dvs) else 0))]
+            if jumps: bad(name, "camera jumps at", jumps[:4], round(max(dvs), 4))
+            checks += 1
+            if worst[1] > 10: bad(name, "layout jumps", round(worst[1], 1), "px at", worst[2])
+            # no single-frame pixel pops in the diagram (a frame changing > 4x both neighbours and > 3 % of the stage)
+            box = pg.evaluate("(() => { const r = document.querySelector('.ms-stage').getBoundingClientRect(); return {x: r.left, y: r.top, width: r.width, height: r.height}; })()")
+            ims = []
+            for i in range(60, 150):
+                pg.evaluate(f"async()=>{{await window.seek({i / 30})}}")
+                ims.append(Image.open(io.BytesIO(pg.screenshot(type="jpeg", quality=80, clip=box))).convert("L").reduce(4))
+            ch = []
+            for a_, b_ in zip(ims, ims[1:]):
+                d = ImageChops.difference(a_, b_).point(lambda x: 255 if x > 10 else 0); ch.append(sum(d.histogram()[255:]) / (d.width * d.height))
+            pops = [(60 + i + 1) / 30 for i in range(len(ch)) if ch[i] > .03 and ch[i] > 4 * max(ch[i - 1] if i else 0, ch[i + 1] if i + 1 < len(ch) else 0)]
+            checks += 1
+            if pops: bad(name, "single-frame pops at", pops[:4])
+            # draw-on (Create / DrawBorderThenFill) only ever progresses during the opening
+            load(spec_with({**v, "teaser": False}))
+            last, back, ended = None, [], False
+            for i in range(0, 60):
+                pg.evaluate(f"async()=>{{await window.seek({i / 30})}}"); q = pg.evaluate(PROG)
+                if q is None: ended = last is not None; continue
+                q = sorted(q)   # order statistics: drawers may re-stack shapes (z-order), so compare sorted progress
+                if last and len(last) == len(q):
+                    worst = max((a_ - b_ for a_, b_ in zip(last, q)), default=0)
+                    if worst > .02: back.append((round(i / 30, 3), round(worst, 4)))
+                last = q
+            checks += 1
+            if back: bad(name, "draw-on goes backwards", back[:3])
+            checks += 1
+            if not ended: bad(name, "draw-on never completes")
         # landscape layout renders too
         load(spec_with({**HEAD, **CASES["linmap/shear"]}, fmt="landscape")); pg.evaluate("async()=>{await window.seek(4)}")
         checks += 1

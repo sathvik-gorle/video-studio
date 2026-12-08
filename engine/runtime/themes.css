@@ -793,6 +793,78 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 }
 .theme-poster .statement .w.hl { padding: 0 .12em; }
 
+/* ===================== chalk theme + mathshort layout (48-mathshort.js) =====================
+   chalk: near-black, Computer Modern serif (KaTeX_Main, shipped), thin strokes, mono readouts.
+   Accent meanings are fixed across every mathshort type:
+     --ms-a   blue   structure / the thing that moves      --ms-hot  amber  what we are looking at right now
+     --ms-ok  green  kept / found / true / first axis      --ms-no   coral  thrown away / wrong / second axis
+     --ms-v   lilac  special (pivot, eigen-line, secant) */
+.theme-chalk {
+  --bg: #0a0a0c; --fg: #ecebe4; --muted: #9aa0aa; --line: rgba(236,235,228,.14); --panel: rgba(255,255,255,.03); --panel-line: rgba(236,235,228,.16);
+  --acc: #5cb8ff; --acc2: #ffc83d; --on-acc: #0a0a0c; --mark: rgba(238,189,82,.24);
+  --m-blue: #5cb8ff; --m-teal: #4fd8c0; --m-green: #6ee07a; --m-yellow: #ffc83d; --m-red: #ff6b57; --m-purple: #c49bff; --m-orange: #ff9f45;
+  --code-bg: #121215; --code-fg: #e6e5df; --code-hl: rgba(116,174,230,.13); --sy-kw: #74aee6; --sy-str: #8ccb7a; --sy-num: #eebd52; --sy-com: #686d75; --sy-fn: #eebd52; --sy-ty: #6cc8b6;
+  --cap-bg: rgba(8,8,10,.8); --cap-fg: #ecebe4; --cap-now: #eebd52;
+  --font-display: KaTeX_Main, 'Latin Modern Roman', 'CMU Serif', 'Iowan Old Style', Georgia, serif; --font-body: KaTeX_Main, 'Iowan Old Style', Georgia, serif;
+  --font-num: 'SF Mono', ui-monospace, Menlo, monospace; --font-quote: KaTeX_Main, Georgia, serif; --font-serif: KaTeX_Main, Georgia, serif;
+  --title-weight: 400; --head-weight: 400; --strong-weight: 400; --body-weight: 400; --title-track: 0; --head-track: 0;
+  --kicker-case: none; --kicker-track: .02em; --kicker-style: italic; --kicker-font: KaTeX_Main, Georgia, serif; --kicker-color: var(--acc); --kicker-weight: 400;
+  --radius: calc(var(--u)*4); --thm-style: italic; --dot-radius: 50%;
+}
+/* spoken captions in chalk: large serif words that pop as spoken (two lines max), current word amber, no heavy outline; out of the right 10 % */
+.theme-chalk .cap-pop .cap-in, .theme-chalk .cap-speaker .cap-in { font: 400 calc(var(--u)*66) / 1.06 KaTeX_Main, Georgia, serif; -webkit-text-stroke: 0; color: #f6f5f0; text-transform: none; max-width: 100%; }
+.theme-chalk .cap-pop .cw.now { color: var(--m-yellow); }
+.theme-chalk.vertical .captions { left: 6%; right: 12%; }
+
+.ms-root { --ms-a: var(--m-blue); --ms-hot: var(--m-yellow); --ms-ok: var(--m-green); --ms-no: var(--m-red); --ms-v: var(--m-purple);
+  --ms-serif: KaTeX_Main, 'Latin Modern Roman', 'Iowan Old Style', Georgia, serif; --ms-mono: 'SF Mono', ui-monospace, Menlo, monospace;
+  position: absolute; inset: 0; color: var(--fg); }
+.ms-root > * { position: absolute; }
+.ms-head { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ms-title { font: 400 calc(var(--k)*86) / 1.06 var(--ms-serif); letter-spacing: .003em; color: var(--fg); text-wrap: balance; }
+.ms-sub { margin-top: calc(var(--k)*8); font: italic 400 calc(var(--k)*42) / 1.18 var(--ms-serif); color: var(--ms-a); text-wrap: balance; }
+.ms-kick { font: 500 calc(var(--k)*30) / 1.2 var(--ms-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--ms-hot); margin-bottom: calc(var(--k)*10); }
+.ms-read { font: 500 calc(var(--k)*46) / 1.26 var(--ms-mono); color: var(--fg); text-align: center; white-space: pre-wrap; }
+.ms-read .katex { font-size: 1.0em; }
+.ms-stage { overflow: visible; }
+.ms-cam { position: absolute; inset: 0; }
+.ms-cam > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
+.ms-state { font: 400 calc(var(--k)*56) / 1.16 var(--ms-serif); text-align: center; color: var(--fg); text-wrap: balance; }
+.ms-state .acc, .ms-read .acc { color: var(--ms-hot); }
+.ms-note { font: italic 400 calc(var(--k)*34) / 1.22 var(--ms-serif); text-align: center; color: var(--muted); }
+/* title treatments */
+.ms-ts-rule .ms-title { padding-bottom: calc(var(--k)*12); border-bottom: calc(var(--k)*3) solid var(--ms-a); }
+.ms-ts-rule .ms-sub { font: 400 calc(var(--k)*40) / 1.25 var(--ms-mono); color: var(--ms-a); margin-top: calc(var(--k)*12); }
+.ms-ts-kicker .ms-title { font-size: calc(var(--k)*86); }
+
+/* vertical: one flex column from y 186 to y 1352 (1080×1920 design px). Captions sit centred at y ≈ 1464 (two lines: 1394–1534), so the band
+   between 55 % and 78 % is used, and nothing important goes below 80 % or right of 90 %. */
+.ms-vert { top: calc(var(--k)*186); bottom: calc(var(--k)*568); left: calc(var(--k)*52); right: calc(var(--k)*120);
+  display: flex; flex-direction: column; gap: calc(var(--k)*14); }
+.ms-vert > * { position: relative; flex: none; }
+.ms-vert .ms-stage { flex: 1 1 0; min-height: 0; }
+.ms-vert .ms-head { order: 1; } .ms-vert .ms-read { order: 2; } .ms-vert .ms-stage { order: 3; } .ms-vert .ms-state { order: 4; } .ms-vert .ms-note { order: 5; margin-top: calc(var(--k)*-6); }
+.ms-vert .ms-read:empty, .ms-vert .ms-note:empty { display: none; }
+/* b: diagram right under the title, readout below it */
+.ms-vert.ms-lay-b .ms-stage { order: 2; } .ms-vert.ms-lay-b .ms-read { order: 3; }
+/* c: left-aligned editorial column */
+.ms-vert.ms-lay-c .ms-head { align-items: flex-start; text-align: left; }
+.ms-vert.ms-lay-c .ms-read, .ms-vert.ms-lay-c .ms-state, .ms-vert.ms-lay-c .ms-note { text-align: left; }
+
+/* landscape / square: title band on top, diagram centre, readout + state under it */
+.ms-land .ms-head { top: calc(var(--k)*40); left: 8%; right: 8%; }
+.ms-land .ms-title { font-size: calc(var(--k)*62); }
+.ms-land .ms-sub { font-size: calc(var(--k)*34); }
+.ms-land .ms-read { top: calc(var(--k)*176); left: 8%; right: 8%; font-size: calc(var(--k)*34); }
+.ms-land .ms-stage { top: calc(var(--k)*240); left: calc(50% - var(--k)*480); width: calc(var(--k)*960); height: calc(var(--k)*600); }
+.ms-land .ms-state { top: calc(var(--k)*862); left: 8%; right: 8%; font-size: calc(var(--k)*42); }
+.ms-land .ms-note { top: calc(var(--k)*922); left: 8%; right: 8%; font-size: calc(var(--k)*30); }
+.ms-land.ms-lay-c .ms-head, .ms-land.ms-lay-c .ms-read, .ms-land.ms-lay-c .ms-state, .ms-land.ms-lay-c .ms-note { text-align: left; align-items: flex-start; }
+/* motion layer (47-motion.js): matching-token text transforms keep the old line as an overlay in the same box */
+.ms-root .mo-old { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
+.ms-root .mo-t { display: inline-block; }
+.ms-root .mo-g { display: inline; }
+
 /* ===================== SHORTS: rig2d, chat, shorts captions, safe zones (bundled after base.css + themes.css) ===================== */
 .rig2d-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 

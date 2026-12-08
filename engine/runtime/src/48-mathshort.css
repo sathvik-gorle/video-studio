@@ -33,7 +33,7 @@
 .ms-read .katex { font-size: 1.0em; }
 .ms-stage { overflow: visible; }
 .ms-cam { position: absolute; inset: 0; }
-.ms-cam > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ms-cam > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; }
 .ms-state { font: 400 calc(var(--k)*56) / 1.16 var(--ms-serif); text-align: center; color: var(--fg); text-wrap: balance; }
 .ms-state .acc, .ms-read .acc { color: var(--ms-hot); }
 .ms-note { font: italic 400 calc(var(--k)*34) / 1.22 var(--ms-serif); text-align: center; color: var(--muted); }
@@ -65,3 +65,7 @@
 .ms-land .ms-state { top: calc(var(--k)*862); left: 8%; right: 8%; font-size: calc(var(--k)*42); }
 .ms-land .ms-note { top: calc(var(--k)*922); left: 8%; right: 8%; font-size: calc(var(--k)*30); }
 .ms-land.ms-lay-c .ms-head, .ms-land.ms-lay-c .ms-read, .ms-land.ms-lay-c .ms-state, .ms-land.ms-lay-c .ms-note { text-align: left; align-items: flex-start; }
+/* motion layer (47-motion.js): matching-token text transforms keep the old line as an overlay in the same box */
+.ms-root .mo-old { position: absolute; left: 0; right: 0; top: 0; pointer-events: none; }
+.ms-root .mo-t { display: inline-block; }
+.ms-root .mo-g { display: inline; }
