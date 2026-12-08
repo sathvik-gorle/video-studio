@@ -39,7 +39,7 @@ Videos are long-form by default, from a few minutes up to an hour, with chapters
 ## Install
 
 ```sh
-git clone <this repo> && cd vidvoice
+git clone https://github.com/sathvik-gorle/video-studio && cd video-studio
 ./install.sh               # everything (asks nothing; prints sizes before big downloads)
 ./install.sh --no-models   # skip the ~26 GB of local LLMs if you will always use Claude
 ./install.sh --heavy       # also Blender
