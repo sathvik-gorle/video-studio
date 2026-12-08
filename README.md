@@ -161,3 +161,7 @@ More detail: [docs/USAGE.md](docs/USAGE.md). Engine internals: [docs/ARCHITECTUR
 - 3D characters and animations: Microsoft Rocketbox Avatar Library (MIT License). Props, textures and skies: Poly Haven (CC0).
 - Math animation: [Manim](https://www.manim.community). Rendering: headless Chromium and ffmpeg.
 - Music and sound effects are synthesised by the engine. No stock audio is bundled.
+
+## License
+
+[MIT](LICENSE). Third-party assets and models keep their own licences (see Credits).
