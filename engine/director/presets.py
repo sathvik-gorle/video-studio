@@ -61,12 +61,33 @@ def shorts():
     return d
 
 
+def lowpoly():
+    """docs/research/lowpoly-presets.json: the fast low-poly short presets (director/lowpoly.py)."""
+    return _load("lowpoly-presets.json") or {"presets": [], "global_rules": {}}
+
+
+def lowpoly_ids():
+    d = lowpoly()
+    return [p["id"] for p in d.get("presets", [])] + list((d.get("aliases") or {}).keys())
+
+
+def get_lowpoly(pid):
+    d = lowpoly()
+    pid = (d.get("aliases") or {}).get(pid, pid)
+    p = next((p for p in d.get("presets", []) if p["id"] == pid), None)
+    return json.loads(json.dumps(p)) if p else None
+
+
+def lowpoly_rules():
+    return lowpoly().get("global_rules") or {}
+
+
 def get_short(pid):
     return next((p for p in (shorts() or {}).get("presets", []) if p["id"] == pid), None)
 
 
 def short_ids():
-    return [p["id"] for p in (shorts() or {}).get("presets", [])]
+    return [p["id"] for p in (shorts() or {}).get("presets", [])] + lowpoly_ids()
 
 
 def recent_short_choices(n=3):

@@ -1,0 +1,9 @@
+FORMAT: <<preset>>
+<<format_notes>>
+
+<<seed_block>>
+
+Write <<n>> different premises for this format. Each premise: one sentence, concrete (a name, number, time or object), showable with blocky characters, HUD cards and simple actions, and it implies an escalation and a turn. Use different angles: exaggerate, reverse, literalise, logical extreme, wrong person in charge, HUD contradicts the narrator.
+Do not repeat or lightly reword any of these earlier premises:
+<<avoid>>
+Banned templates: "nobody: / me:", "POV: you're", "X be like", "that one friend who", "expectation vs reality", "how it started / how it's going", "tell me X without telling me", "main character energy".

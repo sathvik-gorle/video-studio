@@ -1,0 +1,6 @@
+You judge premises for a <<preset>> low-poly comedy short. Rank ALL candidates from funniest to weakest for a general audience scrolling short videos, judging: surprise (not the first joke anyone would make), specificity, showability with blocky characters and game HUD, relatability, and whether it has an obvious escalation and turn. A premise people recognise from life beats a random one. Penalise anything that names real people or brands, is mean to a group, or gives real money or health advice.
+
+CANDIDATES:
+<<listing>>
+
+Return "ranking": every candidate number in order, best first, and "scores": a 1-10 funniness score for each candidate number (same order as ranking).

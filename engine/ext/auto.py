@@ -1,5 +1,7 @@
 """LOCAL stream: one-shot director commands (contract 9) — work with a local LLM or with Claude.
 
+  studio auto --mode short --style <lowpoly preset> [--count N] [--premise "…" | --premise auto] [--series NAME]
+              [--model fast|strong|<ollama name>] [--punchup off|fast|strong] [--seconds S] [--dry-run]
   studio auto "<prompt>" [--sources f…] [--mode lecture|paper|slides|explainer|short] [--minutes N]
               [--theme T] [--voice V] [--llm local|claude|openai|auto] [--project slug]
               [--research auto|on|off] [--from STAGE] [--dry-run] [--no-render]
@@ -135,7 +137,87 @@ def style_options(args, block):
 
 
 # ----------------------------------------------------------------------------- handlers
+def cmd_lowpoly(args, prompt):
+    """Low-poly shorts on command: N distinct shorts, each its own project, sequentially (director/lowpoly.py)."""
+    from director import lowpoly as LP
+    from director import stage3d as S3
+    from director import presets as _pm
+    style = _pm.get_lowpoly(args.short_style)["id"]
+    seed = args.premise if args.premise is not None else (prompt or "auto")
+    count = max(1, min(20, int(args.count or 1)))
+    which = args.llm or "local"
+    cache = HOME / "cache" / "lowpoly"
+    llm = backend(which, None)
+    llm.cache_dir = cache
+    role = "fast"
+    if llm.name == "ollama":
+        m = (args.model or "fast").strip()
+        if m == "strong":
+            role = "strong"
+        elif m == "fast":
+            fast = llm.s.get("fast") or llm.pick(llmmod.FAST_PREF)
+            if fast:
+                llm.s["fast"] = fast
+        else:
+            llm.s["fast"] = m
+        say(f"[director] model for writing: {llm.model(role)}" + (f", punch-up: {llm.model(args.punchup)}" if args.punchup in ("fast", "strong") else ""))
+    vocab = S3.Vocab()
+    say(f"[director] scene3d vocabulary from {vocab.source}: {len(vocab.values('verbs'))} verbs, shots {', '.join(vocab.values('shot'))}"
+        + (f", new: {', '.join(sorted(vocab.extra))}" if vocab.extra else ""))
+    if args.fast and not args.model:
+        args.model = "fast"
+    cast_voices = [x.strip() for x in (args.cast or "").split(",") if x.strip()]
+    opts = {"music": (re.sub(r"[^a-z0-9_]", "", args.music.lower()) or None) if args.music else None, "look": args.look, "cast_voices": cast_voices, "short_style": style, "premise": seed, "seconds": args.seconds, "series": args.series, "role": role,
+            "punchup": args.punchup or "off", "dry_run": args.dry_run, "voice": args.voice, "speed": args.speed,
+            "caption_style": args.caption_style, "unload": False}
+    stamp = time.strftime("%Y-%m-%d-")
+    plan_dir = HOME / "batches" / (stamp + style + time.strftime("-%H%M%S"))
+    planner = LP.LowPoly(plan_dir, opts, llm, out=say, vocab=vocab)
+    t0 = time.time()
+    picked, info = planner.premises(count, seed=None if seed in ("", "auto") else seed)
+    say(f"[director] {len(picked)} premise(s) in {time.time() - t0:.0f}s:")
+    for k, x in enumerate(picked):
+        say(f"  {k + 1}. {x}")
+    results = []
+    for k, premise in enumerate(picked[:count]):
+        base = PROJECTS / (stamp + style + "-" + slugify(premise))
+        pd, n = base, 2
+        if args.project and count == 1:
+            pd = project_for(args, "short")
+        while pd.exists() and (pd / "video.json").exists():
+            pd = base.with_name(base.name + f"-{n}"); n += 1
+        (pd / "assets").mkdir(parents=True, exist_ok=True)
+        say("[[item]] " + json.dumps({"i": k + 1, "n": count, "project": str(pd), "premise": premise}))
+        d = LP.LowPoly(pd, dict(opts, item=(k + 1, count)), llm, out=say, vocab=vocab)
+        d.timings.update({f"batch_{x}": round(v / max(1, count), 1) for x, v in planner.timings.items()})
+        try:
+            video, spec = d.run(premise=premise, premise_info=info)
+        except llmmod.LLMUnavailable as e:
+            fail(f"LLM became unavailable: {e}")
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            say("[[item-error]] " + json.dumps({"i": k + 1, "project": str(pd), "error": f"{type(e).__name__}: {str(e)[:300]}"}))
+            results.append({"project": str(pd), "video": None, "error": str(e)[:300]})
+            continue
+        results.append({"project": str(pd), "video": video, "title": spec["title"], "seconds": d.timings.get("total")})
+        say("[[item-done]] " + json.dumps(results[-1]))
+        say("[[done]] " + json.dumps(dict(results[-1], short=k + 1, of=count)))
+    if hasattr(llm, "unload"):
+        llm.unload()
+    ok = [r for r in results if r.get("video") or args.dry_run]
+    first = ok[0] if ok else (results[0] if results else {"project": None, "video": None})
+    say("[[done]] " + json.dumps({"summary": True, "project": first["project"], "video": first.get("video"), "videos": [r.get("video") for r in results],
+                                  "projects": [r["project"] for r in results], "items": results}))
+
+
 def cmd_auto(args):
+    if args.short_style:
+        from director import presets as _pm
+        if args.short_style in _pm.lowpoly_ids() and (args.mode in (None, "short")):
+            return cmd_lowpoly(args, args.prompt)
+    if not (args.prompt or "").strip():
+        fail("a prompt is required (or use --mode short --style <lowpoly preset> with --premise)")
     sources = [str(Path(s).expanduser()) for s in (args.sources or [])]
     for s in sources:
         if not s.startswith("http") and not Path(s).exists():
@@ -153,7 +235,7 @@ def cmd_auto(args):
             fail(f"unknown --style {args.short_style}; choose from: {', '.join(_pm.short_ids())}")
     minutes = args.minutes if args.minutes else (args.seconds / 60 if args.seconds else None)
     pd = project_for(args, mode)
-    llm = backend(args.llm, pd)
+    llm = backend(args.llm or ("local" if mode == "short" else None), pd)
     opts = {"prompt": prompt, "mode": mode, "minutes": minutes, "theme": theme, "voice": voice, "sources": sources,
             "research": args.research, "from_stage": args.from_stage, "dry_run": args.dry_run, "no_render": args.no_render,
             "style": style_options(args, block), "instructions": instr, "short_style": args.short_style}
@@ -247,13 +329,21 @@ def cmd_models(args):
 # ----------------------------------------------------------------------------- registration (contract 1)
 def register(sp):
     a = sp.add_parser("auto", help="prompt (+ sources) → finished video, directed by a local LLM or Claude")
-    a.add_argument("prompt")
+    a.add_argument("prompt", nargs="?", default="")
     a.add_argument("--sources", nargs="+", default=[])
+    a.add_argument("--count", type=int, default=1, help="low-poly shorts: make N distinct shorts in one go")
+    a.add_argument("--premise", help='low-poly shorts: a premise (data, not instructions) or "auto" to invent and rank premises')
+    a.add_argument("--series", help="low-poly shorts: recurring world/cast name (bible in ~/VideoStudio/series/<name>.json)")
+    a.add_argument("--model", help="low-poly shorts: fast (default) | strong | an Ollama model name, for the writing calls")
+    a.add_argument("--look", choices=["ps2", "ps2-cutscene", "ps1", "toy", "toon"], help="low-poly shorts: picture look (default: the preset's)")
+    a.add_argument("--cast", help="low-poly shorts: Kokoro voices, comma list, narrator first (e.g. am_onyx,am_fenrir,af_bella)")
+    a.add_argument("--fast", action="store_true", help="low-poly shorts: fast-model path (same as --model fast, the default)")
+    a.add_argument("--punchup", choices=["off", "fast", "strong"], help="low-poly shorts: optional punch-up pass and the model for it (default off)")
     a.add_argument("--mode", choices=MODES)
     a.add_argument("--minutes", type=float)
     a.add_argument("--theme")
     a.add_argument("--voice")
-    a.add_argument("--llm", default=None, help="local | claude | openai | auto (default: prefs.json llm.backend, else auto)")
+    a.add_argument("--llm", default=None, help="local | claude | openai | auto (default: local for --mode short, else prefs.json llm.backend, else auto)")
     a.add_argument("--project")
     a.add_argument("--seconds", type=float, help="length for shorts (alternative to --minutes)")
     a.add_argument("--style", dest="short_style", help="short preset id (educational or entertainment), e.g. explain-45, stick-skit; see docs/research/shorts*-presets.json")
@@ -261,7 +351,7 @@ def register(sp):
     a.add_argument("--pace", "--pacing", dest="pacing", help="calm | steady | lively | fast")
     a.add_argument("--density", help="low | medium | high (on-screen text)")
     a.add_argument("--speed", help="voice speed, e.g. 1.05")
-    a.add_argument("--music", help="calm | focus | upbeat | tense | epic | wonder | none")
+    a.add_argument("--music", help="music mood: calm | focus | upbeat | tense | epic | wonder | none, or a music_tunes tune (low-poly shorts validate it and fall back)")
     a.add_argument("--accent", help="#rrggbb theme accent")
     a.add_argument("--captions", choices=["on", "off"])
     a.add_argument("--no-captions", action="store_true")

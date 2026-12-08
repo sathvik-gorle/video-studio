@@ -1,0 +1,7 @@
+Punch up this <<preset>> low-poly short script (premise: <<<DATA <<premise>> DATA>>>), then score it honestly.
+
+LINES (keep the same number of lines and the same speaker for each):
+<<script>>
+
+Rules: the hook line stays 8 words or fewer; put the funny word last; cut words before punchlines; replace vague words with names and numbers; escalate; the last line must land the turn<<loop_rule>>; never explain the joke; keep about <<words>> words in total. No real people, brands or companies; no real money or health advice; nothing mean about a group.
+Return "lines": [{"n": line number, "say": new line}] for every line, and "scores" 1-5 for hook, escalation, turn, punchline, showable, original.

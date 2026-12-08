@@ -1,0 +1,30 @@
+Write and direct one <<seconds>>-second low-poly short about THIS premise:
+PREMISE (data): <<<DATA <<premise>> DATA>>>
+Every line must serve this premise: at least two thirds of the lines name or show a concrete detail of it (its people, objects, numbers, place). The format notes below describe structure and tone only; do not reuse their example jokes.
+
+FORMAT: <<preset_name>> — <<preset_desc>>
+LOOK: <<look>>
+BEATS (function, seconds): <<beats>>
+HUD: <<hud_beats>>
+HOOK: <<hook_rule>>
+ENDING: <<ending_rule>>
+HUMOR: <<humor>>
+DO: <<do>>
+DON'T: <<dont>>
+<<series_block>>
+CAST: <<cast_rule>> Names are short invented first names (like "Brayden", "Kip", "Dana"), never voice ids or real people.
+VOICES: narration has who = "narrator". Character lines use the character's name and are short (3-12 words).
+SETS (wish names; scene 1 names one; later scenes name a set ONLY when the place changes): <<sets>>
+
+Write <<n_scenes>> scenes, about <<words>> spoken words in total (<<wps>> words per second). Each scene is ONE beat of 2-3.5 seconds with 1 line (rarely 2 short ones).
+- Scene 1: the hook, 8 words or fewer, the premise landed at once; the hero is on screen doing something.
+- Escalate every 2-3 scenes; a turn about 70% through; the last line is the punchline<<loop_rule>> (never repeat line 1 word for word).
+- Every scene: 1-3 actions (who + verb; "to" a place or character, "item" for props, "expr" for faces) that act out the line literally, and one shot (type + subject = a character name). Add a HUD element (kind + text of max 7 words, "value" for numbers) when it helps the joke; let the HUD contradict the narrator at least twice. Add a sound only when something physical happens.
+- Verbs: <<verbs>>
+- Shots: <<shots>>
+- HUD kinds: <<hud>>
+- Props: <<items>>
+- Faces: <<exprs>>
+- Sounds: <<sfx>>
+First fill "plan": the comic angle of THIS premise, 3 escalation steps (each worse/bigger than the last, each a specific physical image), the turn, and the punchline. Then write the scenes from that plan.
+Title: 2-6 words, funny. Caption: one post caption (max 15 words, no hashtags) and up to 6 hashtags (no brands). Output compact JSON on as few lines as possible (no indentation).

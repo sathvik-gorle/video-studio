@@ -1,0 +1,2937 @@
+{
+ "version": "2026-12-07",
+ "source_doc": "docs/research/lowpoly-trends.md (A1-A14, B, C) + docs/research/shorts-entertainment.md (2.1, 2.8, 2.9, 3, 6b, 6d)",
+ "format": "vertical",
+ "canvas": [
+  1080,
+  1920
+ ],
+ "engine": "scene3d",
+ "note": "Low-poly short presets, run by the fast local director (engine/director/lowpoly.py): premise -> ranked variants -> one structured script+shot call -> optional punch-up -> deterministic staging (motion guarantee) -> Kokoro TTS -> render. Sets, cast presets, verbs, HUD kinds and looks named here are WISHES: the director maps each to the nearest value the live engine/runtime/catalog.json lists, so presets keep working while the runtime grows.",
+ "global_rules": {
+  "hook": "Frame 0 is a composed thumbnail: the hero big and centred, the premise visible on them (prop, HUD card or sign). The first spoken line lands the premise in 8 words or fewer and is fully said by 1.5-2 s.",
+  "motion": "Something moves on screen at every moment: one action per ~1.5 s of narration, a shot change at least every 3 s, scenes at most ~6 s, every on-screen named character has business (talk, react, type, lift, count) in every scene.",
+  "parody": "Satirise the genre's cliches (4 a.m. alarms, cold plunges, 'passive income', courses, rented supercars, podcasts, mindset quotes, whiteboard funnels, 'grindset'). Punch at the cliche and the self-seriousness, never at a real person, brand, company or group. No real names, logos, products, platforms or catchphrases. No financial advice presented as real (every number is absurd or clearly a joke), no medical claims (cold plunges cure nothing on screen), no slurs, no harassment.",
+  "originality": "Our own blocky characters and worlds. No Roblox / LEGO / Minecraft / PS2 game names, avatars, HUD layouts copied from a real game, logos or audio. 'PS2-style' is a look (low-res, chunky, dithered), not a franchise.",
+  "voice": "Kokoro voices only. One narrator voice plus at most 3 character voices; character lines are short (4-12 words).",
+  "ending": "Cut on the punch or the impact frame, or loop: the last line hands back to the first frame. No 'like and follow'.",
+  "length": "Default 30 s (range 20-40 s). A tight 24 s beats a padded 40 s.",
+  "speech": "3.4-4.0 words/s narration (Kokoro speed 1.12-1.22); parody narrators may go slower (2.9-3.3 w/s) for deadpan gravity.",
+  "audio": "Procedural music beds and synthesized sfx only (engine/sfx.py names). Clean between words: no noise-wash ambience beds.",
+  "motion_targets": {
+   "cuts_per_10s": [
+    4,
+    6
+   ],
+   "shot_len_s": [
+    1.4,
+    2.6
+   ],
+   "min_distinct_angles": 6,
+   "max_same_angle_run": 3,
+   "camera_moving_pct": 85,
+   "min_moving_things_per_shot": 3,
+   "visual_event_every_s": 1.5,
+   "twist_every_s": [
+    8,
+    10
+   ],
+   "max_snap_zooms": 3,
+   "hold_after_punch_s": 1.0,
+   "source": "lowpoly-trends.md §C (laSenu / lowpoly-shorts-skill measurements; the PS2 hustle mashup itself is undocumented, so these are inherited — retune here)"
+  }
+ },
+ "presets": [
+  {
+   "id": "founder-cutscene",
+   "name": "Founder Cutscene (PS2 story-mode cutscene)",
+   "description": "A dead-serious early-2000s cutscene, letterboxed, with name-plate dialogue boxes, dramatising a tiny entrepreneurial act as if it were the final mission. Chapter card on open, mission-result card near the end.",
+   "length_s": [
+    22,
+    35
+   ],
+   "default_seconds": 28,
+   "look": "ps2",
+   "frame": "4:3",
+   "sets": [
+    "office",
+    "downtown",
+    "garage",
+    "cafe",
+    "boardroom",
+    "trading_floor"
+   ],
+   "set_fallbacks": {
+    "office": {
+     "kind": "room",
+     "room": "office",
+     "time": "dusk"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "dusk"
+    },
+    "garage": {
+     "kind": "town",
+     "time": "night"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    },
+    "boardroom": {
+     "kind": "room",
+     "room": "office",
+     "time": "dusk"
+    },
+    "trading_floor": {
+     "kind": "room",
+     "room": "office"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "founder",
+     "voice": "am_fenrir",
+     "note": "hoodie + blazer, dead serious"
+    },
+    "others": [
+     {
+      "preset": "investor",
+      "voice": "bm_daniel"
+     },
+     {
+      "preset": "intern",
+      "voice": "am_liam"
+     },
+     {
+      "preset": "ceo",
+      "voice": "am_eric"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_onyx",
+     "speed": 1.0,
+     "role": "trailer narrator, 3.0-3.6 w/s, pause before punchlines"
+    },
+    "hero": "am_fenrir",
+    "alternates": [
+     "am_michael@0.98 narrator"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "cold_open",
+     "start": 0,
+     "end": 1.5,
+     "purpose": "Slow push on the hero's face, chapter card ('CHAPTER 7: THE PIVOT'), hook line on frame 0",
+     "visual": "close push",
+     "hud": [
+      "mission"
+     ]
+    },
+    {
+     "beat": "setup",
+     "start": 1.5,
+     "end": 8,
+     "purpose": "Wide -> over-shoulder -> close; an NPC doubts him in a dialogue box",
+     "visual": "wide, over_shoulder, close",
+     "hud": [
+      "dialogue"
+     ]
+    },
+    {
+     "beat": "escalation",
+     "start": 8,
+     "end": 16,
+     "purpose": "Absurd plan in grand terms; inserts show the mundane reality (one tab open, a two-cup lemonade stand)",
+     "visual": "inserts, push",
+     "hud": [
+      "objective"
+     ]
+    },
+    {
+     "beat": "climax",
+     "start": 16,
+     "end": 22,
+     "purpose": "Low-angle orbit, music swell; the hero does the tiny action (presses Enter)",
+     "visual": "orbit low angle, slowmo",
+     "hud": []
+    },
+    {
+     "beat": "result",
+     "start": 22,
+     "end": 26,
+     "purpose": "Mission-result card: 'OBJECTIVE COMPLETE: Sent 1 email · +5 Hustle · -3 Sleep'",
+     "visual": "freeze_frame",
+     "hud": [
+      "mission",
+      "money"
+     ]
+    },
+    {
+     "beat": "tag",
+     "start": 26,
+     "end": 28,
+     "purpose": "NPC deadpan line or the phone buzzes with the anticlimax; hold 1 s, cut",
+     "visual": "close hold",
+     "hud": [
+      "dialogue"
+     ]
+    }
+   ],
+   "hud_beats": "Chapter card at 0 s; dialogue boxes with name plates for character lines; one objective; a result card with stat changes.",
+   "hook_rule": "Chapter card + hook line on frame 0, camera already pushing in.",
+   "ending_rule": "Hold on the anticlimax 1 s, cut (or 'Chapter 8 tomorrow' tease).",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.0,
+     3.6
+    ],
+    "shot_len_s": [
+     1.6,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "slowed",
+    "volume": 0.1,
+    "note": "orchestral-synth cutscene pad; drops 15-20 frames before the tag",
+    "fallback": [
+     "ps2menu",
+     "upbeat"
+    ]
+   },
+   "sfx": [
+    "deep_boom on the chapter card",
+    "ding_right on result",
+    "counter_tick on stat ticks",
+    "blip_receive per dialogue box"
+   ],
+   "hook_patterns": [
+    "chapter_card",
+    "epic_narration_of_mundane"
+   ],
+   "humor": {
+    "structure": "epic grammar -> mundane stakes -> tiny climax -> result card -> anticlimax",
+    "devices": [
+     "mock-epic",
+     "contrast",
+     "deadpan"
+    ]
+   },
+   "do": [
+    "Keep 180-degree rule and over-shoulder pairs",
+    "Chapter numbers imply a series"
+   ],
+   "dont": [
+    "Real companies, apps or founders",
+    "Financial advice as real"
+   ],
+   "seed_premises": [
+    "A 19-year-old's first day running a two-cup lemonade stand",
+    "Quitting a job by renaming a spreadsheet tab",
+    "A man pitches his app to a pigeon in the park",
+    "A meeting to decide the meeting's agenda, told as a war council",
+    "Buying one office plant to 'scale the vibe'",
+    "A founder's first hire is his own alarm clock",
+    "Sending the cold email took three chapters",
+    "The startup's pivot from selling socks to selling one sock",
+    "The board meeting is two founders and a cat",
+    "He finally opens the business bank account; balance: one coin"
+   ]
+  },
+  {
+   "id": "side-quest-accepted",
+   "name": "Side Quest Accepted (grindset objective chain)",
+   "description": "Third-person game camera follows a blocky hustler through absurd grindset objectives with an objective tracker, XP pop-ups and a fail state; 'Retry?' loops to frame 0.",
+   "length_s": [
+    20,
+    30
+   ],
+   "default_seconds": 26,
+   "look": "ps2",
+   "sets": [
+    "bedroom_5am",
+    "gym",
+    "downtown",
+    "office",
+    "cafe"
+   ],
+   "set_fallbacks": {
+    "bedroom_5am": {
+     "kind": "room",
+     "room": "bedroom",
+     "time": "dawn"
+    },
+    "gym": {
+     "kind": "room",
+     "room": "living"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "day"
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "hustler",
+     "voice": "am_fenrir"
+    },
+    "others": [
+     {
+      "preset": "npc",
+      "voice": "af_sarah",
+      "note": "repeats one line"
+     },
+     {
+      "preset": "gymbro",
+      "voice": "am_onyx"
+     }
+    ],
+    "count": [
+     1,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_fenrir",
+     "speed": 1.0,
+     "role": "coach reading objectives (never reads the HUD verbatim)"
+    }
+   },
+   "structure": [
+    {
+     "beat": "quest",
+     "start": 0,
+     "end": 1,
+     "purpose": "NEW QUEST banner slams in over the hero, already walking",
+     "visual": "tracking",
+     "hud": [
+      "mission"
+     ]
+    },
+    {
+     "beat": "obj1",
+     "start": 1,
+     "end": 6,
+     "purpose": "Objective 1 (wake at 4:00): alarm gag, tick, +10 DISCIPLINE",
+     "visual": "close insert, push",
+     "hud": [
+      "objective"
+     ]
+    },
+    {
+     "beat": "obj2",
+     "start": 6,
+     "end": 12,
+     "purpose": "Objective 2 (cold plunge): shiver, the pop misfires (-40 FEELING TOES)",
+     "visual": "full, handheld",
+     "hud": [
+      "objective",
+      "bar"
+     ]
+    },
+    {
+     "beat": "obj3",
+     "start": 12,
+     "end": 18,
+     "purpose": "Objective 3 (network): hands a card to an NPC who repeats one line",
+     "visual": "over_shoulder",
+     "hud": [
+      "objective",
+      "dialogue"
+     ]
+    },
+    {
+     "beat": "fail",
+     "start": 18,
+     "end": 24,
+     "purpose": "Huge waypoint to something tiny; trip; QUEST FAILED with a tiny reason",
+     "visual": "wide, snap",
+     "hud": [
+      "minimap",
+      "mission"
+     ]
+    },
+    {
+     "beat": "retry",
+     "start": 24,
+     "end": 26,
+     "purpose": "'Retry?' prompt; hero back in bed (loop seam)",
+     "visual": "close",
+     "hud": [
+      "pause"
+     ]
+    }
+   ],
+   "hud_beats": "Quest banner, objective checklist with ticks, stat pops (+10 DISCIPLINE), fail card, Retry? prompt.",
+   "hook_rule": "Banner + hero walking at frame 0; line 1 names the quest.",
+   "ending_rule": "Retry? -> back in bed = frame 0 (loop).",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.0,
+     3.6
+    ],
+    "shot_len_s": [
+     1.4,
+     2.4
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "slowed",
+    "volume": 0.1,
+    "note": "slow heavy-bass original loop",
+    "fallback": [
+     "ps2menu",
+     "upbeat"
+    ]
+   },
+   "sfx": [
+    "tada on quest accept",
+    "ding_right per tick",
+    "buzzer_wrong on fail",
+    "footstep trains",
+    "splash on plunge"
+   ],
+   "hook_patterns": [
+    "quest_banner"
+   ],
+   "humor": {
+    "structure": "quest -> 3 objectives escalating -> fail -> retry loop",
+    "devices": [
+     "HUD as second joke channel",
+     "rule of three",
+     "loop"
+    ]
+   },
+   "do": [
+    "HUD carries half the jokes",
+    "Checkbox ticks on action frames"
+   ],
+   "dont": [
+    "Real products or platforms",
+    "Real advice"
+   ],
+   "seed_premises": [
+    "Make $10k passive income (objective: buy a domain name)",
+    "Become a morning person (seven alarms)",
+    "Launch a podcast (the only listener is a houseplant)",
+    "Grind on vacation (sand in the keyboard)",
+    "Dropship one product (the product is a single spoon)",
+    "Get a sixpack by Friday",
+    "Read 52 books this year (reads 52 covers)",
+    "Network at a party (talks only to the snack table)",
+    "Build a personal brand (prints his face on a mug)",
+    "Quit sugar (objective 2: define sugar)"
+   ]
+  },
+  {
+   "id": "choose-your-founder",
+   "name": "Choose Your Founder (character select)",
+   "description": "A PS2 character-select screen rotates through 3-4 blocky archetypes with absurd stat bars and a special move; the locked last slot reveals the punchline.",
+   "length_s": [
+    15,
+    22
+   ],
+   "default_seconds": 18,
+   "look": "ps2",
+   "sets": [
+    "podcast",
+    "office",
+    "downtown"
+   ],
+   "set_fallbacks": {
+    "podcast": {
+     "kind": "room",
+     "room": "office",
+     "diorama": true,
+     "time": "night"
+    },
+    "office": {
+     "kind": "room",
+     "room": "office",
+     "diorama": true
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "night"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "founder",
+     "voice": "am_puck"
+    },
+    "others": [
+     {
+      "preset": "gymbro"
+     },
+     {
+      "preset": "podcaster"
+     },
+     {
+      "preset": "investor"
+     },
+     {
+      "preset": "npc",
+      "note": "the locked slot: an ordinary person"
+     }
+    ],
+    "count": [
+     3,
+     4
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_puck",
+     "speed": 1.1,
+     "role": "game announcer: names only"
+    },
+    "alternates": [
+     "bm_george@1.05"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "select",
+     "start": 0,
+     "end": 1,
+     "purpose": "SELECT YOUR FOUNDER already live, turntable spinning",
+     "visual": "orbit",
+     "hud": [
+      "mission"
+     ]
+    },
+    {
+     "beat": "pick1",
+     "start": 1,
+     "end": 5,
+     "purpose": "Archetype 1 + stat bars (HUSTLE 99, SLEEP 2) + special move",
+     "visual": "orbit, punch-in on stat",
+     "hud": [
+      "bar"
+     ]
+    },
+    {
+     "beat": "pick2",
+     "start": 5,
+     "end": 9,
+     "purpose": "Archetype 2",
+     "visual": "orbit",
+     "hud": [
+      "bar"
+     ]
+    },
+    {
+     "beat": "pick3",
+     "start": 9,
+     "end": 13,
+     "purpose": "Archetype 3",
+     "visual": "orbit",
+     "hud": [
+      "bar"
+     ]
+    },
+    {
+     "beat": "locked",
+     "start": 13,
+     "end": 17,
+     "purpose": "??? slot unlocks: a mundane character with all stats maxed ('Has a stable job')",
+     "visual": "snap close",
+     "hud": [
+      "bar",
+      "objective"
+     ]
+    },
+    {
+     "beat": "confirm",
+     "start": 17,
+     "end": 18,
+     "purpose": "PLAYER 2 HAS JOINED or confirm gag; hold, cut",
+     "visual": "wide",
+     "hud": [
+      "pause"
+     ]
+    }
+   ],
+   "hud_beats": "Stat bars per archetype (label + value), special-move line, locked slot, confirm prompt.",
+   "hook_rule": "Select screen live at frame 0 with the first archetype spinning.",
+   "ending_rule": "Locked slot payoff, hold, cut.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     2.6,
+     3.4
+    ],
+    "shot_len_s": [
+     2.0,
+     4.0
+    ],
+    "scene_max_s": 5
+   },
+   "music": {
+    "mood": "y2k_trance",
+    "volume": 0.1,
+    "note": "menu loop",
+    "fallback": [
+     "ps2menu",
+     "upbeat"
+    ]
+   },
+   "sfx": [
+    "counter_tick on cursor",
+    "ding_right on select",
+    "buzzer_wrong on locked"
+   ],
+   "hook_patterns": [
+    "character_select"
+   ],
+   "humor": {
+    "structure": "3 archetypes -> locked reveal",
+    "devices": [
+     "list subversion",
+     "stat numbers as jokes"
+    ]
+   },
+   "do": [
+    "3D keeps moving while the layout holds",
+    "A UI event at least every 1 s"
+   ],
+   "dont": [
+    "Real people as archetypes"
+   ],
+   "seed_premises": [
+    "Choose your startup co-founder",
+    "Choose your gym persona",
+    "Choose your Monday-morning self",
+    "Choose your group-project member",
+    "Choose your landlord",
+    "Choose your finance-club interviewer",
+    "Choose your roommate",
+    "Choose your podcast co-host",
+    "Choose your 5 a.m. alarm",
+    "Choose your career-fair strategy"
+   ]
+  },
+  {
+   "id": "loading-screen-wisdom",
+   "name": "Loading Screen Wisdom (10-15 s loop)",
+   "description": "A low-poly character runs or idles in a void while a PS2 loading bar crawls; TIP: lines get more absurd; the bar never finishes and snaps back as the loop restarts.",
+   "length_s": [
+    10,
+    15
+   ],
+   "default_seconds": 12,
+   "look": "ps2",
+   "sets": [
+    "downtown",
+    "gym",
+    "office"
+   ],
+   "set_fallbacks": {
+    "downtown": {
+     "kind": "town",
+     "time": "night"
+    },
+    "gym": {
+     "kind": "room",
+     "room": "living",
+     "diorama": true,
+     "time": "night"
+    },
+    "office": {
+     "kind": "room",
+     "room": "office",
+     "diorama": true,
+     "time": "night"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "hustler"
+    },
+    "others": [],
+    "count": [
+     1,
+     1
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "af_nicole",
+     "speed": 1.0,
+     "role": "optional whisper per tip; text carries it"
+    }
+   },
+   "structure": [
+    {
+     "beat": "loading",
+     "start": 0,
+     "end": 0.5,
+     "purpose": "LOADING... + TIP: on screen, character mid-run",
+     "visual": "orbit",
+     "hud": [
+      "loading"
+     ]
+    },
+    {
+     "beat": "tip1",
+     "start": 0.5,
+     "end": 3.5,
+     "purpose": "Tip 1 (plausible)",
+     "visual": "orbit",
+     "hud": [
+      "loading"
+     ]
+    },
+    {
+     "beat": "tip2",
+     "start": 3.5,
+     "end": 6.5,
+     "purpose": "Tip 2 (worse)",
+     "visual": "orbit",
+     "hud": [
+      "loading"
+     ]
+    },
+    {
+     "beat": "tip3",
+     "start": 6.5,
+     "end": 9.5,
+     "purpose": "Tip 3 (absurd)",
+     "visual": "orbit",
+     "hud": [
+      "loading"
+     ]
+    },
+    {
+     "beat": "hang",
+     "start": 9.5,
+     "end": 12,
+     "purpose": "Bar hits 99%, hangs, snaps back (loop)",
+     "visual": "orbit",
+     "hud": [
+      "loading"
+     ]
+    }
+   ],
+   "hud_beats": "Loading bar + TIP: line per tip; spinning icon.",
+   "hook_rule": "TIP: already on screen at frame 0.",
+   "ending_rule": "Seamless loop: one 360-degree orbit per loop.",
+   "caption_style": "none",
+   "pacing": {
+    "wps": [
+     2.4,
+     3.0
+    ],
+    "shot_len_s": [
+     12,
+     15
+    ],
+    "scene_max_s": 15
+   },
+   "loop": true,
+   "music": {
+    "mood": "dreamcore",
+    "volume": 0.12,
+    "fallback": [
+     "lofi"
+    ]
+   },
+   "sfx": [
+    "counter_tick per tip"
+   ],
+   "hook_patterns": [
+    "loading_tip"
+   ],
+   "humor": {
+    "structure": "plausible -> worse -> absurd -> never loads",
+    "devices": [
+     "escalation",
+     "loop"
+    ]
+   },
+   "do": [
+    "Vary character, backdrop and palette every time"
+   ],
+   "dont": [
+    "Real tickers or advice"
+   ],
+   "seed_premises": [
+    "Startup tips",
+    "Productivity tips",
+    "Finance-bro tips (all obviously absurd)",
+    "Dating-as-business tips",
+    "Gym-bro tips",
+    "Networking tips",
+    "Morning-routine tips",
+    "Group-project survival tips",
+    "Recruiting-season tips",
+    "Podcast tips"
+   ],
+   "max_fullscreen_hud": 99
+  },
+  {
+   "id": "mockumentary-cutscene",
+   "name": "Mockumentary cutscene (4:3 office interview)",
+   "description": "Early-2000s console cutscene in a 4:3 inset: an employee of an absurd FICTIONAL organisation explains to camera, documentary-interview style, one insane workplace practice as if it were normal; hard cutaway to the incident shown literally; back to the narrator seated with the aftermath behind; hard cut to a frozen company photo under a banner with the fictional name. Worlds: university, business school, recruiting, startups, hustle culture.",
+   "length_s": [
+    20,
+    30
+   ],
+   "default_seconds": 25,
+   "look": "ps2-cutscene",
+   "frame": "4:3",
+   "cast_style": "ps2",
+   "address_shot": "address",
+   "setting_names": "Plain-text school names the user gives (e.g. 'Penn', 'Wharton') may appear as setting words only: never named professors, deans, alumni or public figures, no crests or logos, no real companies, nothing presented as fact about the institution, nothing demeaning toward any group.",
+   "sets": [
+    "trading_floor",
+    "campus",
+    "lecture_hall",
+    "library",
+    "dorm_room",
+    "career_fair",
+    "boardroom",
+    "elevator",
+    "coffee_chat",
+    "office"
+   ],
+   "set_fallbacks": {
+    "trading_floor": {
+     "kind": "room",
+     "room": "office",
+     "time": "day"
+    },
+    "campus": {
+     "kind": "town",
+     "time": "golden"
+    },
+    "lecture_hall": {
+     "kind": "room",
+     "room": "classroom"
+    },
+    "library": {
+     "kind": "room",
+     "room": "classroom",
+     "time": "dusk"
+    },
+    "dorm_room": {
+     "kind": "room",
+     "room": "bedroom",
+     "time": "night"
+    },
+    "career_fair": {
+     "kind": "room",
+     "room": "office"
+    },
+    "boardroom": {
+     "kind": "room",
+     "room": "office",
+     "time": "dusk"
+    },
+    "elevator": {
+     "kind": "room",
+     "room": "office"
+    },
+    "coffee_chat": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "analyst",
+     "style": "ps2",
+     "voice": "am_eric",
+     "note": "realistic proportions, sweater or quarter-zip; talks to camera, gestures"
+    },
+    "others": [
+     {
+      "preset": "student",
+      "style": "ps2",
+      "note": "colleague operating the absurd machine/practice in the cutaway (goggles welcome)"
+     },
+     {
+      "preset": "trader",
+      "style": "ps2"
+     },
+     {
+      "preset": "founder",
+      "style": "ps2"
+     },
+     {
+      "preset": "recruiter",
+      "style": "ps2"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ],
+    "crowd": "8-14 staff walking behind; all of them pose in the final company photo"
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_eric",
+     "speed": 1.08,
+     "role": "the interviewed employee: dry, slightly fast, the only voice"
+    },
+    "alternates": [
+     "am_michael@1.08",
+     "bm_daniel@1.08",
+     "af_sarah@1.08"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "interview",
+     "start": 0,
+     "end": 7,
+     "purpose": "Employee stands in the office and explains to camera one deadpan absurd fact about the workplace ('We became a tech company because…'), gesturing; colleagues walk behind",
+     "visual": "address shot, slow push; one reverse angle",
+     "hud": [
+      "location"
+     ],
+     "set": "office"
+    },
+    {
+     "beat": "cutaway",
+     "start": 7,
+     "end": 14,
+     "purpose": "CUTAWAY: the practice/incident shown literally and physically (a machine, a ritual, a drill) with a colleague doing it, 2-3 shots",
+     "visual": "wide, medium, close on the colleague; physical action",
+     "hud": [],
+     "set": "cutaway place (server room, laundry room, lecture hall, career fair)"
+    },
+    {
+     "beat": "aftermath",
+     "start": 14,
+     "end": 21,
+     "purpose": "Back to the narrator, now SEATED at a desk with the aftermath visible behind; two more deadpan lines; a point-at-camera beat",
+     "visual": "medium seated, then close; point at camera",
+     "hud": [],
+     "set": "office"
+    },
+    {
+     "beat": "company_photo",
+     "start": 21,
+     "end": 25,
+     "purpose": "Hard cut to the company photo: the whole staff posed in rows under a banner with the fictional name; freeze. The last line names the organisation as a sign-off",
+     "visual": "wide, everyone faces camera, freeze_frame",
+     "hud": [
+      "location"
+     ],
+     "set": "office"
+    }
+   ],
+   "hud_beats": "A plain location/time card at the start (no logos); the banner text in the company photo (as a sign/sticker if the runtime has no banner prop).",
+   "hook_rule": "Frame 0: the employee big in the 4:3 picture, looking into the lens, mid-gesture; line 1 states the absurd fact confidently in <= 8 words.",
+   "ending_rule": "Cut to the frozen company photo; the last line is the organisation's name or its motto, deadpan.",
+   "caption_style": "word",
+   "pacing": {
+    "wps": [
+     3.0,
+     3.5
+    ],
+    "shot_len_s": [
+     1.8,
+     3.0
+    ],
+    "scene_max_s": 7
+   },
+   "music": {
+    "mood": "mockumentary",
+    "volume": 0.3,
+    "note": "continuous bouncy minor-key comedy tune under everything, fairly loud",
+    "alternate": "slowed",
+    "fallback": [
+     "upbeat"
+    ],
+    "tune_volume": 0.3
+   },
+   "sfx": [
+    "whoosh on the hard cut to the cutaway",
+    "the machine/practice's physical sound (splash, crash, typing, counter_tick)",
+    "camera_shutter on the company photo"
+   ],
+   "hook_patterns": [
+    "mockumentary_absurd_fact"
+   ],
+   "humor": {
+    "structure": "absurd practice stated as normal -> literal cutaway -> aftermath + calm justification -> company photo with the silly name",
+    "devices": [
+     "deadpan mockumentary",
+     "literal visualisation",
+     "aftermath reveal",
+     "fictional org name as the button"
+    ]
+   },
+   "do": [
+    "One fictional organisation per short",
+    "The cutaway must be physical and literal",
+    "The narrator never admits it is absurd"
+   ],
+   "dont": [
+    "Jokes about ethnicity, religion, nationality, gender or disability (the reference reel did this; we never do)",
+    "Real people, real companies, real clubs, crests or logos",
+    "Facts presented as true about a real school",
+    "Financial advice as real"
+   ],
+   "seed_premises": [
+    "A finance club that holds 6 a.m. 'networking drills' with a starting pistol",
+    "A startup whose only product is its pitch deck, so they hired a deck janitor",
+    "A consulting club that case-interviews the pizza delivery guy before accepting the pizza",
+    "A hedge-fund 'pod' run out of a dorm laundry room; the dryers are the servers",
+    "A student org that became a 'tech company' because it bought one standing desk",
+    "A recruiting team that sorts resumes with a leaf blower",
+    "A business-school group project that outsourced the group",
+    "A club whose coffee chats are scheduled by a cannon that fires calendar invites",
+    "A trading desk that cools its computers by having interns fan them",
+    "A startup that pivots every time the fire alarm goes off",
+    "An incubator that literally incubates founders under heat lamps",
+    "A finance club that grades members by how loudly they say 'synergy'",
+    "A 'disruptive' company whose disruption is a foghorn in the lecture hall",
+    "A career fair booth that hands out 200 pens per student as a 'liquidity event'",
+    "A student fund whose risk management is a coin flip done by the dean of vibes"
+   ],
+   "aliases": [
+    "ps2-cutscene-monologue"
+   ],
+   "caption_note": "one word at a time, bold white with dark outline, low in the 4:3 picture",
+   "org_rule": "Invent ONE fictional organisation with a silly, specific name (e.g. 'Quarter-Zip Capital', 'The Synergy Society', 'Deck Labs'); it appears in the narration and on the banner in the final photo. Never a real company, fund, firm, bank or club."
+  },
+  {
+   "id": "ps2-hustle-parody",
+   "name": "PS2 hustle-culture parody",
+   "description": "A self-serious low-poly 'entrepreneur' narrates his grind like a cutscene from an early-2000s console game, while mission cards, money counters, dialogue boxes and loading-screen tips quietly expose how little is happening.",
+   "length_s": [
+    22,
+    40
+   ],
+   "default_seconds": 30,
+   "look": "ps2",
+   "sets": [
+    "bedroom_5am",
+    "gym",
+    "office",
+    "garage",
+    "downtown",
+    "mansion",
+    "podcast",
+    "cafe"
+   ],
+   "set_fallbacks": {
+    "bedroom_5am": {
+     "kind": "room",
+     "room": "bedroom",
+     "time": "dawn"
+    },
+    "gym": {
+     "kind": "room",
+     "room": "living"
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    },
+    "garage": {
+     "kind": "town",
+     "time": "night"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "dusk"
+    },
+    "mansion": {
+     "kind": "room",
+     "room": "living"
+    },
+    "podcast": {
+     "kind": "room",
+     "room": "office"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "hustler",
+     "voice": "am_fenrir",
+     "note": "sunglasses indoors, tie over a tank top, holds a phone; dead serious"
+    },
+    "others": [
+     {
+      "preset": "intern",
+      "voice": "am_liam"
+     },
+     {
+      "preset": "investor",
+      "voice": "bm_daniel"
+     },
+     {
+      "preset": "podcaster",
+      "voice": "am_puck"
+     },
+     {
+      "preset": "gymbro",
+      "voice": "am_onyx"
+     }
+    ],
+    "count": [
+     1,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_onyx",
+     "speed": 1.08,
+     "role": "game-trailer deadpan"
+    },
+    "hero": "am_fenrir",
+    "alternates": [
+     "bm_lewis@1.05 narrator",
+     "am_eric hero"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "hook",
+     "start": 0,
+     "end": 2,
+     "purpose": "State the premise's grand goal as a game mission; hero already mid-action",
+     "visual": "close on hero, push in",
+     "hud": [
+      "mission"
+     ]
+    },
+    {
+     "beat": "routine",
+     "start": 2,
+     "end": 10,
+     "purpose": "Two premise-specific steps of the plan treated as side quests with XP, each sillier",
+     "visual": "tracking / medium, montage cuts",
+     "hud": [
+      "objective",
+      "bar"
+     ]
+    },
+    {
+     "beat": "business",
+     "start": 10,
+     "end": 18,
+     "purpose": "The 'business' moment of the premise: a pitch, a deal or a launch that is visibly tiny",
+     "visual": "two-shot over_shoulder, insert on the key prop",
+     "hud": [
+      "money",
+      "dialogue"
+     ]
+    },
+    {
+     "beat": "turn",
+     "start": 18,
+     "end": 25,
+     "purpose": "The HUD exposes reality: a number collapses or a side character undercuts him",
+     "visual": "snap close",
+     "hud": [
+      "money",
+      "pause"
+     ]
+    },
+    {
+     "beat": "punch_loop",
+     "start": 25,
+     "end": 30,
+     "purpose": "Hero reframes failure as success; a last tip or line sets up the opening again",
+     "visual": "wide",
+     "hud": [
+      "loading"
+     ]
+    }
+   ],
+   "hud_beats": "A mission card on the hook, a money counter that moves by tiny or absurd amounts, one dialogue box for a side character, and a tip or card that delivers the tag.",
+   "hook_rule": "Line 1 states the premise's goal as a mission or a time stamp; the hero is visible and moving at frame 0.",
+   "ending_rule": "Loop: the last line sets up the opening mission again (with a twist), or cut on the money counter hitting zero.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.2,
+     3.8
+    ],
+    "shot_len_s": [
+     1.2,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "slowed",
+    "volume": 0.1,
+    "note": "chiptune-ish procedural loop; drop for the turn",
+    "fallback": [
+     "ps2menu",
+     "upbeat"
+    ]
+   },
+   "sfx": [
+    "counter_tick on money",
+    "ding_right on mission complete",
+    "buzzer_wrong on failure",
+    "record_scratch at the turn",
+    "whoosh on montage cuts (<=2)",
+    "deep_boom on the reveal"
+   ],
+   "hook_patterns": [
+    "mission_card",
+    "absurd_time_stamp",
+    "self_serious_quote"
+   ],
+   "humor": {
+    "structure": "self-serious claim -> cliche rituals as side quests -> 'business' that is nothing -> HUD exposes reality -> hero spins it -> loading tip",
+    "devices": [
+     "deadpan narration vs UI",
+     "rule of three",
+     "numbers that are tiny or absurd",
+     "callback to frame 0"
+    ]
+   },
+   "do": [
+    "Let the HUD contradict the narrator",
+    "Keep the hero sincere; the world does the joke",
+    "Use one tiny real-feeling detail (oat milk, a ring light) per vignette"
+   ],
+   "dont": [
+    "Name or resemble a real influencer, guru, podcast, brand, car maker, bank or app",
+    "Present a money tip as real",
+    "Health claims about plunges or supplements",
+    "Mock poverty or any group"
+   ],
+   "seed_premises": [
+    "A hustler wakes at 3:59 a.m. so he can beat his 4 a.m. alarm, then goes back to bed as a 'power move'",
+    "His passive income dashboard shows one coin; he hires an intern to watch it",
+    "A cold plunge in a kitchen sink, rated 'level 12 discipline'",
+    "He sells a course on how to sell courses, and his only customer is his own second account",
+    "He rents a supercar for the photo and has to return it before the photo finishes loading",
+    "His morning routine has so many steps that the sun sets before breakfast",
+    "He pitches an investor 'Uber for naps' while visibly falling asleep",
+    "His mindset whiteboard says WAR; the intern adds 'ehouse' and gets promoted",
+    "He 'networks' at the gym by handing business cards to the dumbbells",
+    "A podcast where two hustlers agree with each other for three hours"
+   ],
+   "cliche_pool": [
+    "4 a.m. alarms",
+    "cold plunges",
+    "gratitude journaling",
+    "courses about courses",
+    "rented supercars",
+    "passive income dashboards",
+    "podcasts",
+    "mindset quotes",
+    "whiteboard funnels",
+    "networking"
+   ]
+  },
+  {
+   "id": "ps2-day-in-the-life",
+   "name": "PS2 day in the life (time-stamped grind)",
+   "description": "Time-stamp cards walk through an over-optimised entrepreneur's day as a sequence of game objectives; each vignette escalates until the night card collapses it.",
+   "length_s": [
+    24,
+    40
+   ],
+   "default_seconds": 32,
+   "look": "ps2",
+   "sets": [
+    "bedroom_5am",
+    "gym",
+    "cafe",
+    "office",
+    "downtown",
+    "bedroom_5am"
+   ],
+   "set_fallbacks": {
+    "bedroom_5am": {
+     "kind": "room",
+     "room": "bedroom",
+     "time": "dawn"
+    },
+    "gym": {
+     "kind": "room",
+     "room": "living"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "night"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "ceo",
+     "voice": "am_eric",
+     "note": "headset mic, smartwatch, protein shaker"
+    },
+    "others": [
+     {
+      "preset": "intern",
+      "voice": "af_bella"
+     },
+     {
+      "preset": "gymbro",
+      "voice": "am_fenrir"
+     }
+    ],
+    "count": [
+     1,
+     2
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_eric",
+     "speed": 1.15,
+     "role": "first-person hero, cheerful vlog voice"
+    },
+    "alternates": [
+     "am_puck@1.18"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "wake",
+     "start": 0,
+     "end": 3,
+     "purpose": "'4:00 AM.' Hero already doing something absurd at the time card",
+     "visual": "close, push",
+     "hud": [
+      "location",
+      "objective"
+     ]
+    },
+    {
+     "beat": "vignettes",
+     "start": 3,
+     "end": 22,
+     "purpose": "4-5 timestamped vignettes, 3-5 s each, each a cliche pushed one step further (journaling, cold shower, 'deep work', networking lunch)",
+     "visual": "new set or new angle per vignette",
+     "hud": [
+      "location",
+      "bar",
+      "money"
+     ]
+    },
+    {
+     "beat": "night_turn",
+     "start": 22,
+     "end": 28,
+     "purpose": "Night card: the optimised day reveals its cost (asleep in the cold plunge, forgot his own name)",
+     "visual": "lighting to night, snap close, slowmo",
+     "hud": [
+      "pause"
+     ]
+    },
+    {
+     "beat": "callback",
+     "start": 28,
+     "end": 32,
+     "purpose": "Callback to the first card: '3:59 AM. Tomorrow I start earlier.'",
+     "visual": "hold on hero, cut",
+     "hud": [
+      "location"
+     ]
+    }
+   ],
+   "hud_beats": "A location/time card per vignette (4:00 AM · BEDROOM). An energy bar that drains while the narrator says 'never been better'. Money counter once, moving by cents.",
+   "hook_rule": "First words are a time stamp ('4:00 AM.') and the hero is mid-action by 1 s.",
+   "ending_rule": "Callback to the first time stamp, earlier; cut, or loop to frame 0.",
+   "caption_style": "karaoke",
+   "pacing": {
+    "wps": [
+     3.2,
+     3.6
+    ],
+    "shot_len_s": [
+     1.4,
+     2.8
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "slowed",
+    "volume": 0.1,
+    "note": "drops at the night card",
+    "fallback": [
+     "ps2menu",
+     "upbeat"
+    ]
+   },
+   "sfx": [
+    "clock_tick under time cards",
+    "typing on deep work",
+    "splash on plunge",
+    "snore at night",
+    "sad_trombone or deep_boom at the breakdown"
+   ],
+   "hook_patterns": [
+    "timestamp_open"
+   ],
+   "humor": {
+    "structure": "routine -> escalating optimised vignettes -> night collapse -> earlier callback",
+    "devices": [
+     "mundane as epic",
+     "escalation",
+     "HUD contradicts voice",
+     "callback"
+    ]
+   },
+   "do": [
+    "Each vignette = one clear action the character performs",
+    "Energy bar visibly drains"
+   ],
+   "dont": [
+    "More than 5 vignettes",
+    "Real apps, brands or supplements",
+    "Health claims"
+   ],
+   "seed_premises": [
+    "A CEO schedules his blinking in his calendar",
+    "He meal-preps one almond for the whole week",
+    "His 'deep work' block is staring at a loading bar for two hours",
+    "He networks with the barista so hard she makes him an investor",
+    "He listens to podcasts at 4x speed until he can only speak at 4x speed",
+    "He journals 'I am grateful for me' and gives himself a five-star review",
+    "His standing desk is so tall he needs a ladder for emails",
+    "He tracks his steps, his sleep and his breathing, and the watch asks him to slow down",
+    "He replies to every email with a motivational quote",
+    "He does a cold plunge in a cereal bowl to save time"
+   ]
+  },
+  {
+   "id": "ps2-mission",
+   "name": "Life task as a game mission",
+   "description": "A mundane chore (returning a package, calling the dentist, doing laundry) is staged as a PS2 mission: briefing, objectives, a 'boss', fail state and a ridiculous reward screen.",
+   "length_s": [
+    20,
+    36
+   ],
+   "default_seconds": 28,
+   "look": "ps2",
+   "sets": [
+    "bedroom_5am",
+    "downtown",
+    "cafe",
+    "office"
+   ],
+   "set_fallbacks": {
+    "bedroom_5am": {
+     "kind": "room",
+     "room": "bedroom",
+     "time": "morning"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "day"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café",
+      "Post Office"
+     ]
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "intern",
+     "voice": "am_liam",
+     "note": "backpack, hoodie colour = signature"
+    },
+    "others": [
+     {
+      "preset": "ceo",
+      "voice": "am_eric",
+      "note": "the 'boss' NPC"
+     },
+     {
+      "preset": "npc",
+      "voice": "af_sarah"
+     }
+    ],
+    "count": [
+     1,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "bm_lewis",
+     "speed": 1.08,
+     "role": "mission briefing officer"
+    },
+    "hero": "am_liam"
+   },
+   "structure": [
+    {
+     "beat": "briefing",
+     "start": 0,
+     "end": 4,
+     "purpose": "MISSION card: the chore stated like a covert op; hero suits up",
+     "visual": "close push, insert on the 'objective'",
+     "hud": [
+      "mission",
+      "objective"
+     ]
+    },
+    {
+     "beat": "objectives",
+     "start": 4,
+     "end": 14,
+     "purpose": "Two objectives cleared in escalating absurd style (sneaking past the neighbour, stealth-walking)",
+     "visual": "tracking, top_down, minimap",
+     "hud": [
+      "objective",
+      "minimap"
+     ]
+    },
+    {
+     "beat": "boss",
+     "start": 14,
+     "end": 22,
+     "purpose": "The boss: a clerk / receptionist with a health bar; dialogue box exchange",
+     "visual": "two-shot, over_shoulder",
+     "hud": [
+      "dialogue",
+      "bar"
+     ]
+    },
+    {
+     "beat": "fail_or_win",
+     "start": 22,
+     "end": 28,
+     "purpose": "Mission complete with a useless reward, or MISSION FAILED for a tiny reason; tag line",
+     "visual": "freeze_frame, wide",
+     "hud": [
+      "mission",
+      "money"
+     ]
+    }
+   ],
+   "hud_beats": "Mission card at 0 s, objective checklist ticks, minimap blip once, a dialogue box at the boss, a reward card (+15 XP, +1 stamp) or MISSION FAILED.",
+   "hook_rule": "Open on 'Mission: <chore>.' with the card on screen and the hero gearing up.",
+   "ending_rule": "Reward screen with an anticlimactic reward, or failed for a petty reason; cut.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.4,
+     3.9
+    ],
+    "shot_len_s": [
+     1.2,
+     2.4
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "tense",
+    "volume": 0.1,
+    "note": "spy-ish pulse; cut to silence at the boss line",
+    "fallback": []
+   },
+   "sfx": [
+    "ding_right per objective",
+    "buzzer_wrong on fail",
+    "footstep sneaks",
+    "tada on reward",
+    "deep_boom for boss entrance"
+   ],
+   "hook_patterns": [
+    "mission_card"
+   ],
+   "humor": {
+    "structure": "briefing -> 2 objectives -> boss -> anticlimax",
+    "devices": [
+     "mundane as epic",
+     "deadpan briefing",
+     "anticlimax"
+    ]
+   },
+   "do": [
+    "Keep the chore relatable",
+    "Stealth verbs (sneak, crouch) for comic tension"
+   ],
+   "dont": [
+    "Weapons or violence beyond cartoon bonks",
+    "Real game titles or HUD copies"
+   ],
+   "seed_premises": [
+    "Mission: return a package without making eye contact with anyone",
+    "Mission: call the dentist (boss fight: hold music)",
+    "Mission: leave the party without saying goodbye to 14 people",
+    "Mission: get the last slice of pizza in the office",
+    "Mission: fold a fitted sheet",
+    "Mission: reply 'sounds good' to an email from four months ago",
+    "Mission: buy milk and nothing else",
+    "Mission: parallel park while a crowd watches",
+    "Mission: sneak a snack into the meeting",
+    "Mission: tell the barber 'just a trim'"
+   ]
+  },
+  {
+   "id": "ps2-npc-dialogue",
+   "name": "NPC dialogue skit",
+   "description": "Two or three blocky NPCs talk in dialogue boxes, stuck in game logic (repeating lines, quest-giving at the worst moment, 'press X to listen'), applied to an everyday or hustle situation.",
+   "length_s": [
+    20,
+    34
+   ],
+   "default_seconds": 26,
+   "look": "ps2",
+   "sets": [
+    "cafe",
+    "downtown",
+    "office",
+    "podcast"
+   ],
+   "set_fallbacks": {
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "day"
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    },
+    "podcast": {
+     "kind": "room",
+     "room": "office"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "podcaster",
+     "voice": "am_puck"
+    },
+    "others": [
+     {
+      "preset": "npc",
+      "voice": "af_sarah"
+     },
+     {
+      "preset": "investor",
+      "voice": "bm_daniel"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_adam",
+     "speed": 1.1,
+     "role": "barely used: one opening line"
+    },
+    "characters": [
+     "am_puck",
+     "af_sarah",
+     "bm_daniel",
+     "af_bella"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "setup",
+     "start": 0,
+     "end": 4,
+     "purpose": "Player character approaches an NPC; first dialogue box states the absurd situation",
+     "visual": "over_shoulder, push",
+     "hud": [
+      "dialogue"
+     ]
+    },
+    {
+     "beat": "loop",
+     "start": 4,
+     "end": 14,
+     "purpose": "NPC repeats / misunderstands with game logic; the other escalates",
+     "visual": "alternating close shots",
+     "hud": [
+      "dialogue",
+      "objective"
+     ]
+    },
+    {
+     "beat": "third_npc",
+     "start": 14,
+     "end": 22,
+     "purpose": "A third character enters with a side quest that makes it worse",
+     "visual": "wide, then two-shot",
+     "hud": [
+      "dialogue",
+      "mission"
+     ]
+    },
+    {
+     "beat": "punch",
+     "start": 22,
+     "end": 26,
+     "purpose": "Game-logic punchline (respawn, 'quest updated', reset to line 1)",
+     "visual": "snap close, freeze_frame",
+     "hud": [
+      "objective"
+     ]
+    }
+   ],
+   "hud_beats": "Every spoken character line shows a dialogue box with the speaker's name; 'QUEST UPDATED' objective pop at the turn.",
+   "hook_rule": "First line is an NPC line already mid-absurdity, dialogue box on screen at frame 0.",
+   "ending_rule": "Loop: the NPC resets to its first line exactly (loop to frame 0).",
+   "caption_style": "speaker",
+   "pacing": {
+    "wps": [
+     3.0,
+     3.6
+    ],
+    "shot_len_s": [
+     1.2,
+     2.2
+    ],
+    "scene_max_s": 5
+   },
+   "music": {
+    "mood": "upbeat",
+    "volume": 0.08,
+    "fallback": []
+   },
+   "sfx": [
+    "blip_receive per dialogue box",
+    "ding_right on quest update",
+    "record_scratch at the turn"
+   ],
+   "hook_patterns": [
+    "npc_repeat",
+    "quest_at_worst_moment"
+   ],
+   "humor": {
+    "structure": "approach -> NPC loop -> escalation -> game-logic punch",
+    "devices": [
+     "repetition",
+     "literal game logic",
+     "status reversal"
+    ]
+   },
+   "do": [
+    "Characters talk in short lines (<=10 words)",
+    "Speaker always visibly talking"
+   ],
+   "dont": [
+    "Real game catchphrases",
+    "More than 3 speakers"
+   ],
+   "seed_premises": [
+    "An NPC barista can only say the menu, so the order takes three loops",
+    "A guru NPC gives the same side quest: 'wake up at 4'",
+    "Two podcasters NPCs agree so hard the dialogue box overflows",
+    "An investor NPC will only fund you if you press X to listen",
+    "A shop NPC sells one item: a course about the shop",
+    "The quest giver asks you to collect 10 receipts for tax season",
+    "An NPC repeats 'nice weather' while a meteor lands",
+    "Your coworker NPC respawns at the coffee machine every 3 seconds",
+    "A gym NPC spots you with motivational quotes instead of hands",
+    "The landlord NPC raises rent each time you talk to him"
+   ]
+  },
+  {
+   "id": "in-this-city",
+   "name": "In This City (PS2 open-world rule story)",
+   "description": "'In this city…' rule story moved into a PS2 open-world look with game HUD accents: district cards, a minimap, a 'RULE BROKEN' meter and a mission card at the twist. Hustle-flavoured rules welcome.",
+   "length_s": [
+    24,
+    40
+   ],
+   "default_seconds": 32,
+   "look": "ps2",
+   "sets": [
+    "downtown",
+    "town",
+    "cafe"
+   ],
+   "set_fallbacks": {
+    "downtown": {
+     "kind": "town",
+     "time": "dusk"
+    },
+    "town": {
+     "kind": "town",
+     "time": "night"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café",
+      "Bank",
+      "Gym"
+     ]
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "intern",
+     "voice": "am_puck"
+    },
+    "others": [
+     {
+      "preset": "hustler"
+     },
+     {
+      "preset": "ceo"
+     },
+     {
+      "preset": "elder"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ],
+    "crowd": "16-24 extras obeying the rule"
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_puck",
+     "speed": 1.2,
+     "role": "hero first person, 3.5-4.2 w/s"
+    }
+   },
+   "structure": [
+    {
+     "beat": "rule",
+     "start": 0,
+     "end": 3,
+     "purpose": "'In this city, <rule>.' hero big, extras doing it; district card",
+     "visual": "medium, pull out",
+     "hud": [
+      "location"
+     ]
+    },
+    {
+     "beat": "example",
+     "start": 3,
+     "end": 8,
+     "purpose": "Concrete example with a number",
+     "visual": "wide, insert",
+     "hud": [
+      "minimap"
+     ]
+    },
+    {
+     "beat": "except_me",
+     "start": 8,
+     "end": 12,
+     "purpose": "Hero is the exception; plant a detail",
+     "visual": "snap close",
+     "hud": []
+    },
+    {
+     "beat": "tries",
+     "start": 12,
+     "end": 25,
+     "purpose": "Three escalating tries; RULE BROKEN meter fills",
+     "visual": "same places new angles",
+     "hud": [
+      "bar",
+      "objective"
+     ]
+    },
+    {
+     "beat": "twist",
+     "start": 25,
+     "end": 30,
+     "purpose": "Mission complete/failed card flips line 1",
+     "visual": "insert, snap",
+     "hud": [
+      "mission"
+     ]
+    },
+    {
+     "beat": "tag",
+     "start": 30,
+     "end": 32,
+     "purpose": "Tag line, reaction hold, cut",
+     "visual": "close",
+     "hud": []
+    }
+   ],
+   "hud_beats": "District name card per new place (0.6 s), minimap top-left, a rule meter, a mission card at the twist.",
+   "hook_rule": "Line 1 'In this city, …' (<= 8 words) with the rule visible at frame 0.",
+   "ending_rule": "Twist flips line 1; cut on reaction.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.5,
+     4.2
+    ],
+    "shot_len_s": [
+     1.4,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "upbeat",
+    "volume": 0.08,
+    "fallback": []
+   },
+   "sfx": [
+    "footsteps (auto)",
+    "ding_right / buzzer_wrong on cards",
+    "deep_boom on the twist"
+   ],
+   "hook_patterns": [
+    "impossible_rule_as_normal",
+    "rule_except_me"
+   ],
+   "humor": {
+    "structure": "rule -> example -> except me -> 3 tries -> flip",
+    "devices": [
+     "deadpan literalism",
+     "rule of three",
+     "callback"
+    ]
+   },
+   "do": [
+    "Revisit 2-3 places from new angles",
+    "Every place has people doing its job"
+   ],
+   "dont": [
+    "Real cities' landmarks or brands"
+   ],
+   "seed_premises": [
+    "In this city, rent is paid in compliments",
+    "In this city, every job interview is a race",
+    "In this city, your bank balance floats above your head",
+    "In this city, everyone has a side hustle except me",
+    "In this city, meetings are held on moving buses",
+    "In this city, you must pitch to get a coffee",
+    "In this city, LinkedIn-style job titles are printed on your hat",
+    "In this city, everyone wakes at 4 a.m. except me",
+    "In this city, the mayor is an intern",
+    "In this city, small talk is billed by the minute"
+   ]
+  },
+  {
+   "id": "town-rule-story",
+   "name": "Blocky town rule story (toy look)",
+   "description": "'In this town, everyone…' rule story with toy-like blocky avatars: one absurd rule obeyed by every extra, the narrator is the exception, three failed tries, a twist that flips line 1. Upgrade of rule-town-3d: shorter, faster, constant motion, toy look.",
+   "length_s": [
+    24,
+    40
+   ],
+   "default_seconds": 32,
+   "look": "toy",
+   "sets": [
+    "town",
+    "downtown",
+    "cafe"
+   ],
+   "set_fallbacks": {
+    "town": {
+     "kind": "town",
+     "time": "golden"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "dusk"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café",
+      "Bakery"
+     ]
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "kid",
+     "voice": "am_puck",
+     "note": "one signature colour + one item"
+    },
+    "others": [
+     {
+      "preset": "elder"
+     },
+     {
+      "preset": "shopkeeper"
+     },
+     {
+      "preset": "mayor"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ],
+    "crowd": "16-24 extras obeying the rule"
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_puck",
+     "speed": 1.2,
+     "role": "hero first person, fast and matter-of-fact"
+    },
+    "alternates": [
+     "af_bella@1.18",
+     "am_michael@1.15 (flat eerie)"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "rule",
+     "start": 0,
+     "end": 3,
+     "purpose": "Impossible rule said as normal; hero big on screen, rule visible on the extras",
+     "visual": "medium on hero, pull out to the crowd"
+    },
+    {
+     "beat": "example",
+     "start": 3,
+     "end": 8,
+     "purpose": "One concrete example with a number",
+     "visual": "wide, then insert"
+    },
+    {
+     "beat": "except_me",
+     "start": 8,
+     "end": 12,
+     "purpose": "Hero is the exception; plant a person or detail that returns",
+     "visual": "snap close on hero, sticker on the detail"
+    },
+    {
+     "beat": "tries",
+     "start": 12,
+     "end": 25,
+     "purpose": "Three failed tries, each bigger (rule of three)",
+     "visual": "same places from new angles, full shots for body comedy"
+    },
+    {
+     "beat": "twist",
+     "start": 25,
+     "end": 30,
+     "purpose": "Twist flips line 1 using the planted detail",
+     "visual": "insert, snap zoom"
+    },
+    {
+     "beat": "tag",
+     "start": 30,
+     "end": 32,
+     "purpose": "One-line tag; hero reaction hold, cut",
+     "visual": "close hold"
+    }
+   ],
+   "hud_beats": "Minimal: TRY 1 / TRY 2 / TRY 3 cards (objective kind or stickers), one location card at the start.",
+   "hook_rule": "Line 1: 'In this town, everyone <rule>.' (<= 8 words) with extras visibly doing it at frame 0.",
+   "ending_rule": "Twist flips the rule; the tag references the planted detail; cut on the reaction.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.6,
+     4.2
+    ],
+    "shot_len_s": [
+     1.4,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "upbeat",
+    "volume": 0.08,
+    "note": "playful loop; drop 0.5 s before the twist",
+    "fallback": []
+   },
+   "sfx": [
+    "footsteps (auto)",
+    "pop on stickers",
+    "boing/thud on body comedy",
+    "deep_boom on the twist"
+   ],
+   "hook_patterns": [
+    "impossible_rule_as_normal",
+    "rule_except_me",
+    "number_in_first_line"
+   ],
+   "humor": {
+    "structure": "rule -> example(number) -> except me -> 3 escalating tries -> flip",
+    "devices": [
+     "deadpan literalism",
+     "rule of three",
+     "callback",
+     "status reversal"
+    ]
+   },
+   "do": [
+    "Crowd rule must be showable (carries, wears, walks backwards, dances, reads)",
+    "Revisit 2-3 places from new angles"
+   ],
+   "dont": [
+    "Roblox/LEGO/Minecraft names, avatars or gags",
+    "Shock faces in more than 3 shots",
+    "Empty grey towns"
+   ],
+   "seed_premises": [
+    "In this town, everyone walks backwards except me",
+    "In this town, everyone carries a fish as ID",
+    "In this town, you must wear a party hat on Tuesdays",
+    "In this town, everyone dances when the clock strikes, and I have no rhythm",
+    "In this town, everyone reads the newspaper upside down",
+    "In this town, the mayor is a seagull and nobody questions it",
+    "In this town, you pay for bread with compliments",
+    "In this town, everyone hops to work",
+    "In this town, umbrellas are mandatory indoors",
+    "In this town, everyone waves at the bus, and the bus waves back"
+   ],
+   "hud_kinds": [
+    "location",
+    "objective",
+    "dialogue",
+    "mission"
+   ]
+  },
+  {
+   "id": "town-pov",
+   "name": "Town POV (you are the newcomer)",
+   "description": "Second-person 'POV: you just moved to a town where…' with the camera as the newcomer: locals stare at the camera, explain the rule, and the last shot reveals the viewer has already started obeying it.",
+   "length_s": [
+    20,
+    34
+   ],
+   "default_seconds": 26,
+   "look": "toy",
+   "sets": [
+    "town",
+    "cafe",
+    "downtown"
+   ],
+   "set_fallbacks": {
+    "town": {
+     "kind": "town",
+     "time": "day"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café",
+      "Hat Shop"
+     ]
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "dusk"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "shopkeeper",
+     "voice": "af_bella",
+     "note": "the friendly local who explains"
+    },
+    "others": [
+     {
+      "preset": "mayor",
+      "voice": "bm_george"
+     },
+     {
+      "preset": "kid",
+      "voice": "am_liam"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ],
+    "crowd": "extras that turn to stare at the camera"
+   },
+   "voices": {
+    "narrator": {
+     "voice": "af_heart",
+     "speed": 1.15,
+     "role": "second person 'you'"
+    },
+    "characters": [
+     "af_bella",
+     "bm_george",
+     "am_liam"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "arrive",
+     "start": 0,
+     "end": 3,
+     "purpose": "'You just moved here.' Every local turns to look at the camera",
+     "visual": "wide, everyone looks at camera"
+    },
+    {
+     "beat": "explain",
+     "start": 3,
+     "end": 12,
+     "purpose": "A local explains the rule cheerfully; two small examples",
+     "visual": "medium talking to camera, inserts"
+    },
+    {
+     "beat": "escalate",
+     "start": 12,
+     "end": 20,
+     "purpose": "The rule's consequence for breaking it, shown on someone",
+     "visual": "tracking, crowd action"
+    },
+    {
+     "beat": "reveal",
+     "start": 20,
+     "end": 26,
+     "purpose": "Reveal: 'you' already follow the rule (the camera wears the hat / carries the item)",
+     "visual": "snap close, everyone cheers"
+    }
+   ],
+   "hud_beats": "Location card at 0 s ('WELCOME TO <town>'); an objective pop for the rule.",
+   "hook_rule": "Locals look straight into the camera at frame 0; line 1 starts with 'You'.",
+   "ending_rule": "Everyone cheers the viewer; cut on the cheer or loop to the stare.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.4,
+     4.0
+    ],
+    "shot_len_s": [
+     1.4,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "wonder",
+    "volume": 0.09,
+    "note": "eerie-cheerful",
+    "fallback": []
+   },
+   "sfx": [
+    "crowd gasp",
+    "pop on stickers",
+    "tada at the reveal"
+   ],
+   "hook_patterns": [
+    "everyone_stares",
+    "you_just_moved"
+   ],
+   "humor": {
+    "structure": "arrival -> friendly explanation -> consequence -> you are one of us",
+    "devices": [
+     "dramatic irony",
+     "uncanny politeness",
+     "reversal"
+    ]
+   },
+   "do": [
+    "Use look at camera",
+    "Characters address the viewer"
+   ],
+   "dont": [
+    "Horror gore",
+    "Real towns or landmarks"
+   ],
+   "seed_premises": [
+    "You moved to a town where everyone claps when someone parks well",
+    "You moved to a town where small talk is illegal",
+    "You moved to a town where everyone owns the same cat",
+    "You moved to a town where the bakery opens at 3 a.m. and closes at 3:05",
+    "You moved to a town where everyone wears a hat with their salary on it",
+    "You moved to a town where you must high-five the mailman",
+    "You moved to a town where the clock tower tells you what to feel",
+    "You moved to a town where every street is called Main Street",
+    "You moved to a town where people queue for fun",
+    "You moved to a town where the fountain gives advice"
+   ],
+   "hud_kinds": [
+    "location",
+    "objective",
+    "dialogue"
+   ]
+  },
+  {
+   "id": "town-news",
+   "name": "Blocky town evening news",
+   "description": "A deadpan anchor reports tiny-town events as breaking news (lower-third HUD, live cut-ins to a reporter at the scene): the escalating story of a trivial incident.",
+   "length_s": [
+    22,
+    36
+   ],
+   "default_seconds": 28,
+   "look": "toy",
+   "sets": [
+    "office",
+    "town",
+    "downtown"
+   ],
+   "set_fallbacks": {
+    "office": {
+     "kind": "room",
+     "room": "office"
+    },
+    "town": {
+     "kind": "town",
+     "time": "day"
+    },
+    "downtown": {
+     "kind": "town",
+     "time": "dusk"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "anchor",
+     "voice": "bm_george",
+     "note": "tie, desk, papers"
+    },
+    "others": [
+     {
+      "preset": "reporter",
+      "voice": "af_bella"
+     },
+     {
+      "preset": "elder",
+      "voice": "am_onyx"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "bm_george",
+     "speed": 1.08,
+     "role": "anchor"
+    },
+    "characters": [
+     "af_bella",
+     "am_onyx"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "headline",
+     "start": 0,
+     "end": 3,
+     "purpose": "BREAKING: a trivial event stated gravely",
+     "visual": "close on anchor, lower third",
+     "hud": [
+      "location"
+     ]
+    },
+    {
+     "beat": "cut_in",
+     "start": 3,
+     "end": 12,
+     "purpose": "Reporter on scene; a witness gives a too-detailed account",
+     "visual": "wide of the scene, medium on witness",
+     "hud": [
+      "dialogue"
+     ]
+    },
+    {
+     "beat": "escalation",
+     "start": 12,
+     "end": 22,
+     "purpose": "The incident escalates live behind the reporter",
+     "visual": "tracking, crowd",
+     "hud": [
+      "objective"
+     ]
+    },
+    {
+     "beat": "back_to_desk",
+     "start": 22,
+     "end": 28,
+     "purpose": "Anchor's deadpan sign-off undercut by the incident reaching the studio",
+     "visual": "close, snap",
+     "hud": [
+      "location"
+     ]
+    }
+   ],
+   "hud_beats": "Lower-third location card ('LIVE · TOWN PLAZA'), a ticker-like objective line, dialogue box for the witness.",
+   "hook_rule": "Line 1 starts 'Breaking news:' with the anchor already talking at frame 0.",
+   "ending_rule": "Cut on the incident arriving in the studio.",
+   "caption_style": "speaker",
+   "pacing": {
+    "wps": [
+     3.2,
+     3.8
+    ],
+    "shot_len_s": [
+     1.4,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "tense",
+    "volume": 0.08,
+    "note": "news sting at start",
+    "fallback": []
+   },
+   "sfx": [
+    "notification_ding on breaking",
+    "crowd gasp",
+    "deep_boom at the end"
+   ],
+   "hook_patterns": [
+    "breaking_news_trivial"
+   ],
+   "humor": {
+    "structure": "grave headline -> detailed witness -> live escalation -> it reaches the desk",
+    "devices": [
+     "mundane as epic",
+     "deadpan",
+     "escalation"
+    ]
+   },
+   "do": [
+    "Keep the incident harmless",
+    "Anchor never breaks character"
+   ],
+   "dont": [
+    "Real news brands, logos or anchors",
+    "Real tragedies"
+   ],
+   "seed_premises": [
+    "Breaking news: a pigeon has been elected to the parking committee",
+    "Breaking news: the town's only escalator is now going sideways",
+    "Breaking news: a man said 'you too' to a waiter who said 'enjoy your meal'",
+    "Breaking news: the bakery ran out of bread and is now selling 'bread concepts'",
+    "Breaking news: the fountain is on strike",
+    "Breaking news: local hustler opens a podcast, nobody notices",
+    "Breaking news: the clock tower is twelve minutes fast and refuses to apologise",
+    "Breaking news: a dog has been seen walking a man",
+    "Breaking news: the town's wifi password was changed",
+    "Breaking news: a kid finished his homework early; experts are baffled"
+   ]
+  },
+  {
+   "id": "toy-storytime",
+   "name": "Toy storytime (blocky avatar storytime)",
+   "description": "First-person storytime ('so this happened at school/work…') acted out by toy-look blocky avatars: a small embarrassing story escalated to a perfect last-line punch.",
+   "length_s": [
+    24,
+    40
+   ],
+   "default_seconds": 32,
+   "look": "toy",
+   "sets": [
+    "classroom",
+    "cafe",
+    "bedroom",
+    "town"
+   ],
+   "set_fallbacks": {
+    "classroom": {
+     "kind": "room",
+     "room": "classroom"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    },
+    "bedroom": {
+     "kind": "room",
+     "room": "bedroom"
+    },
+    "town": {
+     "kind": "town"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "kid",
+     "voice": "af_bella"
+    },
+    "others": [
+     {
+      "preset": "teacher",
+      "voice": "bm_daniel"
+     },
+     {
+      "preset": "friend",
+      "voice": "am_liam"
+     }
+    ],
+    "count": [
+     2,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "af_bella",
+     "speed": 1.15,
+     "role": "hero first person"
+    },
+    "characters": [
+     "bm_daniel",
+     "am_liam"
+    ]
+   },
+   "structure": [
+    {
+     "beat": "hook",
+     "start": 0,
+     "end": 3,
+     "purpose": "Start at the worst moment ('I said love you to my teacher.')",
+     "visual": "close on hero cringing"
+    },
+    {
+     "beat": "rewind",
+     "start": 3,
+     "end": 12,
+     "purpose": "How it started; plant the detail",
+     "visual": "wide, then medium"
+    },
+    {
+     "beat": "escalate",
+     "start": 12,
+     "end": 24,
+     "purpose": "Two escalations, each worse",
+     "visual": "two-shots, reactions"
+    },
+    {
+     "beat": "punch",
+     "start": 24,
+     "end": 32,
+     "purpose": "The planted detail pays off as the punchline; hold on reaction",
+     "visual": "snap close, freeze_frame"
+    }
+   ],
+   "hud_beats": "Optional: one location card, a 'cringe meter' bar that fills.",
+   "hook_rule": "Open on the worst moment in one line; hero face visible at frame 0.",
+   "ending_rule": "Punch on the payoff; cut.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.5,
+     4.0
+    ],
+    "shot_len_s": [
+     1.4,
+     2.6
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "upbeat",
+    "volume": 0.08,
+    "fallback": []
+   },
+   "sfx": [
+    "record_scratch at rewind",
+    "gasp",
+    "sad_trombone or rimshot at the punch"
+   ],
+   "hook_patterns": [
+    "start_at_the_worst_moment"
+   ],
+   "humor": {
+    "structure": "worst moment -> rewind -> two escalations -> planted payoff",
+    "devices": [
+     "in medias res",
+     "escalation",
+     "callback"
+    ]
+   },
+   "do": [
+    "Relatable, small stakes",
+    "Plant and pay off one detail"
+   ],
+   "dont": [
+    "Real schools or people",
+    "Mean jokes about kids or teachers"
+   ],
+   "seed_premises": [
+    "I waved back at someone who was waving at the person behind me",
+    "I said 'you too' when the cinema guy said 'enjoy the movie'",
+    "I pushed a door that said pull, in front of my crush, twice",
+    "I fell asleep in class and woke up answering a question nobody asked",
+    "I practised my order for ten minutes and still ordered 'a me'",
+    "My mom liked my post from 2016 during a family dinner",
+    "I laughed at a joke I didn't hear and was asked to explain it",
+    "I hid from a neighbour behind a lamp post thinner than me",
+    "I sent the screenshot to the person in the screenshot",
+    "I clapped when the plane landed and nobody else did"
+   ],
+   "hud_kinds": [
+    "location",
+    "objective",
+    "dialogue"
+   ]
+  },
+  {
+   "id": "lowpoly-ranking",
+   "name": "Low-poly ranking (#1 subverts)",
+   "description": "'Ranking the worst morning routines' style countdown: #5-#2 are plausible cliches acted out fast; #1 subverts the list.",
+   "length_s": [
+    22,
+    36
+   ],
+   "default_seconds": 28,
+   "look": "ps2",
+   "sets": [
+    "bedroom_5am",
+    "gym",
+    "office",
+    "cafe"
+   ],
+   "set_fallbacks": {
+    "bedroom_5am": {
+     "kind": "room",
+     "room": "bedroom",
+     "time": "dawn"
+    },
+    "gym": {
+     "kind": "room",
+     "room": "living"
+    },
+    "office": {
+     "kind": "room",
+     "room": "office"
+    },
+    "cafe": {
+     "kind": "town",
+     "shops": [
+      "Café"
+     ]
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "hustler",
+     "voice": "am_fenrir"
+    },
+    "others": [
+     {
+      "preset": "gymbro"
+     },
+     {
+      "preset": "intern"
+     }
+    ],
+    "count": [
+     1,
+     3
+    ]
+   },
+   "voices": {
+    "narrator": {
+     "voice": "am_michael",
+     "speed": 1.15,
+     "role": "countdown host"
+    }
+   },
+   "structure": [
+    {
+     "beat": "title",
+     "start": 0,
+     "end": 2,
+     "purpose": "'Ranking hustle habits from worst to best.' with #5 already on screen",
+     "visual": "close, push",
+     "hud": [
+      "objective"
+     ]
+    },
+    {
+     "beat": "items",
+     "start": 2,
+     "end": 22,
+     "purpose": "#5 to #2, ~5 s each, one action each, escalating",
+     "visual": "new set or angle per item",
+     "hud": [
+      "objective",
+      "bar"
+     ]
+    },
+    {
+     "beat": "number_one",
+     "start": 22,
+     "end": 28,
+     "purpose": "#1 subverts (sleeping, calling your mom, quitting the grind)",
+     "visual": "wide reveal, freeze_frame",
+     "hud": [
+      "objective"
+     ]
+    }
+   ],
+   "hud_beats": "A big rank card (#5 … #1) per item as an objective/mission card; a score bar.",
+   "hook_rule": "The ranking title and #5 at once; no intro.",
+   "ending_rule": "#1 is the punch; cut.",
+   "caption_style": "pop",
+   "pacing": {
+    "wps": [
+     3.4,
+     4.0
+    ],
+    "shot_len_s": [
+     1.2,
+     2.4
+    ],
+    "scene_max_s": 6
+   },
+   "music": {
+    "mood": "upbeat",
+    "volume": 0.1,
+    "fallback": []
+   },
+   "sfx": [
+    "whoosh between items (<=2)",
+    "ding_right per rank",
+    "record_scratch before #1"
+   ],
+   "hook_patterns": [
+    "ranking_title"
+   ],
+   "humor": {
+    "structure": "3-4 plausible -> 1 absurd/subversive",
+    "devices": [
+     "list subversion",
+     "escalation"
+    ]
+   },
+   "do": [
+    "One showable action per item",
+    "#1 reframes the list"
+   ],
+   "dont": [
+    "More than 5 items",
+    "Real products or apps"
+   ],
+   "seed_premises": [
+    "Ranking 4 a.m. morning routines",
+    "Ranking hustle-bro breakfasts",
+    "Ranking ways to say 'let's circle back'",
+    "Ranking the worst places to take a business call",
+    "Ranking startup office perks",
+    "Ranking excuses for being late to the 5 a.m. club",
+    "Ranking gym-bro motivational quotes",
+    "Ranking passive income ideas that require constant work",
+    "Ranking podcast intros by how long they take",
+    "Ranking productivity apps by how much they make you procrastinate"
+   ]
+  },
+  {
+   "id": "cozy-diorama-loop",
+   "name": "Cozy low-poly diorama loop",
+   "description": "Wordless, seamless 10-15 s loop of a tiny cut-away room or street: one character, one calm repeating activity, a weather or light cycle. No narration; optional one-line caption.",
+   "length_s": [
+    10,
+    16
+   ],
+   "default_seconds": 12,
+   "look": "toon",
+   "sets": [
+    "bedroom",
+    "cafe",
+    "garage",
+    "kitchen"
+   ],
+   "set_fallbacks": {
+    "bedroom": {
+     "kind": "room",
+     "room": "bedroom",
+     "diorama": true,
+     "time": "night",
+     "weather": "rain"
+    },
+    "cafe": {
+     "kind": "room",
+     "room": "kitchen",
+     "diorama": true,
+     "time": "morning"
+    },
+    "garage": {
+     "kind": "room",
+     "room": "office",
+     "diorama": true,
+     "time": "dusk"
+    },
+    "kitchen": {
+     "kind": "room",
+     "room": "kitchen",
+     "diorama": true,
+     "time": "dawn"
+    }
+   },
+   "cast": {
+    "hero": {
+     "preset": "kid",
+     "note": "one character, one pet"
+    },
+    "others": [
+     {
+      "kind": "cat"
+     }
+    ],
+    "count": [
+     1,
+     2
+    ]
+   },
+   "voices": {
+    "narrator": null,
+    "note": "no narration"
+   },
+   "structure": [
+    {
+     "beat": "loop",
+     "start": 0,
+     "end": 12,
+     "purpose": "One calm activity (typing, reading, cooking) + pet + weather, camera orbit; last frame equals frame 0",
+     "visual": "iso / orbit"
+    }
+   ],
+   "hud_beats": "None.",
+   "hook_rule": "Frame 0 is the cosiest composition; warm practical light visible.",
+   "ending_rule": "Seamless loop (loop:true, endTail 0).",
+   "caption_style": "none",
+   "pacing": {
+    "wps": [
+     0,
+     0
+    ],
+    "shot_len_s": [
+     12,
+     12
+    ],
+    "scene_max_s": 16
+   },
+   "music": {
+    "mood": "calm",
+    "volume": 0.12,
+    "fallback": []
+   },
+   "sfx": [
+    "clock_tick or typing bed (no noise wash)"
+   ],
+   "hook_patterns": [
+    "cozy_composition"
+   ],
+   "humor": {
+    "structure": "none (mood piece)",
+    "devices": []
+   },
+   "do": [
+    "One light source warm, the rest cool",
+    "Everything cyclic"
+   ],
+   "dont": [
+    "Narration",
+    "Fast cuts",
+    "Rain hiss (rain is sparse plinks now)"
+   ],
+   "seed_premises": [
+    "Late-night coding with a sleeping cat, rain on the window",
+    "Sunday pancakes at dawn, steam rising",
+    "A tiny bookshop at closing time, lamp on",
+    "A garage workshop at dusk, a radio playing",
+    "Snow outside a reading nook",
+    "A night-shift barista wiping the same cup",
+    "A rooftop garden at golden hour, watering plants",
+    "A tiny observatory with a slowly turning telescope",
+    "Homework at the kitchen table, clock ticking",
+    "A lighthouse keeper's room on a stormy night"
+   ],
+   "hud_kinds": [
+    "location",
+    "objective",
+    "dialogue"
+   ]
+  }
+ ],
+ "ranking": [
+  "founder-cutscene",
+  "side-quest-accepted",
+  "choose-your-founder",
+  "loading-screen-wisdom",
+  "in-this-city",
+  "mockumentary-cutscene",
+  "ps2-hustle-parody",
+  "town-rule-story",
+  "ps2-mission",
+  "ps2-day-in-the-life",
+  "ps2-npc-dialogue",
+  "town-pov",
+  "town-news",
+  "toy-storytime",
+  "lowpoly-ranking",
+  "cozy-diorama-loop"
+ ],
+ "aliases": {
+  "ps2-cutscene-monologue": "mockumentary-cutscene",
+  "rule-town-lowpoly": "town-rule-story"
+ }
+}
