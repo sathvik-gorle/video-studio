@@ -60,7 +60,7 @@ async function pageShorts() {
   if (F.look && !ss.looks.includes(F.look)) F.look = "";
   if (F.director === "claude" && !ss.directors.claude.ok) F.director = "local";
   const page = h("div", { class: "page wide", "data-title": "Shorts" });
-  page.append(pageHead("01 — Shorts", "Shorts factory", "Pick a style, give it a premise or let it surprise you, and make a batch. Runs on this Mac: local director, Kokoro voices.",
+  page.append(pageHead("03 — Shorts", "Shorts factory", "Pick a style, give it a premise or let it surprise you, and make a batch. Runs on this Mac: local director, Kokoro voices.",
     h("a", { class: "btn", href: "#/series" }, "Series →")));
   if (!C.installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "studio auto is not installed yet. "), "The factory unlocks when the director lands."));
   const capBadge = (ok, label, wait) => h("span", { class: "badge " + (ok ? "ok" : ""), title: ok ? "available" : wait }, h("span", { class: "dot " + (ok ? "ok" : "") }), label);
@@ -244,16 +244,19 @@ function batchCard(j, refresh, full) {
   async function retry(i) { try { const r = await api(`/api/jobs/${j.id}/items/${i}/retry`, { body: {} }); toast("Retrying — " + r.title); refresh && refresh(); } catch (e) { fail(e); } }
   async function resume() { try { await api(`/api/jobs/${j.id}/resume`, { body: {} }); toast("Queued again — finished shorts are skipped"); refresh && refresh(); } catch (e) { fail(e); } }
   const retries = (j.meta && j.meta.retries) || {};
-  return h("div", { class: "bcard" },
+  const single = !j.items;  // a plain (non-batch) job: one line, no item list
+  const stageTxt = running ? (STAGE_NAMES[j.stage] || cap(j.stage || "starting")) + ` · ${Math.round(j.pct || 0)}%` : "";
+  return h("div", { class: "bcard" + (single ? " single" : "") },
     h("div", { class: "bhead" },
-      h("a", { class: "bt", href: "#/batch/" + j.id }, j.title),
-      h("span", { class: "badge " + badge }, j.status), h("span", { class: "mono small muted" }, `${done}/${items.length} done`), eta ? h("span", { class: "mono small" }, eta) : null,
+      h("a", { class: "bt", href: (j.kind === "batch" ? "#/batch/" : "#/job/") + j.id }, j.title),
+      h("span", { class: "badge " + badge }, j.status), single ? (stageTxt ? h("span", { class: "mono small" }, stageTxt) : null) : h("span", { class: "mono small muted" }, `${done}/${items.length} done`), eta ? h("span", { class: "mono small" }, eta) : null,
+        single && j.status === "done" && j.project ? h("a", { class: "btn ghost", href: "#/p/" + encodeURIComponent(j.project) }, "Open") : null,
       h("span", { class: "acts" },
         running || queued ? h("button", { class: "btn danger", type: "button", onclick: cancel }, "Cancel") : null,
         j.kind === "batch" && ["failed", "interrupted", "cancelled"].includes(j.status) ? h("button", { class: "btn", type: "button", onclick: resume }, "Resume rest") : null,
-        full ? null : h("a", { class: "btn ghost", href: "#/batch/" + j.id }, "Details"))),
+        full ? null : h("a", { class: "btn ghost", href: (j.kind === "batch" ? "#/batch/" : "#/job/") + j.id }, "Details"))),
     h("div", { class: "bar " + (j.status === "done" ? "ok" : j.status === "failed" ? "bad" : ""), style: { margin: "8px 0 10px" } }, h("i", { style: { width: (j.status === "done" ? 100 : j.pct || 0) + "%" } })),
-    h("ol", { class: "bitems" }, items.map((it) => h("li", { class: "st-" + it.status.replace(/\s/g, "-") },
+    single ? null : h("ol", { class: "bitems" }, items.map((it) => h("li", { class: "st-" + it.status.replace(/\s/g, "-") },
       h("span", { class: "bi" }, String(it.i + 1).padStart(2, "0")),
       h("span", { class: "bp", title: it.premise || "" }, it.premise || (it.project ? it.project : h("span", { class: "muted" }, "premise picked by the director"))),
       h("span", { class: "bs" }, it.status === "running" ? (STAGE_NAMES[it.stage] || cap(it.stage || "starting")) : it.status),
@@ -374,7 +377,7 @@ async function pageBatch(id) {
 async function pageSeries() {
   const [ss, d] = await Promise.all([shortsState(true), api("/api/series")]);
   const page = h("div", { class: "page", "data-title": "Series" });
-  page.append(pageHead("02 — Series", "Series", "Recurring casts and worlds. Each series bible keeps the cast, set, look and running gags so every episode feels like the same show.",
+  page.append(pageHead("04 — Series", "Series", "Recurring casts and worlds. Each series bible keeps the cast, set, look and running gags so every episode feels like the same show.",
     h("a", { class: "btn", href: "#/shorts" }, "← Factory")));
   if (!d.supported) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "Series aren't in the engine yet. "),
     "When ", h("code", null, "studio auto --series"), " lands, the factory can start and continue series; bibles live in ", h("code", null, d.dir), "."));

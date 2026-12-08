@@ -74,6 +74,7 @@ const legacy = (v, d) => LEGACY[v] || v || d;
 const captionOptions = () => (S.catalog.caption_styles || []).filter((c) => c !== "none").map((c) => [c, cap(c)]);
 const STAGE_NAMES = { ingest: "Read sources", pack: "Read sources", brief: "Brief", digest: "Digest", plan: "Plan", outline: "Outline", script: "Script", verify: "Fact-check", visuals: "Visuals", spec: "Spec",
   tts: "Voice", balance: "Balance", build: "Build", preview: "Preview", make: "Render & mix", render: "Render", music: "Music", mix: "Mix", qa: "QA", lessons: "Lessons", revise: "Revise", done: "Done" };
+const LESSON_FB_TAGS = ["too fast", "too slow", "too dense", "more examples", "more worked problems", "more quizzes", "wrong content"];
 const FB_TAGS = ["too fast", "too slow", "too dense", "too shallow", "more examples", "visuals too plain", "too much text", "voice", "music too loud", "wrong content", "missing content", "too long", "too short", "great"];
 
 async function loadBasics(force) {
@@ -119,7 +120,7 @@ function confirmDlg({ title, body, ok = "Confirm", danger = false, typeToConfirm
 }
 function showHelp() {
   const d = $("#dlg");
-  const keys = [["F E", "Go to Shorts factory, Series"], ["N L D V P K S", "Go to New, Library, Designs, Voices, Presets, Learned, System"], ["/", "Search the library"], ["⌘ Enter", "Start the video (New video)"],
+  const keys = [["H N F E", "Make: Home, Long-form, Shorts, Series"], ["L K", "Library, Learned"], ["D V P S", "Setup: Designs, Voices, Presets, System"], ["/", "Search the library"], ["⌘ Enter", "Make the video (Long-form)"],
     ["J / K", "Move through the library"], ["Enter", "Open the focused item"], ["M", "Add a feedback note at the current time (player)"], ["← / →", "Seek 5 s (player)"],
     ["Space", "Play / pause (player)"], ["T", "Switch light / dark"], ["?", "This help"], ["Esc", "Close dialogs, leave a field"]];
   put(d, h("h2", null, "Keyboard"), h("dl", { class: "keys" }, keys.map(([k, v]) => [h("dt", null, h("kbd", null, k)), h("dd", null, v)])),
@@ -130,12 +131,12 @@ function showHelp() {
 /* ------------------------------------------------------------------ router */
 let cleanups = [];
 function onLeave(fn) { cleanups.push(fn); }
-const ROUTES = { shorts: pageShorts, series: pageSeries, batch: pageBatch, new: pageNew, job: pageJob, library: pageLibrary, p: pageProject, designs: pageDesigns, voices: pageVoices, presets: pagePresets, learned: pageLearned, system: pageSystem };
+const ROUTES = { home: pageHome, shorts: pageShorts, series: pageSeries, batch: pageBatch, new: pageNew, job: pageJob, library: pageLibrary, p: pageProject, designs: pageDesigns, voices: pageVoices, presets: pagePresets, learned: pageLearned, system: pageSystem };
 async function route() {
   cleanups.forEach((f) => { try { f(); } catch (e) { /* */ } });
   cleanups = [];
-  const parts = (location.hash.replace(/^#\/?/, "") || "shorts").split("/").map(decodeURIComponent);
-  const name = ROUTES[parts[0]] ? parts[0] : "shorts";
+  const parts = (location.hash.replace(/^#\/?/, "") || "home").split("/").map(decodeURIComponent);
+  const name = ROUTES[parts[0]] ? parts[0] : "home";
   $$("#nav a").forEach((a) => a.toggleAttribute("aria-current", a.dataset.route === name || (name === "p" && a.dataset.route === "library") || (name === "job" && a.dataset.route === "library") || (name === "batch" && a.dataset.route === "shorts")));
   $$("#nav a").forEach((a) => { if (a.hasAttribute("aria-current")) a.setAttribute("aria-current", "page"); });
   const main = $("#main");
@@ -251,9 +252,11 @@ async function ensureStyles() { if (!S.styles) S.styles = await api("/api/styles
 async function pageNew() {
   await Promise.all([ensureVoices().catch(() => {}), ensureStyles().catch(() => { S.styles = { short: [], longform: {} }; })]);
   const F = loadDraft();
-  const page = h("div", { class: "page", "data-title": "New video" });
+  if (F.mode === "short") Object.assign(F, presetFields("lecture"), { mode: "lecture", analysis: null });
+  if (!F.director && S.prefs && S.prefs.defaults && S.prefs.defaults.director) F.director = S.prefs.defaults.director;
+  const page = h("div", { class: "page", "data-title": "Long-form" });
   const auto = has("auto");
-  page.append(pageHead("03 — New video", "What are we making?", "Pick a type, hand over the material, and the studio does the rest. Settings start from your saved preset for the type."));
+  page.append(pageHead("02 — Long-form", "Long-form video", "Class reviews, paper explainers, slide walkthroughs and explainers. Hand over the material; the length comes from what is in it."));
   if (!auto) page.append(h("div", { class: "note", style: { marginBottom: "22px" } },
     h("b", null, "studio auto is not installed yet. "), "The one-shot pipeline (local or Claude director) is still being built. You can set everything up here and save it as a preset; ",
     h("a", { href: "#/library" }, "existing projects"), " can already be re-rendered from the Library."));
@@ -264,10 +267,11 @@ async function pageNew() {
 
   // ---- type
   function typesRow() {
-    return h("div", { class: "types", role: "group", "aria-label": "Video type" }, MODES.map((m) => h("button", {
+    return h("div", { class: "types", role: "group", "aria-label": "Video type" }, MODES.filter((m) => m.id !== "short").map((m) => h("button", {
       class: "type", type: "button", "aria-pressed": String(F.mode === m.id),
       onclick: () => { if (F.mode === m.id) return; Object.assign(F, presetFields(m.id), { mode: m.id, analysis: null }); rerender(); },
-    }, h("span", { class: "tn" }, m.label), h("span", { class: "td" }, m.desc), h("span", { class: "tl" }, m.len))));
+    }, h("span", { class: "tn" }, m.label), h("span", { class: "td" }, m.desc), h("span", { class: "tl" }, m.len))),
+      h("a", { class: "type to-shorts", href: "#/shorts" }, h("span", { class: "tn" }, "Shorts →"), h("span", { class: "td" }, "Vertical shorts have their own factory: styles, batches, series."), h("span", { class: "tl" }, "15–60 s")));
   }
 
   // ---- sources
@@ -277,6 +281,7 @@ async function pageNew() {
     if (!value || F.sources.some((s) => s.value === value)) return;
     F.sources.push({ value, kind: kind || srcKind(value), label: label || value });
     F.analysis = null;
+    autoAnalyze();
   }
   async function uploadFiles(entries) {
     // entries: [{file, path}]; folders keep their relative structure; a folder is added once as a source
@@ -341,9 +346,14 @@ async function pageNew() {
     paste.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); addBtn.click(); } });
     const list = h("ul", { class: "srclist" },
       F.sources.map((s, i) => h("li", null, h("span", { class: "k" }, s.kind), h("span", { class: "p", title: s.value }, s.label),
-        h("button", { class: "btn ghost icon-btn", type: "button", "aria-label": "Remove " + s.label, onclick: () => { F.sources.splice(i, 1); F.analysis = null; rerender(); } }, "×"))),
+        h("button", { class: "btn ghost icon-btn", type: "button", "aria-label": "Remove " + s.label, onclick: () => { F.sources.splice(i, 1); F.analysis = null; autoAnalyze(); rerender(); } }, "×"))),
       Object.entries(uploads).map(([p, u]) => h("li", { "data-up": p }, h("span", { class: "k" }, u.error ? "error" : (u.pct || 0) + "%"), h("span", { class: "p" }, p), u.error ? h("span", { class: "small", style: { color: "var(--bad)" } }, u.error) : null)));
-    put(srcBox, drop, h("div", { class: "row", style: { marginTop: "8px", alignItems: "stretch", flexWrap: "nowrap" } }, paste, addBtn), F.sources.length || Object.keys(uploads).length ? list : null);
+    const a = F.analysis;
+    const sugg = !F.sources.length || !a ? null : a.status === "running" ? h("div", { class: "src-sugg" }, h("span", { class: "dot run" }), h("span", { class: "muted" }, "Reading the sources to size the video…"))
+      : a.status === "done" && a.estimate ? h("div", { class: "src-sugg" }, h("span", null, "Suggested length"), h("b", null, `≈ ${a.estimate} min`),
+        h("span", { class: "muted small" }, [a.plan && a.plan.suggested ? `${a.plan.suggested[0]}–${a.plan.suggested[1]} min` : null, a.stats ? `${a.stats.pages || 0} pages` : null].filter(Boolean).join(" · ")),
+        String(F.minutes) === "auto" ? h("span", { class: "muted small" }, "— used automatically") : h("button", { class: "btn ghost sm", type: "button", onclick: () => { F.minutes = "auto"; rerender(); } }, "Use it")) : null;
+    put(srcBox, drop, h("div", { class: "row", style: { marginTop: "8px", alignItems: "stretch", flexWrap: "nowrap" } }, paste, addBtn), F.sources.length || Object.keys(uploads).length ? list : null, sugg);
   }
 
   // ---- length
@@ -358,7 +368,7 @@ async function pageNew() {
     const isAuto = String(F.minutes) === "auto";
     const mins = isAuto ? (F.analysis && F.analysis.estimate) || 20 : +F.minutes;
     const val = h("b", { class: "mono" }, mins + " min");
-    const range = h("input", { type: "range", min: 5, max: 90, step: 1, value: mins, "aria-label": "Length in minutes", style: { maxWidth: "340px" },
+    const range = h("input", { type: "range", min: 2, max: 90, step: 1, value: mins, "aria-label": "Length in minutes", style: { maxWidth: "340px" },
       oninput: (e) => { F.minutes = +e.target.value; val.textContent = F.minutes + " min"; saveDraft(F); renderSummary(); } });
     box.append(h("div", { class: "row" }, seg([["auto", "Auto — fit the content"], ["set", "Set a length"]], isAuto ? "auto" : "set", (v) => {
       F.minutes = v === "auto" ? "auto" : ((F.analysis && F.analysis.estimate) || 20); rerender();
@@ -366,7 +376,7 @@ async function pageNew() {
     const est = h("div", { class: "estimate" });
     const a = F.analysis;
     if (a && a.status === "running") est.append(h("span", { class: "dot run" }), h("span", { class: "muted" }, "Reading the sources…"));
-    else if (a && a.status === "done") est.append(h("span", null, "Estimate"), h("b", null, a.estimate ? `≈ ${a.estimate} min` : "—"),
+    else if (a && a.status === "done") est.append(h("span", null, "Suggested length"), h("b", null, a.estimate ? `≈ ${a.estimate} min` : "—"),
       h("span", { class: "muted small" }, [a.plan && a.plan.suggested ? `suggested ${a.plan.suggested[0]}–${a.plan.suggested[1]} min` : null, a.plan && a.plan.chapters ? `${a.plan.chapters} chapter${a.plan.chapters > 1 ? "s" : ""}` : null,
         `${(a.stats.words || 0).toLocaleString()} words`, `${a.stats.pages || 0} pages`, a.stats.figures ? a.stats.figures + " figures" : null].filter(Boolean).join(" · ") + ` — ${a.via}`),
       h("button", { class: "btn ghost", type: "button", onclick: () => { F.analysis = null; rerender(); } }, "Re-analyze"));
@@ -374,8 +384,16 @@ async function pageNew() {
     else est.append(h("button", { class: "btn", type: "button", disabled: !F.sources.length, onclick: analyze }, "Analyze sources"),
       h("span", { class: "muted small" }, F.sources.length ? (has("ingest") ? "Reads the material with studio ingest and estimates a fitting length." : "studio ingest isn't installed yet — gives a rough count.") : "Add sources to see a length estimate."));
     box.append(est);
+    if (a && a.status === "done" && a.plan_md) box.append(h("details", { class: "planmd" }, h("summary", null, "The sizing plan (sources/plan.md)"), h("pre", null, a.plan_md)));
     return box;
   }
+  let aaTimer = null;
+  function autoAnalyze() {  // the sizing plan (studio ingest --plan) runs in the background as soon as sources change
+    clearTimeout(aaTimer);
+    if (!has("ingest")) return;
+    aaTimer = setTimeout(() => { if (F.sources.length && (!F.analysis || F.analysis.status !== "running") && document.contains(left)) analyze(); }, 1200);
+  }
+  onLeave(() => clearTimeout(aaTimer));
   async function analyze() {
     try {
       F.analysis = { status: "running" };
@@ -495,7 +513,7 @@ async function pageNew() {
       h("input", { type: "radio", name: "director", value: id, checked: F.director === id, onchange: () => { F.director = id; saveDraft(F); renderSummary(); } }),
       h("div", null, h("div", { class: "dn" }, name), h("div", { class: "ds" }, h("span", { class: "dot " + (info.ok ? "ok" : "warn") }), info.note)));
     const start = h("button", { class: "btn accent big", type: "button", style: { width: "100%", justifyContent: "center" }, disabled: !auto || (!F.prompt.trim() && !F.sources.length) || (premiseNeeded() && F.prompt.trim().length < 8), onclick: startJob },
-      "Start video", h("kbd", null, "⌘↵"));
+      F.per_source && F.sources.length > 1 ? `Make ${F.sources.length} videos` : "Make video", h("kbd", null, "⌘↵"));
     put(right, h("div", { class: "panel" },
       h("h3", null, "This video"),
       h("dl", { class: "sum-list" },
@@ -509,11 +527,40 @@ async function pageNew() {
         F.mode === "short" && F.cast && F.cast.length > 1 ? h("dt", null, "Cast") : null, F.mode === "short" && F.cast && F.cast.length > 1 ? h("dd", null, F.cast.join(", ")) : null),
       h("h3", null, "Who directs"),
       h("div", { class: "director" }, dirCard("local", "Local model", d.local), dirCard("claude", "Claude", d.claude)),
+      h("div", { class: "lf-batch" },
+        h("label", { class: "toggle small" }, h("input", { type: "checkbox", checked: !!F.per_source && F.sources.length > 1, disabled: F.sources.length < 2, onchange: (e) => { F.per_source = e.target.checked; saveDraft(F); renderSummary(); } }),
+          "One video per file / folder", F.sources.length > 1 ? h("span", { class: "muted" }, ` (${F.sources.length})`) : null),
+        h("label", { class: "toggle small" }, h("input", { type: "checkbox", checked: !!F.also_short, onchange: (e) => { F.also_short = e.target.checked; saveDraft(F); renderSummary(); } }), "Also make a 45 s short from it")),
       start,
       !auto ? h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "Start unlocks when studio auto is installed.") : null,
       auto && premiseNeeded() && F.prompt.trim().length < 8 ? h("p", { class: "small", style: { margin: "10px 0 0" } }, "Write a one-line premise to start this style.") : null,
-      h("div", { class: "cmdline", title: "The command the studio will run" }, cmdPreview())));
+      cmdBox));
+    serverCmd();
   }
+  const cmdBox = h("div", { class: "cmdline", title: "The exact command(s) the studio will run" });
+  let cmdTimer = null, cmdSeq = 0;
+  function jobBody() {
+    const body = { ...F, sources: F.sources.map((s) => s.value) };
+    delete body.project; delete body.analysis;
+    if (!(F.per_source && F.sources.length > 1)) delete body.per_source;
+    // reuse the ingested project only if it was analyzed from exactly these sources for this type
+    const a = F.analysis;
+    if (a && a.project && a.mode === F.mode && a.sources === body.sources.join("\n") && !body.per_source) body.project = a.project;
+    return body;
+  }
+  function serverCmd() {
+    clearTimeout(cmdTimer);
+    if (!cmdBox.firstChild) put(cmdBox, cmdPreview());
+    cmdTimer = setTimeout(async () => {
+      const seq = ++cmdSeq;
+      try {
+        const r = await api("/api/jobs/plan", { body: jobBody() });
+        if (seq !== cmdSeq) return;
+        put(cmdBox, r.error ? h("span", { class: "muted" }, r.error) : r.commands.map((c) => h("div", { class: "cmd" }, c)));
+      } catch (e) { put(cmdBox, cmdPreview()); }
+    }, 350);
+  }
+  onLeave(() => clearTimeout(cmdTimer));
   function cmdPreview() {
     const a = ["studio auto", JSON.stringify((F.prompt || "").slice(0, 60) + (F.prompt.length > 60 ? "…" : "")), "--mode", F.mode];
     if (F.mode === "short") { a.push("--seconds", F.seconds); if (F.style) a.push("--style", F.style); } else if (String(F.minutes) !== "auto") a.push("--minutes", F.minutes);
@@ -527,15 +574,11 @@ async function pageNew() {
     return a.join(" ");
   }
   async function startJob() {
-    const body = { ...F, sources: F.sources.map((s) => s.value) };
-    delete body.project; delete body.analysis;
-    // reuse the ingested project only if it was analyzed from exactly these sources for this type
-    const a = F.analysis;
-    if (a && a.project && a.mode === F.mode && a.sources === body.sources.join("\n")) body.project = a.project;
+    const body = jobBody();
     try {
       const j = await api("/api/jobs", { body });
       sessionStorage.removeItem(DRAFT_KEY);
-      toast("Started — you can leave this page; the job keeps running.");
+      toast(j.also && j.also.length ? `Queued ${j.also.length + 1} jobs — they run one after another.` : "Started — you can leave this page; the job keeps running.");
       location.hash = "#/job/" + j.id;
     } catch (e) { fail(e); }
   }
@@ -600,25 +643,49 @@ async function pageJob(id) {
 async function pageLibrary() {
   const [{ projects }, { jobs }] = await Promise.all([api("/api/projects"), api("/api/jobs")]);
   const page = h("div", { class: "page", "data-title": "Library" });
-  page.append(pageHead("04 — Library", "Library", `${projects.length} project${projects.length === 1 ? "" : "s"} in ~/VideoStudio/projects`));
+  page.append(pageHead("05 — Library", "Library", `${projects.length} project${projects.length === 1 ? "" : "s"} in ~/VideoStudio/projects`));
   const live = jobs.filter((j) => ["running", "queued", "interrupted", "failed"].includes(j.status)).slice(0, 6);
   if (live.length) page.append(h("section", { class: "inprog" }, h("h3", null, "Jobs"), live.map((j) => h("a", { class: "jobrow", href: "#/job/" + j.id },
     h("span", { class: "t" }, j.title), h("span", { class: "small muted" }, j.status === "running" ? STAGE_NAMES[j.stage] || j.stage : j.status),
     h("span", { class: "mono small" }, j.status === "running" ? Math.round(j.pct) + "%" : ""), h("span", { class: "small muted" }, ago(j.started || j.created))))));
-  const state = { q: "", mode: "all", status: "all" };
+  const LIB_KEY = "studio.libfilters";
+  let saved = {};
+  try { saved = JSON.parse(sessionStorage.getItem(LIB_KEY)) || {}; } catch (e) { /* */ }
+  const state = { q: "", mode: "all", status: "all", series: "all", date: "all", rating: "all", ...saved };
+  const save = () => sessionStorage.setItem(LIB_KEY, JSON.stringify({ ...state, q: "" }));
+  state.q = "";
   const grid = h("div", { class: "cards" });
+  const count = h("span", { class: "small muted" });
   const search = h("input", { type: "search", placeholder: "Search titles…  ( / )", "aria-label": "Search projects", id: "lib-search", oninput: (e) => { state.q = e.target.value.toLowerCase(); draw(); } });
-  page.append(h("div", { class: "filters" }, search,
-    seg([["all", "All"], ...MODES.map((m) => [m.id, m.label])], "all", (v) => { state.mode = v; draw(); }, "Type"),
-    seg([["all", "Any status"], ["ready", "Ready"], ["draft", "Draft"], ["rendering", "Rendering"]], "all", (v) => { state.status = v; draw(); }, "Status")), grid);
+  const seriesNames = [...new Set(projects.map((p) => p.series).filter(Boolean))].sort();
+  if (state.series !== "all" && !seriesNames.includes(state.series)) state.series = "all";
+  const TYPE_LABEL = { lecture: "Review", paper: "Paper", slides: "Slides", explainer: "Explainer", short: "Short" };
+  const set = (k) => (v) => { state[k] = v; save(); draw(); };
+  page.append(h("div", { class: "lib-filters" },
+    h("div", { style: { flex: "1 1 240px" } }, h("label", { class: "f" }, "Title"), search),
+    h("div", null, h("label", { class: "f" }, "Type"), seg([["all", "All"], ...Object.entries(TYPE_LABEL)], state.mode, set("mode"), "Type")),
+    seriesNames.length ? h("div", null, h("label", { class: "f" }, "Series"), selectEl([["all", "Any series"], ["none", "Not in a series"], ...seriesNames.map((n) => [n, n])], state.series, set("series"), { "aria-label": "Series", style: { width: "auto" } })) : null,
+    h("div", null, h("label", { class: "f" }, "Made"), seg([["all", "Any time"], ["1", "Today"], ["7", "7 days"], ["30", "30 days"]], state.date, set("date"), "Date")),
+    h("div", null, h("label", { class: "f" }, "Rating"), seg([["all", "Any"], ["4", "★ 4+"], ["3", "★ 3+"], ["low", "★ 1–2"], ["none", "Unrated"]], state.rating, set("rating"), "Rating")),
+    h("div", null, h("label", { class: "f" }, "Status"), seg([["all", "Any"], ["ready", "Ready"], ["draft", "Draft"], ["rendering", "Rendering"]], state.status, set("status"), "Status"))),
+    h("div", { style: { margin: "-6px 0 12px" } }, count), grid);
   let focusIdx = -1;
+  function keep(p) {
+    const now = Date.now() / 1000, r = p.rating || 0;
+    return (state.mode === "all" || p.mode === state.mode) && (state.status === "all" || p.status === state.status)
+      && (state.series === "all" || (state.series === "none" ? !p.series : p.series === state.series))
+      && (state.date === "all" || now - (p.mtime || 0) < +state.date * 86400)
+      && (state.rating === "all" || (state.rating === "none" ? !r : state.rating === "low" ? r && r <= 2 : r >= +state.rating))
+      && (!state.q || (p.title + " " + p.slug).toLowerCase().includes(state.q));
+  }
   function draw() {
-    const list = projects.filter((p) => (state.mode === "all" || p.mode === state.mode) && (state.status === "all" || p.status === state.status) && (!state.q || (p.title + " " + p.slug).toLowerCase().includes(state.q)));
-    put(grid, ...(list.length ? list.map((p) => h("a", { class: "card", href: "#/p/" + encodeURIComponent(p.slug) },
+    const list = projects.filter(keep);
+    count.textContent = list.length === projects.length ? `${list.length} videos` : `${list.length} of ${projects.length} videos`;
+    put(grid, ...(list.length ? list.map((p) => h("a", { class: "card" + (p.format === "vertical" ? " vert" : ""), href: "#/p/" + encodeURIComponent(p.slug) },
       h("div", { class: "thumb" }, p.thumb ? h("img", { src: p.thumb, alt: "", loading: "lazy" }) : h("div", { class: "ph-t" }, p.title), p.duration ? h("span", { class: "dur" }, fmtT(p.duration)) : null),
       h("div", { class: "ct" }, p.title),
-      h("div", { class: "cm" }, h("span", null, MODE_LABEL[p.mode] || p.mode), h("span", null, "·"), h("span", { class: "badge " + ({ ready: "ok", rendering: "run", draft: "", error: "bad" }[p.status] || "") }, p.status), h("span", null, ago(p.mtime)))))
-      : [h("div", { class: "empty", style: { gridColumn: "1/-1" } }, projects.length ? "Nothing matches." : h("span", null, "No videos yet. ", h("a", { href: "#/new" }, "Make the first one →")))]));
+      h("div", { class: "cm" }, h("span", null, TYPE_LABEL[p.mode] || p.mode), p.series ? h("span", null, "· " + p.series) : null, p.rating ? h("span", { class: "mono" }, "★" + p.rating) : null, h("span", null, "·"), h("span", { class: "badge " + ({ ready: "ok", rendering: "run", draft: "", error: "bad" }[p.status] || "") }, p.status), h("span", null, ago(p.mtime)))))
+      : [h("div", { class: "empty", style: { gridColumn: "1/-1" } }, projects.length ? "Nothing matches." : h("span", null, "No videos yet. ", h("a", { href: "#/home" }, "Make the first one →")))]));
     focusIdx = -1;
   }
   draw();
@@ -657,8 +724,38 @@ async function pageProject(slug) {
     p.jobs && p.jobs[0] ? h("div", { style: { marginTop: "10px" } }, h("a", { href: "#/job/" + p.jobs[0].id }, "Latest job →")) : null));
   left.append(h("div", { class: "meta-line" }, h("span", null, p.duration ? fmtDur(p.duration) : "—"), h("span", null, `${p.scenes || 0} scenes`), p.voice ? h("span", null, "voice " + p.voice) : null, h("span", null, p.slug)));
   // chapters
-  const chapList = h("ol", { class: "chap" }, (p.chapters || []).map((c) => h("li", { "data-t": c.t, tabindex: "0", onclick: () => seek(c.t), onkeydown: (e) => e.key === "Enter" && seek(c.t) }, h("span", { class: "ts" }, fmtT(c.t)), h("span", null, c.title))));
+  const isLong = p.format !== "vertical" && p.mode !== "short";
+  const chN = new Map((p.chapter_n || []).map((c) => [c.n, c]));
+  function chapterRow(c, i) {
+    const n = i + 1, info = chN.get(n);
+    const li = h("li", { "data-t": c.t, tabindex: "0", onclick: (e) => { if (!e.target.closest(".chacts, .chrev")) seek(c.t); }, onkeydown: (e) => e.target === li && e.key === "Enter" && seek(c.t) });
+    const revBox = h("div");
+    function openRevise() {
+      if (revBox.firstChild) return put(revBox);
+      const inp = h("input", { type: "text", maxlength: 600, placeholder: `What should change in “${c.title}”? e.g. add a worked example`, "aria-label": `Revise chapter ${n}` });
+      const go = async () => {
+        try { const j = await api(`/api/projects/${encodeURIComponent(slug)}/revise-chapter`, { body: { chapter: n, text: inp.value } }); toast(`Revising chapter ${n} — only it re-renders`); location.hash = "#/job/" + j.id; } catch (e) { fail(e); }
+      };
+      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } if (e.key === "Escape") put(revBox); });
+      put(revBox, h("div", { class: "chrev" }, inp, h("button", { class: "btn primary sm", type: "button", onclick: go }, "Revise"), h("button", { class: "btn ghost sm", type: "button", onclick: () => put(revBox) }, "Cancel")));
+      inp.focus();
+    }
+    async function toShort() {
+      try { const j = await api(`/api/projects/${encodeURIComponent(slug)}/chapter-short`, { body: { chapter: n, director: "local" } }); toast(`Queued a 45 s short from chapter ${n}`); location.hash = "#/job/" + j.id; } catch (e) { fail(e); }
+    }
+    const acts = isLong && info ? h("span", { class: "chacts" },
+      has("revise") ? h("button", { class: "btn ghost sm", type: "button", title: `Re-render only chapter ${n} with a change`, onclick: openRevise }, "Revise") : null,
+      has("auto") && info.words >= 20 ? h("button", { class: "btn ghost sm", type: "button", title: "Make a 45-second vertical short from this chapter", onclick: toShort }, "Short") : null) : null;
+    put(li, h("span", { class: "ts" }, fmtT(c.t)), h("div", { class: "chrow" }, h("span", null, c.title), acts || h("span")), h("span"), revBox);
+    return li;
+  }
+  const chapList = h("ol", { class: "chap" }, (p.chapters || []).map(chapterRow));
+  const ytText = () => p.youtube_chapters || (p.chapters || []).map((c, i) => `${i === 0 ? "0:00" : fmtT(c.t)} ${c.title}`).join("\n");
+  const copy = async (text, what) => { try { await navigator.clipboard.writeText(text); toast(what + " copied"); } catch (e) { toast("Couldn't copy — the clipboard needs focus", true); } };
   if ((p.chapters || []).length) left.append(h("h2", { style: { marginTop: "22px" } }, "Chapters"), chapList);
+  if (isLong && ((p.chapters || []).length || p.description)) left.append(h("div", { class: "copyrow" },
+    (p.chapters || []).length ? h("button", { class: "btn", type: "button", onclick: () => copy(ytText(), "YouTube chapters") }, "Copy YouTube chapters") : null,
+    p.description ? h("button", { class: "btn", type: "button", onclick: () => copy(p.description, "Description and sources") }, "Copy description + sources") : null));
   // premise tournament (entertainment shorts): shown after the run — `studio auto` has no approval gate yet
   if (p.premise) left.append(h("section", { class: "panel premise-panel", style: { marginTop: "22px" } }, h("h2", null, "Premise"),
     h("p", { class: "premise-win" }, p.premise.premise),
@@ -729,7 +826,7 @@ async function pageProject(slug) {
     h("h2", null, "Feedback"),
     h("p", { class: "small muted", style: { marginTop: "-6px" } }, "Stored as lessons the local model and Claude read before every future video. ", h("a", { href: "#/learned" }, "See what it has learned →")),
     h("div", { class: "field" }, h("label", { class: "f" }, "Rating"), stars),
-    h("div", { class: "field" }, h("label", { class: "f" }, "Quick tags"), chips(FB_TAGS, [], (v) => (fb.tags = v))),
+    h("div", { class: "field" }, h("label", { class: "f" }, "Quick tags"), chips(p.mode === "short" || p.format === "vertical" ? SHORT_FB_TAGS : LESSON_FB_TAGS, [], (v) => (fb.tags = v))),
     h("div", { class: "field" }, h("label", { class: "f" }, "In your words"), h("textarea", { rows: 3, placeholder: "What worked, what didn't, what to do differently next time.", oninput: (e) => (fb.text = e.target.value) })),
     h("div", { class: "field" }, h("label", { class: "f" }, "Timestamped notes ", h("span", { class: "muted" }, "— pause anywhere and press M")), noteBtn, notesEl),
     h("label", { class: "toggle small", style: { marginBottom: "12px", display: "flex" } }, h("input", { type: "checkbox", disabled: !revInstalled, onchange: (e) => (fb.apply_now = e.target.checked) }),
@@ -784,7 +881,7 @@ async function pageDesigns() {
   const page = h("div", { class: "page", "data-title": "Designs" });
   const themes = S.catalog.themes;
   const st = { format: "landscape", sel: null, opts: { accent: "", bg: "", font: "", captionStyle: "" } };
-  page.append(pageHead("05 — Designs", "Designs", "Every frame here was rendered by the engine from a sample lesson — what you see is what renders.",
+  page.append(pageHead("07 — Designs", "Designs", "Every frame here was rendered by the engine from a sample lesson — what you see is what renders.",
     seg([["landscape", "Landscape"], ["vertical", "Vertical"]], st.format, (v) => { st.format = v; refreshAll(); }, "Format")));
   if (S.catalog.source !== "catalog.json") page.append(h("p", { class: "small muted", style: { marginTop: "-14px" } }, "Theme list from spec.md — the engine catalog will replace it when it's installed."));
   const detail = h("div"), grid = h("div", { class: "tgrid" });
@@ -862,7 +959,7 @@ async function pageVoices() {
   await ensureVoices();
   const V = S.voices;
   const page = h("div", { class: "page", "data-title": "Voices" });
-  page.append(pageHead("06 — Voices", "Voices", "Every Kokoro voice, running locally. Press play to hear it say your sentence — samples are synthesized once by the engine and cached."));
+  page.append(pageHead("08 — Voices", "Voices", "Every Kokoro voice, running locally. Press play to hear it say your sentence — samples are synthesized once by the engine and cached."));
   if (!V.kokoro_installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, "The Kokoro model isn't installed in ~/VideoStudio/models — run the installer (engine/bootstrap.sh)."));
   const st = { text: "", speed: 1.0 };
   const defaults = new Set(Object.values((S.prefs && S.prefs.presets) || {}).map((p) => p.voice));
@@ -934,7 +1031,7 @@ async function pagePresets(mode) {
   await Promise.all([ensureVoices().catch(() => {}), ensureStyles().catch(() => { S.styles = { short: [], longform: {} }; })]);
   mode = MODE_LABEL[mode] ? mode : "lecture";
   const page = h("div", { class: "page", "data-title": "Presets" });
-  page.append(pageHead("07 — Presets", "Presets", "Starting points for each type of video, saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
+  page.append(pageHead("09 — Presets", "Presets", "Starting points for every kind of video — the four long-form types and Shorts — saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
   page.append(h("div", { style: { marginBottom: "22px" } }, seg(MODES.map((m) => [m.id, m.label]), mode, (v) => (location.hash = "#/presets/" + v), "Video type")));
   const P = JSON.parse(JSON.stringify(S.prefs.presets[mode] || {}));
   P.theme = themeName(P.theme) || (mode === "short" ? "poster" : "lecture"); P.pacing = legacy(P.pacing, "steady"); P.density = legacy(P.density, "medium");
@@ -970,14 +1067,14 @@ async function pagePresets(mode) {
       h("button", { class: "linkish", style: { display: "inline" }, type: "button", onclick: () => { P.accent = P.bg = P.font = ""; toast("Overrides cleared — save to keep"); } }, "clear")) : null,
     h("div", { class: "row" }, h("button", { class: "btn primary", type: "button", onclick: async () => {
       try { S.prefs = await api("/api/prefs", { body: { presets: { [mode]: P } } }); toast(`${MODE_LABEL[mode]} preset saved`); } catch (e) { fail(e); }
-    } }, "Save preset"), h("a", { class: "btn ghost", href: "#/new", onclick: () => { const d = newDraft(); Object.assign(d, { mode }, presetFields(mode)); saveDraft(d); } }, `New ${MODE_LABEL[mode]} with this preset →`))));
+    } }, "Save preset"), mode === "short" ? h("a", { class: "btn ghost", href: "#/shorts" }, "Open the Shorts factory →") : h("a", { class: "btn ghost", href: "#/new", onclick: () => { const d = newDraft(); Object.assign(d, { mode }, presetFields(mode)); saveDraft(d); } }, `New ${MODE_LABEL[mode]} with this preset →`))));
   return page;
 }
 
 /* ================================================================== 06 LEARNED */
 async function pageLearned() {
   const page = h("div", { class: "page", "data-title": "What the studio has learned" });
-  page.append(pageHead("08 — Learned", "What the studio has learned", "Every lesson here is read by the local model and by Claude before each video. Edit anything that's wrong; delete what no longer applies."));
+  page.append(pageHead("06 — Learned", "What the studio has learned", "Every lesson here is read by the local model and by Claude before each video. Edit anything that's wrong; delete what no longer applies."));
   const body = h("div");
   page.append(body);
   async function draw(data) {
@@ -1028,7 +1125,7 @@ async function pageLearned() {
 /* ================================================================== 07 SYSTEM */
 async function pageSystem() {
   const page = h("div", { class: "page", "data-title": "System" });
-  page.append(pageHead("09 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
+  page.append(pageHead("10 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
     h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/refresh", { body: {} }).then((d) => (S.state = d)).catch(fail); route(); } }, "Re-check")));
   const body = h("div");
   page.append(body);
@@ -1105,7 +1202,7 @@ function isTyping(e) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) { document.activeElement.blur(); return; }
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-  const nav = { f: "shorts", e: "series", n: "new", l: "library", d: "designs", v: "voices", p: "presets", k: "learned", s: "system" };
+  const nav = { h: "home", f: "shorts", e: "series", n: "new", l: "library", d: "designs", v: "voices", p: "presets", k: "learned", s: "system" };
   if (location.hash.startsWith("#/library") && (e.key === "j" || e.key === "k")) return; // library navigation
   if (nav[e.key]) { e.preventDefault(); location.hash = "#/" + nav[e.key]; }
   else if (e.key === "?") { e.preventDefault(); showHelp(); }

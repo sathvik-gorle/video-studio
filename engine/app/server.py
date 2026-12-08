@@ -19,7 +19,7 @@ import hmac, http.server, json, mimetypes, os, re, secrets, shutil, socket, subp
 import urllib.parse
 from pathlib import Path
 
-from . import core, library, shorts
+from . import core, library, longform, shorts
 from .jobs import Jobs
 from .samples import StyleFrames, ThemeFrames, Voices, style_spec
 
@@ -325,12 +325,25 @@ def r_job(h, q, jid):
 
 
 def r_projects(h, q):
-    return {"projects": library.list_projects(h.app.running_projects())}
+    ps = library.list_projects(h.app.running_projects())
+    for p in ps:  # rating / series / style for the unified Library filters
+        pd = core.PROJECTS / p["slug"]
+        if pd.is_symlink():
+            continue
+        spec = core.read_json(pd / "video.json", {}) or {}
+        d = spec.get("director") if isinstance(spec.get("director"), dict) else {}
+        p["rating"] = shorts._rating(pd)
+        p["series"] = shorts._project_series(pd, spec)
+        st = d.get("short_preset") or library.get_meta(p["slug"]).get("style")
+        p["style"] = st if isinstance(st, str) else None
+    return {"projects": ps}
 
 
 def r_project(h, q, slug):
     d = library.detail(slug, h.app.running_projects())
     d["jobs"] = [j for j in h.app.jobs.list() if j.get("project") == slug][:8]
+    pd = core.project_path(slug)
+    d.update(longform.extras(pd, core.read_json(pd / "video.json", {}) or {}))
     return d
 
 
@@ -626,12 +639,14 @@ ENUMS = {"depth": {"overview", "standard", "deep"}, "pacing": {"calm", "steady",
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_\-]{0,30}$")
 
 
-def new_project_name(title):
-    """`studio auto --project` takes the name verbatim: date + slug, made unique here."""
+def new_project_name(title, taken=None):
+    """`studio auto --project` takes the name verbatim: date + slug, made unique here (and among `taken`)."""
     base = f"{time.strftime('%Y-%m-%d')}-{core.slugify(title, 48)}"
     name, k = base, 2
-    while (core.PROJECTS / name).exists():
+    while (core.PROJECTS / name).exists() or (taken is not None and name in taken):
         name, k = f"{base}-{k}", k + 1
+    if taken is not None:
+        taken.add(name)
     return name
 
 
@@ -730,7 +745,7 @@ def build_auto(d):
     project = d.get("project") or None
     if project and not (core.SLUG_RE.match(project) and (core.PROJECTS / project).is_dir()):
         project = None
-    project = project or new_project_name(prompt.split("\n")[0])
+    project = project or new_project_name(d.get("_name") or prompt.split("\n")[0], d.get("_taken"))
     if not core.SLUG_RE.match(project) or project.startswith("-"):
         raise HTTPError(400, "bad project name")
     argv += ["--project", project]
@@ -740,20 +755,73 @@ def build_auto(d):
     return argv, project
 
 
+def _short_title(t, fallback):
+    t = _clean_text(t, 400).split("\n")[0].strip()
+    if len(t) > 72:
+        t = t[:72].rsplit(" ", 1)[0].rstrip(",;:.") + "\u2026"
+    return t or fallback
+
+
+def _job_projects(h):
+    """Project names any known job (queued, running, cancelled…) already uses: never hand one out twice."""
+    return {j.get("project") for j in h.app.jobs.list() if j.get("project")}
+
+
+def plan_jobs(d, taken=None):
+    """The New-video form as a list of jobs: one video (default), one per source ("one video per file/folder"),
+    plus an optional 45 s short from the same sources. Each item: (argv, project, title, mode)."""
+    mode = d.get("mode")
+    if mode not in core.MODES:
+        raise HTTPError(400, "pick a video type")
+    taken = set(taken or ())
+    srcs = _sources(d.get("sources"))
+    out = []
+    if d.get("per_source") and len(srcs) > 1 and mode != "short":
+        if len(srcs) > 20:
+            raise HTTPError(400, "one video per source is limited to 20 sources")
+        for s in srcs:
+            stem = Path(s).stem if not re.match(r"^https?://|^arxiv:", s) else s.rsplit("/", 1)[-1]
+            dd = dict(d, sources=[s], project=None, _name=stem, _taken=taken)
+            argv, project = build_auto(dd)
+            out.append((argv, project, _short_title(stem, core.MODE_LABEL[mode]), mode))
+    else:
+        argv, project = build_auto(dict(d, _taken=taken))
+        out.append((argv, project, _short_title(d.get("prompt") or (Path(srcs[0]).stem if srcs else ""), core.MODE_LABEL[mode]), mode))
+    if d.get("also_short") and mode != "short":
+        if not srcs and not _clean_text(d.get("prompt"), 10).strip():
+            raise HTTPError(400, "the short needs the same prompt or sources")
+        base = _short_title(d.get("prompt") or (Path(srcs[0]).stem if srcs else ""), "Short")
+        sd = {"mode": "short", "prompt": f"45-second short: the single most surprising idea from {base}",
+              "sources": srcs, "seconds": 45, "voice": d.get("voice"), "director": d.get("director", "local"),
+              "_name": "short " + base, "_taken": taken}
+        argv, project = build_auto(sd)
+        out.append((argv, project, "Short · " + base, "short"))
+    return out
+
+
+def p_jobs_plan(h, q):
+    try:
+        items = plan_jobs(h._json_body(), _job_projects(h))
+    except HTTPError as e:
+        if e.code != 400:  # 415 / 413 etc. stay real errors; only form validation is shown inline
+            raise
+        return {"error": e.msg, "commands": []}
+    return {"commands": [shorts._display(a) for a, _, _, _ in items], "count": len(items)}
+
+
 def p_new_job(h, q):
     d = h._json_body()
     if "auto" not in core.commands(refresh=True):
         raise HTTPError(409, "studio auto is not installed yet — the local director is still being built. "
                              "You can still re-render existing projects from the Library.")
-    argv, project = build_auto(d)
-    title = _clean_text(d.get("prompt"), 400).split("\n")[0].strip()
-    if len(title) > 72:
-        title = title[:72].rsplit(" ", 1)[0].rstrip(",;:.") + "\u2026"
-    title = title or core.MODE_LABEL[d["mode"]]
-    if project:
-        library.set_meta(project, mode=d["mode"], created_by_app=True)
-    j = h.app.jobs.create("auto", core.studio_argv(*argv), title, mode=d["mode"], project=project,
-                          meta={"director": d.get("director")})
+    jobs = []
+    for argv, project, title, mode in plan_jobs(d, _job_projects(h)):
+        if project:
+            library.set_meta(project, mode=mode, created_by_app=True)
+        jobs.append(h.app.jobs.create("auto", core.studio_argv(*argv), title, mode=mode, project=project,
+                                      meta={"director": d.get("director")}))
+    j = dict(jobs[0])
+    j["also"] = [x["id"] for x in jobs[1:]]
     return j
 
 
@@ -797,6 +865,33 @@ def p_project_action(h, q, slug, action):
     if action == "revise":
         d = h._json_body()
         return start_revise(h, slug, pd, _clean_text(d.get("text"), 4000))
+    if action in ("revise-chapter", "chapter-short"):
+        d = h._json_body()
+        spec = core.read_json(pd / "video.json", {}) or {}
+        chs = longform.chapters(pd, spec)
+        n = d.get("chapter")
+        if not isinstance(n, int) or isinstance(n, bool) or not any(c["n"] == n for c in chs):
+            raise HTTPError(400, "no such chapter")
+        c = next(c for c in chs if c["n"] == n)
+        if action == "revise-chapter":
+            text = re.sub(r"\s+", " ", _clean_text(d.get("text"), 3000)).strip()
+            if len(text) < 4:
+                raise HTTPError(400, "say what to change in this chapter")
+            return start_revise(h, slug, pd, f"Change only chapter {n} (\u201c{c['title']}\u201d): {text} "
+                                             f"Leave every other chapter exactly as it is so only chapter {n} re-renders.")
+        if "auto" not in core.commands():
+            raise HTTPError(409, "studio auto is not installed yet")
+        try:
+            src, c = longform.chapter_source(pd, spec, n)
+        except ValueError as e:
+            raise HTTPError(409, str(e))
+        sd = {"mode": "short", "prompt": f"45-second short from \u201c{c['title']}\u201d", "sources": [str(src)], "seconds": 45,
+              "director": d.get("director") if d.get("director") in ("local", "claude") else "local",
+              "_name": f"short {spec.get('title') or slug} ch{n}", "_taken": _job_projects(h)}
+        argv, project = build_auto(sd)
+        library.set_meta(project, mode="short", created_by_app=True, from_project=slug, from_chapter=n)
+        return h.app.jobs.create("auto", core.studio_argv(*argv), f"Short · {c['title']}"[:90], mode="short", project=project,
+                                 meta={"from": slug, "chapter": n})
     raise HTTPError(404, "not found")
 
 
@@ -815,6 +910,8 @@ TAG_LESSONS = {
     "too long": "the video ran too long for its content; trim to the essentials",
     "too short": "the video felt rushed; give each section more room",
     "great": "this style worked well; keep it for this type",
+    "more worked problems": "work more problems step by step on screen, exam-style, before moving on",
+    "more quizzes": "add quick check-yourself questions (with a pause, then the answer) after each section",
     **shorts.FB_TAG_LESSONS,
 }
 
@@ -961,7 +1058,7 @@ def p_upload(h, q):
 
 
 def _draft_view(d):
-    return {k: d[k] for k in ("id", "status", "log", "estimate", "stats", "plan", "project", "error", "via") if k in d}
+    return {k: d[k] for k in ("id", "status", "log", "estimate", "stats", "plan", "project", "error", "via", "plan_md") if k in d}
 
 
 def estimate_minutes(mode, depth, stats):
@@ -1057,6 +1154,9 @@ def _analyze(st, srcs):
                 st["plan"] = {"minutes": plan.get("minutes"), "suggested": plan.get("suggested_minutes"),
                               "chapters": len(plan.get("chapters") or []), "full_read": plan.get("full_read_minutes")}
             st["via"] = "studio ingest"
+            pm = pd / "sources" / "plan.md"
+            if pm.is_file() and not pm.is_symlink():
+                st["plan_md"] = pm.read_text(errors="replace")[:6000]
         else:
             st["stats"] = _rough_stats(srcs)
             st["via"] = "rough count (studio ingest not installed yet)"
@@ -1248,8 +1348,9 @@ POST_ROUTES = [
     (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/items/([0-9]{1,2})/retry$"), p_item_retry),
     (re.compile(r"^/api/prefs$"), p_prefs),
     (re.compile(r"^/api/jobs$"), p_new_job),
+    (re.compile(r"^/api/jobs/plan$"), p_jobs_plan),
     (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/(cancel|resume|delete)$"), p_job_action),
-    (re.compile(r"^/api/projects/([^/]+)/(rerender|reveal|trash|feedback|revise)$"), p_project_action),
+    (re.compile(r"^/api/projects/([^/]+)/(rerender|reveal|trash|feedback|revise|revise-chapter|chapter-short)$"), p_project_action),
     (re.compile(r"^/api/uploads$"), p_upload),
     (re.compile(r"^/api/drafts/analyze$"), p_draft_analyze),
     (re.compile(r"^/api/lessons$"), p_lesson_add),

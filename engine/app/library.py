@@ -60,6 +60,18 @@ def mode_of(pd, spec, meta):
         return m
     if (spec or {}).get("format") == "vertical":
         return "short"
+    # projects made before modes were recorded: infer from the sources and the title
+    title = str((spec or {}).get("title") or pd.name).lower()
+    try:
+        man = (pd / "sources" / "manifest.json").read_text(errors="ignore")[:40000].lower()
+    except OSError:
+        man = ""
+    if "arxiv" in man or re.search(r"\bpaper\b|attention is all", title):
+        return "paper"
+    if re.search(r"\.(pptx|key|ppt)\b", man) or re.search(r"\bslides?\b|\bdeck\b", title):
+        return "slides"
+    if re.search(r"review|midterm|final|exam|lecture|cram|study guide", title):
+        return "lecture"
     return "explainer"
 
 
