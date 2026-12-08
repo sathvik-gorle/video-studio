@@ -4,6 +4,8 @@ Three backends behind one interface (`Backend.ask_json`):
   * OllamaBackend   — local models through http://127.0.0.1:11434 (JSON-schema constrained output via `format`)
   * ClaudeCLIBackend — headless `claude -p` (structured output via --json-schema), prompt on stdin
   * OpenAIBackend   — any OpenAI-compatible server (LM Studio, llama.cpp server, vLLM…)
+  * AnthropicAPIBackend — Claude over the Anthropic API with the user's own key (--llm api); key lookup, spend ledger and
+                      token cap come from director/claude_writer.py. Used only when chosen explicitly (never by `auto`).
 
 Each backend has two model roles: "strong" (planning, scripting, checking) and "fast" (visual filling,
 small extraction jobs). Settings come from ~/VideoStudio/prefs.json → "llm", then env vars, then autodetection.
@@ -80,6 +82,9 @@ def llm_settings():
         "openai_fast": p.get("openai_fast"),
         "claude_strong": p.get("claude_strong") or "sonnet",
         "claude_fast": p.get("claude_fast") or "haiku",
+        "api_strong": p.get("api_strong") or "claude-opus-5-5",   # --llm api (Anthropic API key)
+        "api_run_token_cap": int(p.get("api_run_token_cap") or 3_000_000),  # whole-video director runs need far more than one short's story (the monthly $ budget still applies)
+        "api_fast": p.get("api_fast") or "claude-haiku-5-5",
         "num_ctx": int(env.get("STUDIO_NUM_CTX") or p.get("num_ctx") or 32768),  # upper bound; requests use the smallest that fits
         "fast_auto": bool(p.get("fast_auto", False)),  # pick a separate installed fast model automatically
         "think": bool(p.get("think", False)),
@@ -586,6 +591,96 @@ class OpenAIBackend(Backend):
         return data["choices"][0]["message"]["content"]
 
 
+# ----------------------------------------------------------------------------- Anthropic API (user's own key)
+def _claude_writer():
+    try:
+        from . import claude_writer
+    except ImportError:
+        import claude_writer
+    return claude_writer
+
+
+class AnthropicAPIBackend(Backend):
+    """Claude through the Anthropic Messages API with the user's API key. Everything key- and money-related is
+    director/claude_writer.py: key lookup (env ANTHROPIC_API_KEY or secrets/anthropic_api_key), client, redaction, the
+    monthly ledger (state/writer_usage.json, writer.monthly_budget_usd) and the per-run token cap. A key that is rejected,
+    the budget or the cap raises LLMUnavailable with a one-line reason; with a `fallback` (a callable returning the local
+    backend) the run then prints one line and continues on the local model."""
+    name = "api"
+
+    def __init__(self, settings, writer=None, fallback=None, notice=None, **kw):
+        super().__init__(settings, **kw)
+        self.writer = writer if writer is not None else _claude_writer().ClaudeWriter(log=self.log, run_token_cap=self.s.get("api_run_token_cap"))
+        self.fallback = fallback
+        self.notice = notice or (lambda m: print(m, flush=True))
+        self._local = None
+
+    def available(self):
+        return self.writer.available()[0]
+
+    def reason(self):
+        return self.writer.available()[1]
+
+    def model(self, role):
+        if self._local is not None:
+            return self._local.model(role)
+        return self.s.get("api_strong") or "claude-opus-5-5" if role == "strong" else self.s.get("api_fast") or "claude-haiku-5-5"
+
+    def describe(self):
+        return f"{self.name} (Anthropic API key; strong={self.model('strong')}, fast={self.model('fast')})"
+
+    def _chat(self, system, user, schema, role, temperature, max_tokens):
+        CW = _claude_writer()
+        # structured outputs need an object root: wrap anything else and unwrap the answer
+        wrap = None
+        if schema is None:
+            wrap, sch = "json", {"type": "object", "properties": {"json": {"type": "string"}}, "required": ["json"]}
+        elif schema.get("type") != "object":
+            wrap, sch = "value", {"type": "object", "properties": {"value": schema}, "required": ["value"]}
+        else:
+            sch = schema
+        effort = (self.s.get("api_effort") or "medium") if role == "strong" else "low"
+        err = None
+        try:  # thinking counts toward max_tokens: leave room for it (billing is by tokens used, not by the cap)
+            out = self.writer.ask("llm", [(system, True)], user, sch,
+                                  max_tokens=max(16000, int(max_tokens) + 8000), effort=effort, model=self.model(role))
+        except CW.Unavailable as e:
+            err = (e.reason, e.fatal)
+        if err:  # raised outside the except block: nothing from the SDK is chained
+            if err[1]:
+                raise LLMUnavailable(err[0])
+            raise LLMError(err[0])
+        if wrap == "json":
+            return out.get("json", "")
+        if wrap == "value":
+            return out.get("value")
+        return out
+
+    def _use_local(self, reason):
+        with self._lock:
+            if self._local is None:
+                self.notice(f"Claude API unavailable ({reason}), using local model")
+                b = self.fallback()
+                b.cache_dir = self.cache_dir
+                self._local = b
+        return self._local
+
+    def ask_json(self, system, user, schema, role="strong", **kw):
+        if self._local is None:
+            try:
+                return super().ask_json(system, user, schema, role=role, **kw)
+            except LLMUnavailable as e:
+                if self.fallback is None:
+                    raise
+                why = str(e)
+            self._use_local(why)
+        return self._local.ask_json(system, user, schema, role=role, **kw)
+
+    def unload(self):
+        if self._local is not None and hasattr(self._local, "unload"):
+            self._local.unload()
+
+
 # ----------------------------------------------------------------------------- selection
 def claude_works(settings):
     """Cheap probe: is the claude CLI present and logged in?"""
@@ -600,11 +695,20 @@ def claude_works(settings):
         return False
 
 
-def get_backend(which=None, cache_dir=None, log=None):
-    """which: local|ollama|claude|openai|auto (None → prefs/env)."""
+def get_backend(which=None, cache_dir=None, log=None, notice=None):
+    """which: local|ollama|claude|api|openai|auto (None → prefs/env). `api` (alias claude-api) is the Anthropic API with the
+    user's key; when it is unavailable (no key, budget reached) one line is printed and the local model is used instead.
+    `auto` never picks `api`: API credits are spent only when it is chosen explicitly."""
     s = llm_settings()
     which = (which or s["backend"] or "auto").lower()
     kw = {"cache_dir": cache_dir, "log": log}
+    if which in ("api", "claude-api"):
+        b = AnthropicAPIBackend(s, fallback=lambda: get_backend("local", cache_dir=cache_dir, log=log), notice=notice, **kw)
+        ok, why = b.writer.available()
+        if not ok:
+            b.notice(f"Claude API unavailable ({why}), using local model")
+            return get_backend("local", cache_dir=cache_dir, log=log)
+        return b
     if which in ("local", "ollama"):
         b = OllamaBackend(s, **kw)
         if not b.available():

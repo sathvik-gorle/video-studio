@@ -234,6 +234,32 @@ def main():
                 sc_["home"]["set"] = "ps2_trading_lodge"
                 metme_page("mm-sweep-" + place.replace(" ", "_"), metme.make_spec(sc_, 7, look="ps2real"))
                 frame_ok("lodge/" + place)
+            # 10. the "maxim" PS2 capture look (46m ps2out post chain) and the ps2-cutscene director (director/ps2cutscene.py):
+            #     both demos (car, alps and snow) and a lodge variant: the post chain runs at the 640-wide internal size,
+            #     frames are deterministic across seeks, the car's lens stays inside the cabin with the hero in the picture,
+            #     ps2-caps captions, no page errors
+            from director import ps2cutscene
+            lodge = json.loads(json.dumps(ps2cutscene.DEMOS["crypto"])); lodge["set"] = "lodge"
+            for dk, scr in list(ps2cutscene.DEMOS.items()) + [("lodge", lodge)]:
+                sp = ps2cutscene.make_spec(scr, 7, look="maxim")
+                tot = metme_page("pc-" + dk, sp)
+                hs2 = {}
+                for tt in [tot * k / 8 + .4 for k in range(8)]:
+                    pg.evaluate(f"async()=>{{await window.seek({tt:.2f})}}")
+                    hs2[round(tt, 2)] = pg.evaluate(CANVAS_HASH)
+                    po = pg.evaluate("window.__ps2o.last")
+                    check(po and 500 <= po["w"] <= 680 and po["h"] >= 360, f"ps2-cutscene {dk}: post chain not at a PS2-like internal size {po}")   # (640 wide at 1080; this page is 540)
+                    if scr["set"] == "car":   # the lens stays inside the cabin (1.7 x 3.0 m, headliner 1.44 m at its crown)
+                        cp = pg.evaluate("(()=>{const c=window.__s3cam; return c?[c.position.x,c.position.y,c.position.z]:null})()")
+                        check(cp is None or (.5 < cp[1] < 1.32 and abs(cp[0]) < .85 and abs(cp[2]) < 1.5), f"ps2-cutscene {dk}: lens {cp} outside the cabin at t={tt:.2f}")
+                t1 = sorted(hs2)[3]
+                pg.evaluate(f"async()=>{{await window.seek({t1:.2f})}}")
+                check(pg.evaluate(CANVAS_HASH) == hs2[t1], f"ps2-cutscene {dk}: frame {t1} differs on re-seek")
+                check(len(set(hs2.values())) >= 3, f"ps2-cutscene {dk}: frames do not change {len(set(hs2.values()))}")
+                wl = pg.evaluate("(()=>{const W=window.__s3.chains[0].W; return {ps2out:!!W.look.ps2out, ps2r:!!W.look.ps2r, room:W.room?{w:W.room.w,h:W.room.h}:null}})()")
+                check(wl["ps2out"] and wl["ps2r"], f"ps2-cutscene {dk}: look {wl}")
+                check(pg.evaluate("!!document.querySelector('.ps2-caps')"), f"ps2-cutscene {dk}: ps2 caption look missing")
+                frame_ok("ps2-cutscene/" + dk)
         b.close()
     print(f"{checks - fails}/{checks} checks passed")
     sys.exit(1 if fails else 0)

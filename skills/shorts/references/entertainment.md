@@ -9,6 +9,7 @@ The kept for-fun styles are the 16 low-poly presets (in `docs/research/lowpoly-p
 | Preset | Length | Beats | Engine | Voice | Captions |
 |---|---|---|---|---|---|
 | `text-story` | 20–45 | hook message 0–2 · exchanges 2–20 · typing pause 20–22 · twist 22–24 · tag 24–27 | `chat` only: one full-screen conversation (`"frame": false`), every scene a `chat` scene, earlier messages carried over | af_heart 1.08 reads the story | none (bubbles are the text) |
+| `ps2-cutscene` (alias `maxim`) | 20–28 | hook to camera 0–6 · wide two-shot, three second-person specifics 6–14 · close-up wistful twist + "Haha." 14–19 · closer "You met me at a very X time in my life" 19–25 | `scene3d`, look `maxim` (PS2 capture), one seated location (`car` or `lodge`), four held shots; `studio auto "<X>" --mode short --style maxim --premise "<X>"` | audio profile `ps2cutscene` | whole-phrase cards, `captionLook: "ps2"`, 4:3 band |
 
 ## Low-poly 3D stories (`scene3d`)
 

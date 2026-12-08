@@ -1,0 +1,25 @@
+Write one PS2-cutscene short for this X:
+<<<DATA
+X: {x}
+Notes: {notes}
+DATA>>>
+
+The format (four long shots, already directed for you; you only write the words and pick the cast and set):
+- "hook": 2 lines. Line 1 is a generalisation, "{x} guys will tell you ..." (or "{x} people ..."). Line 2 is the turn:
+  a follow-up question and the evasive answer. 6-14 words each.
+- "specifics": 3 lines in the second person ("You ..."), each one concrete, slightly absurd detail only someone in that phase
+  would have (a thing they own, a habit, what every conversation turns into). The last one starts with "And". 5-14 words each.
+- "twist": 1 line, wistful and sincere: he admits he envies them a little. 7-14 words.
+- "laugh": "Haha."
+- The closing line is added for you: "You met me at a very {x} time in my life."
+- Total spoken words 45-70 (about 24 seconds with the slow cutscene voice). Sentence case, plain words, no emoji.
+- "set": one of {sets} (car = the back seat of a chauffeured car on a mountain road; lodge = a couch in a mountain lodge).
+- "me" is the hero, "buddy" the silent friend beside him: invented first names, outfit from {outfits}, hair from {hairs},
+  skin 0-5, "sex": "f" or "m".
+- No brands, no real people, nothing about ethnicity, religion, nationality, gender, sexuality or disability.
+
+JSON shape:
+{"title": "...", "set": "car", "time": "day",
+ "me": {"name": "...", "outfit": "...", "hair": "...", "skin": 2, "sex": "m"},
+ "buddy": {"name": "...", "outfit": "...", "hair": "...", "skin": 4, "sex": "m"},
+ "hook": ["...", "..."], "specifics": ["...", "...", "..."], "twist": ["..."], "laugh": "Haha."}

@@ -62,6 +62,7 @@ async function pageShorts() {
   if (F.style && !ss.styles.some((s) => s.id === F.style)) F.style = "";
   if (F.look && !ss.looks.includes(F.look)) F.look = "";
   if (F.director === "claude" && !ss.directors.claude.ok) F.director = "local";
+  if (F.director === "api" && !(ss.directors.api && ss.directors.api.ok)) F.director = "local";
   const page = h("div", { class: "page wide", "data-title": "Shorts" });
   page.append(pageHead("03 — Shorts", "Shorts factory", "Pick a style, give it a premise or let it surprise you, and make a batch. Runs on this Mac: local director, Kokoro voices.",
     h("a", { class: "btn", href: "#/series" }, "Series →")));
@@ -187,7 +188,7 @@ async function pageShorts() {
     const lenVal = h("b", { class: "mono" }, (F.seconds || 45) + " s");
     const lr = st.length_s || [15, 90];
     const seriesSel = C.series ? selectEl([["", "No series"], ...ss.series.map((x) => [x.name, `${x.title} (${x.episodes} ep)`]), ["__new", "+ New series…"]], F.series, (v) => { F.series = v; renderComposer(); }, { "aria-label": "Series" }) : null;
-    const dirs = [["local", "Local model"]].concat(ss.directors.claude.ok ? [["claude", "Claude"]] : []);
+    const dirs = [["local", "Local model"]].concat(ss.directors.claude.ok ? [["claude", "Claude"]] : [], ss.directors.api && ss.directors.api.ok ? [["api", "Claude (API key)"]] : []);
     put(go, `Make ${F.count} short${F.count > 1 ? "s" : ""}`);
     put(right, h("div", { class: "panel composer" },
       h("div", { class: "kick" }, st.family_label), h("h2", { style: { margin: "2px 0 4px" } }, st.name), h("p", { class: "small muted", style: { margin: "0 0 14px" } }, st.pitch.slice(0, 180) + (st.pitch.length > 180 ? "…" : "")),
@@ -241,7 +242,7 @@ async function pageShorts() {
       selectEl([["", "No series"], ...ss.series.filter((x) => !x.style || x.style === st.id).map((x) => [x.name, `${x.title} (${x.episodes} ep)`]), ["__new", "+ New series…"]], F.series, (v) => { F.series = v; renderComposer(); }, { "aria-label": "Series" }),
       F.series === "__new" ? h("input", { type: "text", maxlength: 48, placeholder: "new-series-name", "aria-label": "New series name", value: F.newSeries, style: { marginTop: "6px" },
         oninput: (e) => { F.newSeries = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+/, ""); e.target.value = F.newSeries; saveFactory(F); refreshPlan(); } }) : null) : null;
-    const dirs = [["local", "Local model"]].concat(ss.directors.claude.ok ? [["claude", "Claude"]] : []);
+    const dirs = [["local", "Local model"]].concat(ss.directors.claude.ok ? [["claude", "Claude"]] : [], ss.directors.api && ss.directors.api.ok ? [["api", "Claude (API key)"]] : []);
     const opts = [];
     if (st.id === "duo") {
       const nameIn = (key, list, label) => {

@@ -206,6 +206,14 @@ DIRECTOR_STYLES = [
               "push-in and a wistful sting.",
      "look": "realistic game cutscene, letterboxed", "voice": "cutscene-monologue", "options": ["topic"],
      "seeds": ["Wharton", "pre-med", "marathon training", "first-year consultant", "sourdough"]},
+    # ps2-cutscene, alias maxim (director/ps2cutscene.py): seated PS2-cutscene monologue, 46m capture look + car / lodge sets
+    {"id": "ps2-cutscene", "aliases": ["maxim"], "name": "PS2 cutscene monologue (maxim style)", "family": "studio", "scene3d": True,
+     "default_seconds": 24, "length_s": [20, 28],
+     "pitch": "A seated PS2-era cutscene: a deadpan hero in the back seat of a car (or on a lodge couch) next to a silent friend "
+              "explains a type of person to camera in four long shots: the hook, oddly specific second-person details, a wistful "
+              "twist, 'Haha.', and 'You met me at a very X time in my life'.",
+     "look": "PS2 capture: 4:3 band, soft composite video, bloom, phrase captions", "voice": "cutscene-monologue", "options": ["topic"],
+     "seeds": ["crypto", "marathon", "golf", "law school", "startup"]},
 ]
 
 
@@ -232,6 +240,8 @@ def director_styles(with_samples=False):
                 from . import inkstory  # noqa: F401
             elif s["id"] == "met-me":
                 from . import metme  # noqa: F401
+            elif s["id"] == "ps2-cutscene":
+                from . import ps2cutscene  # noqa: F401
             else:
                 from .pipeline import math_api
                 if not math_api():
@@ -262,6 +272,10 @@ def director_sample(sid):
     elif sid == "met-me":
         from . import metme
         spec = metme.make_spec(metme.DEMOS["wharton"], 7)
+        spec["scenes"] = spec["scenes"][:3]
+    elif sid == "ps2-cutscene":
+        from . import ps2cutscene
+        spec = ps2cutscene.make_spec(ps2cutscene.DEMOS["crypto"], 7)
         spec["scenes"] = spec["scenes"][:3]
     else:
         from .pipeline import math_api

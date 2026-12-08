@@ -1762,6 +1762,10 @@ def render_track(spec, timeline, out_wav, events=None):
     words = [(w.get("s", c["start"]), w.get("e", c["end"])) for c in timeline.get("captions") or [] for w in c.get("words") or []]
     style = cfg.get("style") if cfg.get("style") in ("retro",) else None
     buf = mix(evs, float(timeline["total"]), bed, float(cfg.get("bedGain", 0.3)), voice, vsr, words, bool(spec.get("loop")), style)
+    lp = cfg.get("lowpass")
+    if isinstance(lp, (int, float)) and not isinstance(lp, bool) and 1000 <= lp < SR / 2:  # profile colour: e.g. 6 kHz for PS2 cutscenes
+        pad = 0 if spec.get("loop") else _n(0.05)  # circular filter keeps a loop seamless; zero pad keeps a one-shot's tail off its start
+        buf = fft_filter(np.concatenate([np.zeros(pad), buf, np.zeros(pad)]), hi=float(lp), order=4)[pad:pad + len(buf)]
     write_wav(out_wav, buf)
     return {"events": len(evs), "punchline": pt, "peak": float(np.max(np.abs(buf))) if len(buf) else 0.0, "style": style, "list": evs}
 

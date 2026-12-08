@@ -40,7 +40,8 @@ UNIT_SECONDS = 10               # render cache/resume granularity (seconds of vi
 # top-level spec keys that never change a rendered frame (excluded from render cache keys)
 NONVISUAL = {"chapters", "scenes", "voice", "music", "pronounce", "targetSeconds", "thumbnailAt", "gapComma", "gapSentence",
              "sceneTail", "chapterPause", "preset", "mode", "notes", "description", "tags", "sources", "encoder", "_resolved",
-             "_chapters", "_paged", "minutes", "pacing", "density", "visual_bias", "extra_instructions"}
+             "_chapters", "_paged", "minutes", "pacing", "density", "visual_bias", "extra_instructions",
+             "audio", "audioProfile", "_audio", "leadIn", "sceneHead"}
 _PROG = {"on": False, "base": 0.0, "span": 100.0}
 
 
@@ -323,6 +324,8 @@ def resolve_spec(pd, spec=None):
     if raw.get("_resolved"):
         return raw
     s = json.loads(json.dumps(raw))
+    import audio_profiles
+    audio_profiles.apply(s)  # "audio": "ps2cutscene" etc.: the profile's voice/pacing/music/sfx where the spec is silent
     d = _pref_defaults(s)
     if "theme" not in s and d.get("theme"):
         s["theme"] = d["theme"]
@@ -805,6 +808,7 @@ def _tl_key(spec, tts, plan):
              float(spec.get("gapComma", 0.10)), float(spec.get("gapSentence", 0.24)), float(spec.get("sceneTail", 0.45)),
              float(spec.get("chapterPause", 0.6)) if spec.get("_paged") else 0.0, int(spec.get("fps", 30)),
              int(spec.get("captionWords", 4 if fmt == "vertical" else 7)), spec["_chapters"], spec.get("_paged"), spec.get("endTail"), word_timing_mode(spec), "tl-4",
+             *([spec.get("leadIn"), spec.get("sceneHead")] if spec.get("leadIn") is not None or spec.get("sceneHead") is not None else []),
              *([[[[p.get("who"), p.get("line")] for p in row] for row in plan], float(spec.get("turnGap", 0.12))] if any("line" in p for row in plan for p in row) else []))
 
 
@@ -825,7 +829,8 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
     fps = int(spec.get("fps", 30))
     gap_comma, gap_sent = float(spec.get("gapComma", 0.10)), float(spec.get("gapSentence", 0.24))
     turn_gap = float(spec.get("turnGap", 0.12))
-    head, tail = 0.18, float(spec.get("sceneTail", 0.45))
+    head, tail = float(spec.get("sceneHead", 0.18)), float(spec.get("sceneTail", 0.45))
+    lead_in = float(spec.get("leadIn", 0.35))
     ch_pause = float(spec.get("chapterPause", 0.6)) if spec.get("_paged") else 0.0
     chapters = spec["_chapters"]
     last_of_ch = {c["first"] + c["count"] - 1 for c in chapters[:-1]}
@@ -845,7 +850,7 @@ def cmd_tts(pd, spec=None, jobs=None, dry=False):
     tf = 0  # running start in frames (every scene starts and ends on a frame boundary)
     for si, sc in enumerate(spec["scenes"]):
         start = tf / fps
-        cur = head if si else 0.35
+        cur = head if si else lead_in
         ptl = []
         gap = 0.0
         for pi, p in enumerate(plan[si]):
@@ -2558,6 +2563,25 @@ def cmd_music(pd, spec=None):
             die("music encode failed")
         os.replace(tmp, dst); key_f.write_text(key); safe_rm(pd, ad / "music.wav")
         log(f"music: sting at {st:.1f}s of {total:.0f}s"); progress("music", 1, "music ready"); return dst
+    if mood in ("cutscene-bed", "ps2cutscene"):  # audio profile ps2cutscene: continuous original bed + set ambience + ride
+        import music_sting, audio_profiles
+        sets = audio_profiles.scene_sets(spec) if m.get("ambience", True) else None
+        ride = float(m.get("ride", 1.5))
+        loop = bool(m.get("loop") or spec.get("loop"))
+        key = H("bed-1", seed, ride, loop, sets, [[s["start"], s["dur"], [[p["start"], p["end"]] for p in s.get("phrases") or []]] for s in tl["scenes"]],
+                total, file_digest(Path(music_sting.__file__)))
+        if dst.exists() and key_f.exists() and key_f.read_text() == key:
+            log("music: cached cutscene bed"); progress("music", 1, "music cached"); return dst
+        x = np.asarray(music_sting.bed_from_timeline(tl, seed=11 + seed % 89, ride_db=ride, loop=loop, sets=sets), dtype=np.float32)
+        tmp = ad / "music.part.flac"
+        ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(MSR), "-ac", "2", "-i", "-", "-c:a", "flac", str(tmp)],
+                              stdin=subprocess.PIPE)
+        ff.stdin.write((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()); ff.stdin.close()
+        if ff.wait() != 0:
+            die("music encode failed")
+        os.replace(tmp, dst); key_f.write_text(key); safe_rm(pd, ad / "music.wav")
+        log(f"music: cutscene bed, {total:.0f}s (ride {ride:g} dB, ambience {sorted(set(k for k in sets or [] if k)) or 'none'})")
+        progress("music", 1, "music ready"); return dst
     if mood in _tune_moods():  # an actual tune (melody, bass, light percussion) for comedy shorts: one piece, no sections
         import music_tunes
         loop = bool(m.get("loop") or spec.get("loop"))
@@ -2705,8 +2729,9 @@ def audio_mode(pd, spec):
     return "silent"
 
 
-def loudness_check(mode, lufs):
-    """The QA loudness line (name, value, ok) for an audio mode and a measured integrated loudness (None = not measured)."""
+def loudness_check(mode, lufs, target=None, tol=None):
+    """The QA loudness line (name, value, ok) for an audio mode and a measured integrated loudness (None = not measured).
+    target/tol: an audio profile's own loudness target and tolerance (narration only)."""
     if mode == "silent":
         return ("loudness", "no audio by design (no narration, music or effects)", True)
     if lufs is None:
@@ -2714,7 +2739,38 @@ def loudness_check(mode, lufs):
     if mode == "effects":  # ambience/effects-only loops are kept quiet on purpose (mix targets about -24 LUFS)
         return ("loudness", f"{lufs:.1f} LUFS (effects only; no loudness target, must stay under -10)", lufs <= -10)
     tgt = LOUD_TARGET if mode == "narration" else LOUD_MUSIC_ONLY
-    return ("loudness", f"{lufs:.1f} LUFS (target {tgt:g}{'' if mode == 'narration' else ', music only'})", abs(lufs - tgt) < LOUD_TOL)
+    if mode == "narration" and target is not None:
+        tgt = float(target)
+    tol = LOUD_TOL if tol is None else float(tol)
+    return ("loudness", f"{lufs:.1f} LUFS (target {tgt:g}{'' if mode == 'narration' else ', music only'}, ±{tol:g})", abs(lufs - tgt) < tol)
+
+
+VOICE_CHAIN = "highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120"  # the mix's voice bus
+DUCK_TUNE = "threshold=0.05:ratio=3:attack=30:release=300"   # sidechain ducking under tunes / stings
+DUCK_BED = "threshold=0.03:ratio=6:attack=20:release=800"    # sidechain ducking under plain beds
+
+
+def duck_info(pd, spec):
+    """How cmd_mix moves the music under the voice, for the QA pumping gate: {"mode": "ride", "ride_db"} (a profile bed
+    with its own word-timed ride), {"mode": "sidechain", "filter", "mvol", "voice_chain"}, or None (no music)."""
+    m = spec.get("music", {"mood": "focus"})
+    if _music_off(m) or not (pd / "audio" / "music.flac").exists():
+        return None
+    import audio_profiles
+    prof = audio_profiles.profile(spec)
+    if prof and prof.get("duck") == "ride" and isinstance(m, dict) and m.get("mood") in ("cutscene-bed", "ps2cutscene"):
+        return {"mode": "ride", "ride_db": float(m.get("ride", 1.5))}
+    tune = isinstance(m, dict) and (m.get("mood") in _tune_moods() or m.get("mood") == "sting")
+    mvol = float(m.get("volume", 0.36 if tune else 0.16)) if isinstance(m, dict) else 0.16
+    return {"mode": "sidechain", "filter": DUCK_TUNE if tune else DUCK_BED, "mvol": mvol, "voice_chain": VOICE_CHAIN}
+
+
+def stem_lufs(path, until=None):
+    """Integrated loudness (LUFS, BS.1770 gated) of an audio file, optionally only its first `until` seconds; -70 if silent."""
+    r = subprocess.run(["ffmpeg", "-nostats", "-hide_banner", "-i", str(path), *(["-t", f"{until:.3f}"] if until else []),
+                        "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True)
+    mI = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", r.stderr)
+    return float(mI[-1]) if mI and mI[-1] != "-inf" else -70.0
 
 
 def _shift_inputs(fc, n):
@@ -2836,6 +2892,14 @@ def cmd_mix(pd, spec=None):
     key = H(key, "duck", duck) if duck else key
     narr = has_narration(spec)
     tgt = LOUD_TARGET if narr or not use_music else LOUD_MUSIC_ONLY
+    import audio_profiles
+    prof = audio_profiles.profile(spec)
+    # profile mix: the bed carries its own word-timed ride (cmd_music), so no sidechain compressor (it pumped); its level
+    # is set from measured loudness (voice minus musicUnderVoice dB, K-weighted) instead of a fixed volume factor
+    ride = bool(prof and prof.get("duck") == "ride" and use_music and isinstance(m, dict) and m.get("mood") in ("cutscene-bed", "ps2cutscene"))
+    if prof:
+        tgt = float((prof.get("loudness") or {}).get("I", tgt))
+        key = H(key, "profile", spec.get("_audio"), prof.get("loudness"), prof.get("speechOverPauses") if ride else None, ride, "pmix-4")
     rs48 = resample_48k()
     if tgt != LOUD_TARGET:
         key = H(key, "target", tgt)
@@ -2846,7 +2910,7 @@ def cmd_mix(pd, spec=None):
         log("final: (cached)", final); progress("mix", 1, "mix cached"); return final
     progress("mix", 0.05, "measuring loudness")
     inputs = ["-i", str(voice)]
-    fc = f"[0:a]{rs48},aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120"
+    fc = f"[0:a]{rs48},aformat=channel_layouts=stereo,{VOICE_CHAIN}"
     beds = []
     pt = (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None
     if use_music:  # music ducks under the voice (sidechain), plus a short dip into a skit's punchline
@@ -2859,8 +2923,14 @@ def cmd_mix(pd, spec=None):
         if duck:  # per-scene / per-span music gain: each span is a trapezoid (0.25 s ramps) multiplied into the bed
             g = "*".join(f"(1-{1 - gg:.4f}*clip(min((t-{t0 - .25:.3f})/0.25,({t1 + .25:.3f}-t)/0.25),0,1))" for t0, t1, gg in duck)
             dip += f",volume='{g}':eval=frame"
-        fc += (f",asplit=2[v][sc];[1:a]{rs48},aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
-               f"[m][sc]sidechaincompress={'threshold=0.05:ratio=3:attack=30:release=300' if tune else 'threshold=0.03:ratio=6:attack=20:release=800'}[md]")
+        if ride:
+            import audio_qa
+            mdb = audio_qa.bed_gain_db(voice, music, tl, float(prof.get("speechOverPauses", 4.0)), voice_af=VOICE_CHAIN)
+            mdb = 20 * math.log10(max(1e-4, mvol)) if mdb is None else max(-40.0, min(12.0, mdb))
+            fc += f"[v];[1:a]{rs48},aformat=channel_layouts=stereo,volume={mdb:.2f}dB{dip}[md]"
+        else:
+            fc += (f",asplit=2[v][sc];[1:a]{rs48},aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
+                   f"[m][sc]sidechaincompress={DUCK_TUNE if tune else DUCK_BED}[md]")
         beds.append("[md]")
     else:
         fc += "[v]"
@@ -2888,8 +2958,9 @@ def cmd_mix(pd, spec=None):
     else:  # no voice or music (ambience-only loops): keep the bed quiet instead of normalizing noise to full level
         gain = max(-20.0, min(12.0, -24.0 - _lufs(inputs, fc))) if sfx else 0.0
     # pass 2: linear gain, then a 4x-oversampled (true-peak) brickwall limiter; latency-compensated so A/V sync holds
+    edge = f",afade=t=in:d=0.01,afade=t=out:st={max(0.0, total - 0.03):.3f}:d=0.03" if prof else ""  # no step at either end
     fc += (f",volume={gain:.2f}dB,aresample=192000,alimiter=limit={10 ** (LOUD_CEIL / 20):.4f}:attack=5:release=50:level=0:latency=1,"
-           f"{rs48}[a]")
+           f"{rs48}{edge}[a]")
     mi = len(inputs) // 2 + 1
     tmp = out / f".{slug}.part.mp4"
     progress("mix", 0.4, f"mastering (gain {gain:+.1f} dB)")
@@ -2958,7 +3029,17 @@ def cmd_qa(pd):
     m = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", r.stderr)
     amode = audio_mode(pd, spec) if a else "silent"
     lufs = (float(m[-1]) if m[-1] != "-inf" else -70.0) if m else None
-    checks.append(loudness_check(amode, lufs))
+    import audio_profiles
+    aprof = audio_profiles.profile(spec)
+    ld = (aprof or {}).get("loudness") or {}
+    checks.append(loudness_check(amode, lufs, ld.get("I"), ld.get("tol")))
+    if amode == "narration":  # objective audio gates (audio_qa.py): joins, peaks, floor, balance, pumping, last word, a/v offset
+        progress("qa", 0.22, "audio gates")
+        try:
+            import audio_qa
+            checks += audio_qa.checks(pd, spec, tl, final, aprof, duck=duck_info(pd, spec))
+        except Exception as e:  # a measurement failure is reported, never a crash
+            checks.append(("audio gates", f"not measured ({type(e).__name__}: {str(e)[:120]})", True))
     sil = [(float(s), float(e)) for s, e in zip(re.findall(r"silence_start: (-?[\d.]+)", r.stderr), re.findall(r"silence_end: ([\d.]+)", r.stderr))]
     planned = [(s["start"], s["start"] + s["dur"]) for s, sc in zip(tl["scenes"], spec["scenes"]) if not (sc.get("say") or "").strip() and not sc.get("lines")]
     # a scene with a deliberate `pause`/`hold` (quiz think-time, a beat after a reveal) is planned quiet too

@@ -497,7 +497,7 @@ def r_shorts_state(h, q):
     p = core.load_prefs()
     return {"caps": shorts.caps(), "styles": shorts.styles(), "looks": shorts.looks(), "series": [
         {k: x[k] for k in ("name", "title", "style", "look")} | {"episodes": len(x["episodes"])} for x in shorts.list_series()],
-        "directors": {"local": d["local"], "claude": d["claude"]}, "fast": bool((p.get("defaults") or {}).get("shorts_fast")),
+        "directors": {"local": d["local"], "claude": d["claude"], "api": d["api"]}, "fast": bool((p.get("defaults") or {}).get("shorts_fast")),
         "fb_tags": shorts.FB_TAGS, "max_count": shorts.MAX_COUNT, "max_premise": shorts.MAX_PREMISE}
 
 
@@ -673,6 +673,8 @@ GET_ROUTES = [
 # ====================================================================== POST routes
 def p_prefs(h, q):
     d = h._json_body()
+    if isinstance(d.get("defaults"), dict) and "director" in d["defaults"] and d["defaults"]["director"] not in ("local", "claude", "api"):
+        raise HTTPError(400, "bad director")
     return core.save_prefs(d)
 
 
@@ -770,7 +772,7 @@ def build_auto(d):
         raise HTTPError(400, "bad voice")
     put("--voice", voice)
     llm = d.get("director", "local")
-    if llm not in ("local", "claude"):
+    if llm not in ("local", "claude", "api"):
         raise HTTPError(400, "bad director")
     put("--llm", llm)
     for key, flag in (("depth", "--depth"), ("pacing", "--pace"), ("density", "--density"), ("music", "--music")):
@@ -968,7 +970,7 @@ def p_project_action(h, q, slug, action):
         except ValueError as e:
             raise HTTPError(409, str(e))
         sd = {"mode": "short", "prompt": f"45-second short from \u201c{c['title']}\u201d", "sources": [str(src)], "seconds": 45,
-              "director": d.get("director") if d.get("director") in ("local", "claude") else "local",
+              "director": d.get("director") if d.get("director") in ("local", "claude", "api") else "local",
               "_name": f"short {spec.get('title') or slug} ch{n}", "_taken": _job_projects(h)}
         argv, project = build_auto(sd)
         library.set_meta(project, mode="short", created_by_app=True, from_project=slug, from_chapter=n)

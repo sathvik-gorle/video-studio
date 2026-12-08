@@ -23,7 +23,7 @@ const PS2R_SRC_RE = /^assets\/ps2\/([0-9a-f]{16})\.glb\.js$/;
 const ps2rWarn = m => { if (typeof s3warn === 'function') s3warn(m); else (window.__errors || []).push('scene3d: ' + m); };
 // secondary notes (a page built without prebuild, a stand-in for one prop): the console only — a missing pack is already one page error
 const ps2rNote = m => { try { console.warn('ps2real: ' + m); } catch (e) { } };
-const ps2rIsKey = x => /^(ps2real|ps2realistic|realps2|ps2models|ps2hd)$/.test(s3n(x));
+const ps2rIsKey = x => /^(ps2real|ps2realistic|realps2|ps2models|ps2hd|ps2out|maxim|ps2maxim|ps2capture|ps2cutscene2|ps2tv)$/.test(s3n(x));
 function ps2rSpecWants() {
   if (ps2rIsKey(SPEC.look) || ps2rIsKey(SPEC.castStyle)) return true;
   return (SPEC.scenes || []).some(s => { const v = s && s.visual; if (!v || v.type !== 'scene3d') return false;
@@ -129,6 +129,17 @@ const PS2R_ST = {
   phone: ['cell_phone_textmessage', 'cell_phone_talk_01'], think: ['gestic_thoughtful_01'], look_around: ['idle_look_around_01', 'sit_table_idle_look_around'], wait: ['idle_waiting_01'], check_watch: ['idle_waiting_01'],
 };
 const PS2R_SEATED_OK = new Set(['sip', 'phone', 'take_call', 'think', 'laugh', 'look_around']);
+// standing gestures a seated body still shows from the waist up (46m's seated speakers), and how much of the talking clip a
+// seated speaker's arms take
+const PS2R_SEAT_GEST = new Set(['shrug', 'present', 'point', 'pitch', 'nod', 'wave', 'clap', 'cheer', 'check_watch']);
+const PS2R_SEAT_TALK = .62;
+// the bones a seated body keeps from its sit clip (root, pelvis, spine, legs) = everything but the arms, neck and head
+function ps2rSeatMask(A) {
+  if (A.seatLock) return A.seatLock;
+  const m = new Uint8Array(A.bones.length);
+  A.bones.forEach((b, i) => { if (!/_(Clavicle|UpperArm|Forearm|Hand|Finger\d+)|_Neck|_Head$/.test(b.name)) m[i] = 1; });
+  return (A.seatLock = m);
+}
 // clips drive the body only: the facial bones (eyes, jaw, lips, brows) keep the avatar's own rest (other skeletons' face rests differ)
 const PS2R_BODY_RE = /^Bip01(_(Pelvis|Spine\d?|Neck|Head|[LR]_(Clavicle|UpperArm|Forearm|Hand|Finger\d+|Thigh|Calf|Foot|Toe\d)))?$/;
 function ps2rClip(T3, A, key, seed) {
@@ -252,6 +263,7 @@ function ps2rPerson(K, def, base) {
   rest.p.set(A.root ? A.root.position.toArray() : [0, 0, 0]);
   // eye rest: which local axis points where the face looks (character +z) — measured in the bind pose
   model.updateMatrixWorld(true);
+  A.headFwd = A.head ? (() => { const q = A.head.getWorldQuaternion(new T3.Quaternion()).invert(); return new T3.Vector3(0, 0, 1).applyQuaternion(R.root.getWorldQuaternion(new T3.Quaternion())).applyQuaternion(q).normalize(); })() : null;
   A.eyeFwd = A.eyes.map(e => { if (!e) return null; const q = e.getWorldQuaternion(new T3.Quaternion()).invert(); const f = new T3.Vector3(0, 0, 1).applyQuaternion(R.root.getWorldQuaternion(new T3.Quaternion())).applyQuaternion(q); return f.normalize(); });
   meshes.forEach(m => { A.morph.set(m, m.morphTargetDictionary); });
   R.ps2r = A; R.cut = { model: id };
@@ -296,17 +308,27 @@ function ps2rAnimate(Wd, R, t) {
   if (wSit > 0) {
     const desk = !!(seat && (seat.desk || /desk|table|work|laptop|computer|monitor/.test(s3n(seat.place || ''))));
     const sc = ps2rClip(T3, A, desk ? 'sitdesk' : 'sit', sd); if (sc) { ps2rSample(T3, sc, t + (sd % 41) * .53, S); ps2rBlend(T3, O, S, wSit); }
+    // a seated speaker still talks with his hands: the talking clip on the arms, neck and head only (pelvis, legs and spine keep
+    // the seat), sentence by sentence like a standing one; a seated listener breathes and shifts (the listening clip, same mask)
+    const up = ps2rSeatMask(A);
+    if (wSpk > 0 && !desk) {
+      const k0 = line ? Math.round(line.a * 10) : 0, tk = ps2rClip(T3, A, 'talk', sd + k0);
+      if (tk) { const x = (line ? spU - line.a : t) + ((sd + k0 * 7) % 23) * .41; ps2rSample(T3, tk, x, S); ps2rBlend(T3, O, S, wSpk * wSit * PS2R_SEAT_TALK, up, 0); }
+    } else if (someoneTalks && !desk) { const L2 = ps2rClip(T3, A, 'listen', sd); if (L2) { ps2rSample(T3, L2, t + (sd % 53) * .21, S); ps2rBlend(T3, O, S, .35 * wSit, up, 0); } }
   }
   for (const l of c.layers) {
     if (t < l.t0 - .35 || t > l.t1 + .45) continue;
     const key = l.kind === 'talk' ? null : l.kind; if (!key || !PS2R_ST[key]) continue;
-    if (wSit > .5 && !PS2R_SEATED_OK.has(key)) continue;
+    const seatUp = wSit > .5 && !PS2R_SEATED_OK.has(key);   // a standing gesture (shrug, present, point, nod...) on a seated body: arms, neck, head only
+    if (seatUp && !PS2R_SEAT_GEST.has(key)) continue;
     const e = S3_ENV(t, l.t0, l.t1, .35, .45) * (key === 'type' ? 1 : (1 - wWalk)); if (e <= 0) continue;
     const g = ps2rClip(T3, A, key, sd + Math.round(l.t0 * 10)); if (!g) continue;
     const loop = l.t1 - l.t0 > g.dur * .9 || key === 'type' || key === 'phone' || key === 'take_call';
     // a standing clip (phone, sip, think...) on a seated body moves the upper body only: the legs keep the seat
     const seatedClip = key === 'type' || /^sit/.test(g.name.slice(2));
-    ps2rSample(T3, g, (t - l.t0) + (loop ? (sd % 17) * .3 : 0), S, loop); ps2rBlend(T3, O, S, e, wSit > 0 && !seatedClip ? A.low : null, e * (1 - wSit));
+    ps2rSample(T3, g, (t - l.t0) + (loop ? (sd % 17) * .3 : 0), S, loop);
+    if (seatUp) ps2rBlend(T3, O, S, e * .85, ps2rSeatMask(A), 0);
+    else ps2rBlend(T3, O, S, e, wSit > 0 && !seatedClip ? A.low : null, e * (1 - wSit));
   }
   if (wWalk > 0) {
     const wk = ps2rClip(T3, A, 'walk', sd);
@@ -334,8 +356,17 @@ function ps2rAnimate(Wd, R, t) {
   turn(A.spine2, sy * .8, 0); turn(A.neck, ny * .45, nx * .4); turn(A.head, ny * .55, nx * .6);
   const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
   const fs = R.face && R.face.fs;
+  // the ps2out (maxim) talk-to-camera format: the seated narrator holds the lens for the whole line, head as well as eyes
+  // (the sit and talk clips carry the head down and to the side); off in every other look
+  const lensHold = !!(cam && Wd.look && Wd.look.ps2out && wSit > .5 && c === Wd.hero && A.head && A.headFwd);
+  if (lensHold) {
+    const hw = A.head.getWorldPosition(V.c), cur = A.headFwd.clone().applyQuaternion(A.head.getWorldQuaternion(V.q3)).normalize(), dir = cam.position.clone().sub(hw).normalize();
+    const ang = cur.angleTo(dir), lim = 38 * D2R, q = new T3.Quaternion().setFromUnitVectors(cur, dir);
+    q.slerp(new T3.Quaternion(), ang > lim ? 1 - lim / ang * .85 : .15);
+    ps2rRotWorld(T3, A.head, q);
+  }
   if (cam && A.eyes[0]) {
-    const toCam = spk || (c._look && c._look.lk && c._look.lk.camera);
+    const toCam = spk || lensHold || (c._look && c._look.lk && c._look.lk.camera);
     A.eyes.forEach((e, i) => {
       if (!e || !A.eyeFwd[i]) return;
       const ew = e.getWorldPosition(V.c), cur = A.eyeFwd[i].clone().applyQuaternion(e.getWorldQuaternion(V.q3)).normalize();

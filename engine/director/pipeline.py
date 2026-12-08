@@ -203,7 +203,7 @@ class Director:
             self.research, self.pack = self.pack["research"], None
         self.pack = self.pack or None
         self.has_pages = bool(self.pack and any(packmod.page_image(self.pd, s["id"], 1) for s in self.pack.get("sources", [])))
-        self.types = self.cat.allowed(self.mode, has_pages=self.has_pages, local=self.llm.name != "claude")
+        self.types = self.cat.allowed(self.mode, has_pages=self.has_pages, local=self.llm.name not in ("claude", "api"))
         self.brief = self.stage("brief", [self.o.get("prompt"), self.mode, self.o.get("minutes"), self.notes, self._pack_sig()], self.do_brief)
         if self.mode == "short":
             self.short_preset = presetmod.get_short(self.brief.get("short_preset"))

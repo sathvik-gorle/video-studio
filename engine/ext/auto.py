@@ -5,8 +5,9 @@
   studio auto --mode short --style <lowpoly preset> [--count N] [--premise "…" | --premise auto] [--series NAME]
               [--model fast|strong|<ollama name>] [--punchup off|fast|strong] [--seconds S] [--dry-run]
   studio auto "<premise>" --mode short --style text-story [--seconds S]      (one full-screen chat conversation)
+  studio auto "<X>" --mode short --style ps2-cutscene|maxim --premise "<X>" [--project NAME]   (seated PS2-cutscene monologue)
   studio auto "<prompt>" [--sources f…] [--mode lecture|paper|slides|explainer] [--minutes N]
-              [--theme T] [--voice V] [--llm local|claude|openai|auto] [--project slug]
+              [--theme T] [--voice V] [--llm local|claude|api|openai|auto] [--project slug]
               [--research auto|on|off] [--from STAGE] [--dry-run] [--no-render]
   studio feedback <project> "<free text>" [--rating 1-5] [--no-revise]
   studio revise <project> "<change request>" [--no-render]
@@ -498,6 +499,10 @@ def cmd_auto(args):
         from director import metme
         return metme.cmd_auto(args, say=say, fail=fail, projects=PROJECTS, llm_backend=lambda w: backend(w, None),
                               project_dir=project_for(args, "short") if args.project else None, writer=story_opts(args)["writer"])
+    if args.short_style in ("ps2-cutscene", "maxim", "ps2cutscene", "ps2-maxim", "maxim-style") and args.mode in (None, "short"):
+        from director import ps2cutscene  # seated PS2-cutscene monologue ("maxim style"), shares met-me's writer + make
+        return ps2cutscene.cmd_auto(args, say=say, fail=fail, projects=PROJECTS, llm_backend=lambda w: backend(w, None),
+                                    project_dir=project_for(args, "short") if args.project else None, writer=story_opts(args)["writer"])
     if args.short_style in ("duo", "inkstory", "mathshort") and args.mode in (None, "short"):
         return cmd_styleshort(args)
     if args.short_style:
@@ -642,7 +647,7 @@ def register(sp):
     a.add_argument("--minutes", type=float)
     a.add_argument("--theme")
     a.add_argument("--voice")
-    a.add_argument("--llm", default=None, help="local | claude | openai | auto (default: local for --mode short, else prefs.json llm.backend, else auto)")
+    a.add_argument("--llm", default=None, help="local | claude (Claude Code login) | api (Anthropic API key; falls back to local) | openai | auto (default: local for --mode short, else prefs.json llm.backend, else auto; auto never uses api)")
     a.add_argument("--project")
     a.add_argument("--seconds", type=float, help="length for shorts (alternative to --minutes)")
     a.add_argument("--style", dest="short_style", help="short style: duo | inkstory | mathshort | text-story, or a low-poly preset (e.g. town-rule-story); see docs/research/*-presets.json. The educational slide presets and the 2D stick-figure / old for-fun presets are retired")

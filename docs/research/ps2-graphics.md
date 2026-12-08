@@ -172,3 +172,12 @@ cutscene vocabulary; `make_spec` maps it: a mountain_house home (or any home for
 there, desk cutaways are a static over-the-shoulder from behind (angle 140) with typing, nobody sits in the golf cart (the
 model's legs go through the dash), and `ps2_models()` gives every person a distinct avatar by outfit / sex. Other cutscene
 sets stay, with the ps2real cast. Samples: samples/met-me-ps2-wharton.mp4, samples/met-me-ps2-finals.mp4.
+
+## 7. The "maxim" capture look and the ps2-cutscene short
+
+`"look": "maxim"` (preset `ps2out`, engine/runtime/src/46m-ps2-cutscene.js) is ps2real plus the PS2's output path as a
+post chain: ~640-wide internal render, bloom and DOF from a quarter-res copy, a grade measured against the reference, the
+GS 4x4 dither with 5-bit truncation, a [1/4 1/2 1/4] vertical de-flicker and composite YIQ chroma bleed. The same file adds
+the `ps2_car_backseat` set and the `"captionLook": "ps2"` phrase captions; engine/director/ps2cutscene.py (style
+`ps2-cutscene`, alias `maxim`) builds the seated four-shot monologue. Measurements, target format and the honest gap list:
+docs/research/maxim-style.md. Samples: samples/maxim-demo-1.mp4, samples/maxim-demo-2.mp4.

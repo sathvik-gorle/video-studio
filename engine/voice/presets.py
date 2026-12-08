@@ -99,6 +99,15 @@ PRESETS = {
     "cutscene-friend":    {"voice": "am_puck/am_eric", "speed": 1.08, "pause": 1.0, "pause_var": 0.4, "energy": 0.6,
                            "gate_db": -40, "fx": "dry", "f0": 155, "sex": "m", "accent": "us",
                            "about": "the monologue's friend: higher (+6 st), quicker, livelier, same dry cutscene sound"},
+    # PS2-cutscene / "maxim" monologue (audio profile "ps2cutscene", engine/audio_profiles.py; docs/research/maxim-audio.md).
+    # Re-measured against four references: they speak at 3.5-3.8 words/s between pauses (cutscene-monologue: 2.8),
+    # mid pitch (~140-165 Hz by the same estimator; cutscene-monologue 118) and normal intonation (F0 SD 4-6 st;
+    # cutscene-monologue's onyx/daniel prosody flattens it to 2.1). So: the plain Michael+Fenrir blend (no prosody
+    # split, F0 137 Hz, SD 3.7 st), 1.22x (3.6-3.8 words/s by model timing), short 0.32 s sentence pauses, the `maxim` EQ.
+    "maxim-monologue":    {"voice": "am_michael:0.5+am_fenrir:0.5", "speed": 1.22, "pause": 1.0, "sentence": 0.32, "pause_var": 0.35,
+                           "energy": 0.5, "gate_db": -40, "fx": "maxim", "f0": 137, "sex": "m", "accent": "us",
+                           "about": "PS2-cutscene monologue matched to the references: mid-pitched, natural (not flattened) "
+                                    "intonation, brisk 3.6 words/s, short beats, dull band-limited top, dry"},
     # PS2 cast: each differs from the others in sex, accent, pitch (>= ~1.5 st) or pace, so a dialogue never pairs
     # two voices that sound alike (see cast_for()).
     "ps2-hero":           {"voice": "am_fenrir", "speed": 0.98, "pitch": -0.5, "pause": 1.1, "energy": 0.6, "gate_db": -40, "fx": "ps2",
@@ -154,6 +163,15 @@ PRESETS = {
                                       "and dry, slightly bored but confident, understated. Unhurried, plain conversational "
                                       "delivery at normal volume.",
                            "about": "Qwen3-TTS: calm, dry, slightly bored confident young man (met-me monologue)"},
+    # same persona as natural-cutscene (so the same designed voice; measured 3.64 words/s, F0 SD 4.1 st, inside the
+    # references' ranges) with the reference-matched `maxim` EQ (raw Qwen output reaches 9-10 kHz; the refs ~5 kHz)
+    # and the profile's short sentence pauses.
+    "natural-maxim":      {"engine": "qwen", "voice": "designed", "fallback": "maxim-monologue", "pause": 1.0,
+                           "sentence": 0.32, "pause_var": 0.35, "fx": "maxim", "gate_db": -40,
+                           "persona": "A young American man in his mid twenties, talking to camera. Low-medium pitch, calm "
+                                      "and dry, slightly bored but confident, understated. Unhurried, plain conversational "
+                                      "delivery at normal volume.",
+                           "about": "Qwen3-TTS PS2-cutscene monologue: natural-cutscene's voice with the reference-matched EQ"},
     "natural-finance-bro": {"engine": "qwen", "voice": "designed", "fallback": "finance-bro", "pause": 0.8,
                             "persona": "An American man in his late twenties who talks fast, with barely a pause between "
                                        "sentences, and total confidence, like he is recording a podcast about his own "
@@ -267,6 +285,8 @@ STYLE_VOICES = {
     "choose-your-founder":   {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-heroine", "ps2-npc"]},
     "loading-screen-wisdom": {"narrator": "cutscene-monologue", "cast": []},
     "mockumentary-cutscene": {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
+    "maxim":                 {"narrator": "maxim-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
+    "ps2-cutscene":          {"narrator": "maxim-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
     "met-me":                {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "finance-bro", "ps2-intern", "ps2-heroine"]},
     "ps2-cutscene-monologue": {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
     "ps2-hustle-parody":     {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-boss", "ps2-bright"]},
@@ -323,7 +343,7 @@ def cast_for(style, n, used=()):
 # Kokoro preset -> its Qwen3-TTS counterpart, used by for_style() when natural voices are preferred. Kokoro stays
 # the default (docs/research/shorts-voices.md, "voice3": no measure we have shows a clear naturalness win, and
 # Qwen3-TTS is ~6x slower); STUDIO_VOICE_NATURAL=1 or prefs.json {"defaults": {"voice_natural": true}} opts in.
-NATURAL = {"cutscene-monologue": "natural-cutscene", "cutscene-monologue-clean": "natural-cutscene",
+NATURAL = {"maxim-monologue": "natural-maxim", "cutscene-monologue": "natural-cutscene","cutscene-monologue-clean": "natural-cutscene",
            "finance-bro": "natural-finance-bro", "finance-bro-clean": "natural-finance-bro",
            "ps2-intern": "natural-intern", "ps2-intern-clean": "natural-intern", "town-narrator": "natural-town-narrator",
            "mockumentary": "natural-mockumentary", "explainer": "natural-explainer", "explainer-plain": "natural-explainer",

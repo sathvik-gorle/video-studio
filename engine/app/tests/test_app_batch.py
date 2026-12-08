@@ -183,5 +183,55 @@ class WriterCheck(unittest.TestCase):
         self.assertIn('str(p.get("writer") or "auto")', src)
 
 
+class ApiDirector(unittest.TestCase):
+    """The third director card, "Claude (API key)" (`--llm api`): on only when a key is found; never shows the key."""
+    FAKE = "sk-ant-api03-" + "TESTONLY" * 6   # invented test value
+
+    def setUp(self):
+        from unittest import mock
+        self.mock = mock
+        self.ledger = TMP / "home" / "state" / "writer_usage.json"
+        if self.ledger.exists():
+            self.ledger.unlink()
+
+    def dirs(self, env):
+        m = self.mock
+        with m.patch.dict(os.environ, env, clear=False), m.patch.object(core, "available", return_value=True), \
+                m.patch.object(core, "local_models", return_value={"runtimes": [], "models": []}):
+            if "ANTHROPIC_API_KEY" not in env:
+                os.environ.pop("ANTHROPIC_API_KEY", None)
+            return core.directors()
+
+    def test_without_key(self):
+        d = self.dirs({})
+        self.assertFalse(d["api"]["ok"])
+        self.assertTrue(d["api"]["note"].startswith("no API key"), d["api"])
+        self.assertIn("Claude Code login", d["claude"]["note"])          # the CLI card says what it uses
+        self.assertIn("ok", d["local"])
+
+    def test_with_key(self):
+        d = self.dirs({"ANTHROPIC_API_KEY": self.FAKE})
+        self.assertTrue(d["api"]["ok"])
+        self.assertEqual(d["api"]["note"], "key found · $0.00 of $40.00 used this month")
+        self.assertNotIn(self.FAKE, json.dumps(d))
+
+    def test_budget_used_up(self):
+        month = time.strftime("%Y-%m")
+        self.ledger.parent.mkdir(parents=True, exist_ok=True)
+        self.ledger.write_text(json.dumps({"months": {month: {"usd": 41.5, "calls": 3, "tokens": 9}}}))
+        d = self.dirs({"ANTHROPIC_API_KEY": self.FAKE})
+        self.assertFalse(d["api"]["ok"])
+        self.assertIn("monthly budget reached · $41.50 of $40.00", d["api"]["note"])
+        self.ledger.unlink()
+
+    def test_ui_and_routes_know_api(self):
+        js = (ENGINE / "app" / "static" / "app.js").read_text()
+        self.assertIn('dirCard("api", "Claude (API key)", d.api, !d.api.ok)', js)
+        self.assertIn('dirCard("local", "Local model", d.local), dirCard("claude", "Claude", d.claude)', js)
+        srv = (ENGINE / "app" / "server.py").read_text()
+        self.assertIn('if llm not in ("local", "claude", "api"):', srv)
+        self.assertEqual((ENGINE / "app" / "shorts.py").read_text().count('if llm not in ("local", "claude", "api"):'), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

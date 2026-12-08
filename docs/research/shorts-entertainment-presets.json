@@ -67,6 +67,33 @@
       "do": ["One phase, named plainly", "Every line a concrete, slightly absurd specific", "Invented first names only", "End on the exact title line"],
       "dont": ["Real people, brands, logos or crests", "An X that is an ethnicity, religion, nationality, gender, sexuality or disability", "Jokes about who someone is", "A melody, riff or chord progression from an existing song"],
       "example_topics": ["Wharton", "pre-med", "marathon training", "first-year consultant", "sourdough"]
+    },
+    {
+      "id": "ps2-cutscene",
+      "director": "ps2-cutscene",
+      "aliases": ["maxim"],
+      "name": "PS2 cutscene monologue (maxim style)",
+      "description": "A seated PS2-era cutscene: a deadpan hero in the back seat of a chauffeured car (or on a lodge couch) beside a silent friend explains a type of person to camera in four long shots - the hook, oddly specific second-person details, a wistful twist and 'Haha.', then 'You met me at a very X time in my life'. Built by engine/director/ps2cutscene.py (scene3d, 'maxim' PS2 capture look from runtime 46m, 4:3 band, phrase captions); format measured in docs/research/maxim-style.md.",
+      "length_s": [20, 28],
+      "structure": [
+        {"beat": "hook", "start": 0, "end": 6, "purpose": "'<X> guys will tell you ...' and a follow-up question with an evasive answer", "visual": "medium address, flat-on, slow drift; a seated shrug"},
+        {"beat": "specifics", "start": 6, "end": 14, "purpose": "three second-person details, the last starting 'And'", "visual": "wide two-shot from the front side, slow drift"},
+        {"beat": "twist", "start": 14, "end": 19, "purpose": "one wistful, sincere line, then 'Haha.'", "visual": "close-up, slow push; a seated laugh"},
+        {"beat": "closer", "start": 19, "end": 25, "purpose": "'You met me at a very X time in my life.'", "visual": "medium address, slow push"}
+      ],
+      "hook_patterns": ["group_generalisation", "deadpan_to_camera"],
+      "humor": {"structure": "generalisation -> evasive answer -> second-person specifics -> sincere envy -> title line", "devices": ["specificity", "deadpan", "second person", "understatement"]},
+      "cast": {"count": [2, 2], "hero": "one invented seated protagonist (Rocketbox PS2-era model)", "extras": "one silent seated friend"},
+      "caption_style": "whole-phrase cards (up to 7 words, two balanced lines), white semibold grotesque with a thin dark stroke, low in the 4:3 band (captionLook ps2)",
+      "pacing": {"lines": [6, 8], "words": [45, 70], "shots": 4},
+      "visual_style": {"engine": "scene3d", "visual_types": ["scene3d"], "frame": false, "look": "maxim: PS2 capture look (640-wide internal render, de-flicker, composite chroma, 16-bit dither, bloom, DOF), 4:3 band", "camera": "four held shots: address drift, wide two-shot drift, close push, address push"},
+      "voice": {"preset": "maxim-monologue (audio profile ps2cutscene)", "kokoro_voice": "am_michael"},
+      "music": {"mood": "audio profile ps2cutscene: original dark lo-fi bed under the whole read (engine/audio_profiles.py)"},
+      "sfx": [],
+      "needs": ["scene3d", "ps2real_assets"],
+      "do": ["One location, two seated people", "A group defined by a job, hobby, school or phase", "Concrete, slightly absurd second-person details", "End on the exact title line"],
+      "dont": ["Real people, brands, logos or crests", "An X or a joke about ethnicity, religion, nationality, gender, sexuality or disability", "Copying lines from existing videos"],
+      "example_topics": ["crypto", "marathon", "golf", "law school", "startup"]
     }
   ],
   "retired_presets_note": "Retired 2026-12-07 for quality: these presets are not offered by the app, `studio auto --style` or the director (`studio auto` stops and names `replaced_by`). Kept only so old projects keep their metadata; their specs still render. rig2d (2D stick figures) renderer: engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js.",

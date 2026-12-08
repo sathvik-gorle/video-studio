@@ -24,6 +24,8 @@ A Claude Code plugin and a Mac app that turn a topic, class notes, a research pa
 |:---:|:---:|:---:|:---:|
 | <img src="docs/media/demo-math.gif" height="300"> | <img src="docs/media/demo-ps2.gif" height="300"> | <img src="docs/media/demo-town.gif" height="300"> | <img src="docs/media/demo-hustle.gif" height="300"> |
 
+<p align="center"><img src="docs/media/demo-maxim.gif" width="400" alt="PS2 cutscene short"><br><sub>The <code>maxim</code> / <code>ps2-cutscene</code> preset: a seated to-camera monologue with phrase captions and an original music bed.</sub></p>
+
 <p align="center"><img src="docs/media/demo-paper.gif" width="560" alt="Paper explainer"><br><sub>Long-form: a paper explainer with cued equations, plots and captions.</sub></p>
 
 ## What it is
@@ -83,7 +85,7 @@ In Claude Code, ask in plain words, or use a slash command (Claude Code may show
 
 **Shorts presets:**
 - Educational: `mathshort` (animated maths), `duo` (host + robot sidekick), `inkstory` (sourced true stories).
-- For fun: the 16 low-poly presets (`town-rule-story` "In this town…" stories, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, …) and `met-me` ("you met me at a very … time in my life" PS2-cutscene monologues with realistic characters).
+- For fun: the 16 low-poly presets (`town-rule-story` "In this town…" stories, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, …) `met-me` ("you met me at a very … time in my life" PS2-cutscene monologues with realistic characters) and `ps2-cutscene` (alias `maxim`: a seated back-seat monologue in four long shots under a PS2 capture look, `studio auto "crypto" --mode short --style maxim --premise "crypto"`).
 - Retired for quality (`--style` names the replacement): the 2D stick-figure presets, `explain-45`, `guess-reveal`, `algo-race`, `visual-proof`, `number-hurts`, `myth-fact`, `paper-in-60`, `map-history`, `two-voice`, `rule-town-3d`, `object-faces`, `diorama-loop`, `day-in-life-parody`, `ranking-gag`, `rhythm-loop`.
 
 Comedy shorts start from *your* premise: the studio doesn't invent jokes from nothing.
@@ -92,7 +94,7 @@ Comedy shorts start from *your* premise: the studio doesn't invent jokes from no
 
 **Voices.** Kokoro is the default. The Voices page in the app has a toggle for the natural voices (Qwen3-TTS, local and free, about six times slower). Character voices are designed from written descriptions, never cloned from a person.
 
-**PS2-realistic characters.** The `met-me` style and `look: "ps2real"` use free 3D assets that are not stored in this repo: the Microsoft Rocketbox avatars (MIT) and Poly Haven props, textures and skies (CC0). Put the packs under `~/VideoStudio/assets/ps2/` and convert them once with `engine/ps2assets/build.py` (needs Blender); details are in [docs/research/ps2-graphics.md](docs/research/ps2-graphics.md). Without them the style falls back to the built-in low-poly cast.
+**PS2-realistic characters.** The `met-me` and `ps2-cutscene` styles and `look: "ps2real"` / `"maxim"` use free 3D assets that are not stored in this repo: the Microsoft Rocketbox avatars (MIT) and Poly Haven props, textures and skies (CC0). Put the packs under `~/VideoStudio/assets/ps2/` and convert them once with `engine/ps2assets/build.py` (needs Blender); details are in [docs/research/ps2-graphics.md](docs/research/ps2-graphics.md). Without them the style falls back to the built-in low-poly cast.
 
 ## The Studio app
 
@@ -105,6 +107,8 @@ Comedy shorts start from *your* premise: the studio doesn't invent jokes from no
 Prefer a double-clickable Mac app? `desktop/install.sh` builds `Video Studio.app` into `~/Applications` (see [desktop/README.md](desktop/README.md)).
 
 It only listens on your own machine. What you save there (in `~/VideoStudio/prefs.json`) is applied by both Claude and the local director.
+
+**Three directors.** Under "Who directs" the app offers **Local model**, **Claude** (uses your Claude Code login through the `claude` CLI) and **Claude (API key)**, which calls the Anthropic API with your own key for every kind of video (`studio auto --llm api`; Opus 5.5 for planning and writing, Haiku 5.5 for small jobs; `llm.api_strong` / `llm.api_fast` in `prefs.json` change them). The card is enabled only when a key is found (set it with `python -m director.claude_writer --set-key`) and shows how much of the monthly budget is used, never the key. API calls count toward the same monthly budget as the comedy writer; when the key is rejected or the budget or per-run token cap is reached, the run prints one line and finishes on the local model. `--llm auto` never picks the API, so credits are spent only when you choose it here, in System → Default director, or with `llm.backend: "api"`.
 
 ## Local mode (no Claude)
 

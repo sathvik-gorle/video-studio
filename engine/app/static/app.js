@@ -225,7 +225,7 @@ async function pollJobs() {
 /* ================================================================== 01 NEW VIDEO */
 const DRAFT_KEY = "studio.draft";
 function newDraft() {
-  return { draft: "d" + Math.random().toString(36).slice(2, 12), mode: "lecture", prompt: "", sources: [], director: "local", project: null, analysis: null, ...presetFields("lecture") };
+  return { draft: "d" + Math.random().toString(36).slice(2, 12), mode: "lecture", prompt: "", sources: [], director: (S.prefs && S.prefs.defaults && S.prefs.defaults.director) || "local", project: null, analysis: null, ...presetFields("lecture") };
 }
 function presetFields(mode) {
   const p = (S.prefs && S.prefs.presets && S.prefs.presets[mode]) || {};
@@ -256,6 +256,7 @@ async function pageNew() {
   const F = loadDraft();
   if (F.mode === "short") Object.assign(F, presetFields("lecture"), { mode: "lecture", analysis: null });
   if (!F.director && S.prefs && S.prefs.defaults && S.prefs.defaults.director) F.director = S.prefs.defaults.director;
+  if (F.director === "api" && !((S.state && S.state.directors && S.state.directors.api) || {}).ok) F.director = "local";  // no key / budget used up
   const page = h("div", { class: "page", "data-title": "Long-form" });
   const auto = has("auto");
   page.append(pageHead("02 — Long-form", "Long-form video", "Class reviews, paper explainers, slide walkthroughs and explainers. Hand over the material; the length comes from what is in it."));
@@ -511,8 +512,8 @@ async function pageNew() {
   function renderSummary() {
     const d = S.state.directors;
     const len = F.mode === "short" ? `${F.seconds} s` : String(F.minutes) === "auto" ? `Auto${F.analysis && F.analysis.estimate ? ` (≈ ${F.analysis.estimate} min)` : ""}` : `${F.minutes} min`;
-    const dirCard = (id, name, info) => h("label", { class: "dir" },
-      h("input", { type: "radio", name: "director", value: id, checked: F.director === id, onchange: () => { F.director = id; saveDraft(F); renderSummary(); } }),
+    const dirCard = (id, name, info, off) => h("label", { class: "dir", style: off ? { opacity: 0.55, cursor: "not-allowed" } : null },
+      h("input", { type: "radio", name: "director", value: id, checked: F.director === id, disabled: !!off, onchange: () => { F.director = id; saveDraft(F); renderSummary(); } }),
       h("div", null, h("div", { class: "dn" }, name), h("div", { class: "ds" }, h("span", { class: "dot " + (info.ok ? "ok" : "warn") }), info.note)));
     const start = h("button", { class: "btn accent big", type: "button", style: { width: "100%", justifyContent: "center" }, disabled: !auto || (!F.prompt.trim() && !F.sources.length) || (premiseNeeded() && F.prompt.trim().length < 8), onclick: startJob },
       F.per_source && F.sources.length > 1 ? `Make ${F.sources.length} videos` : "Make video", h("kbd", null, "⌘↵"));
@@ -528,7 +529,8 @@ async function pageNew() {
         h("dt", null, "Sound"), h("dd", null, `${F.music} music · captions ${F.captions ? (F.caption_style || "theme default") : "off"}`),
         F.mode === "short" && F.cast && F.cast.length > 1 ? h("dt", null, "Cast") : null, F.mode === "short" && F.cast && F.cast.length > 1 ? h("dd", null, F.cast.join(", ")) : null),
       h("h3", null, "Who directs"),
-      h("div", { class: "director" }, dirCard("local", "Local model", d.local), dirCard("claude", "Claude", d.claude)),
+      h("div", { class: "director" }, dirCard("local", "Local model", d.local), dirCard("claude", "Claude", d.claude),
+        d.api ? dirCard("api", "Claude (API key)", d.api, !d.api.ok) : null),
       h("div", { class: "lf-batch" },
         h("label", { class: "toggle small" }, h("input", { type: "checkbox", checked: !!F.per_source && F.sources.length > 1, disabled: F.sources.length < 2, onchange: (e) => { F.per_source = e.target.checked; saveDraft(F); renderSummary(); } }),
           "One video per file / folder", F.sources.length > 1 ? h("span", { class: "muted" }, ` (${F.sources.length})`) : null),
@@ -1219,7 +1221,13 @@ async function pageSystem() {
       h("section", { class: "panel" }, h("h2", null, "Directors and local models"),
         h("div", { class: "row", style: { marginBottom: "12px" } },
           h("span", { class: "badge " + (d.directors.local.ok ? "ok" : "warn") }, "Local model — " + d.directors.local.note),
-          h("span", { class: "badge " + (d.directors.claude.ok ? "ok" : "warn") }, "Claude — " + d.directors.claude.note)),
+          h("span", { class: "badge " + (d.directors.claude.ok ? "ok" : "warn") }, "Claude (Claude Code login) — " + d.directors.claude.note),
+          d.directors.api ? h("span", { class: "badge " + (d.directors.api.ok ? "ok" : "warn") }, "Claude (API key) — " + d.directors.api.note) : null),
+        h("div", { class: "row", style: { marginBottom: "12px" } }, h("label", { class: "f", style: { margin: 0 } }, "Default director for new videos"),
+          selectEl([["local", "Local model"], ["claude", "Claude (Claude Code login)"], ["api", "Claude (API key)" + (d.directors.api && d.directors.api.ok ? "" : " — not available now")]],
+            ((S.prefs && S.prefs.defaults) || {}).director || "local",
+            async (v) => { try { S.prefs = await api("/api/prefs", { body: { defaults: { director: v } } }); toast("Default director saved"); } catch (e) { fail(e); } },
+            { "aria-label": "Default director" })),
         h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Runtime"), h("th", null, "Installed"), h("th", null, "Running"))),
           h("tbody", null, d.models.runtimes.map((r) => h("tr", null, h("td", null, r.name), h("td", null, r.installed ? "yes" : "no"), h("td", null, r.running == null ? "—" : r.running ? "yes" : "no"))))),
         h("table", { class: "t", style: { marginTop: "16px" } }, h("thead", null, h("tr", null, h("th", null, "Model"), h("th", null, "Where"), h("th", { class: "num" }, "Size"))),

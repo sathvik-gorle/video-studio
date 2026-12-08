@@ -28,6 +28,7 @@ import os
 import re
 import stat
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -173,6 +174,9 @@ def tokens_of(usage):
     return sum(g(k) for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
 
 
+_LEDGER_LOCK = threading.Lock()
+
+
 class Ledger:
     """Monthly spend counter in state/writer_usage.json (estimated USD from usage tokens)."""
 
@@ -194,6 +198,10 @@ class Ledger:
         return float(((self.load().get("months") or {}).get(self.month()) or {}).get("usd") or 0.0)
 
     def add(self, model, usage, job=""):
+        with _LEDGER_LOCK:   # the director runs LLM calls in parallel threads: no lost updates
+            return self._add(model, usage, job)
+
+    def _add(self, model, usage, job=""):
         d = self.load()
         m = d.setdefault("months", {}).setdefault(self.month(), {"usd": 0.0, "calls": 0, "tokens": 0, "by_model": {}})
         usd = cost_usd(model, usage)
@@ -301,13 +309,13 @@ class ClaudeWriter:
             self.disabled = reason
         raise Unavailable(reason, fatal)
 
-    def ask(self, job, system_blocks, user, schema, max_tokens=16000, effort=None):
+    def ask(self, job, system_blocks, user, schema, max_tokens=16000, effort=None, model=None):
         ok, why = self.available()
         if not ok:
             raise Unavailable(why)
         if self.run_tokens >= self.cap:
             self._fail(f"per-run token cap reached ({self.run_tokens} of {self.cap} tokens)")
-        model = self.model_for(job)
+        model = model or self.model_for(job)
         system = []
         for text, cache in system_blocks:
             b = {"type": "text", "text": text}

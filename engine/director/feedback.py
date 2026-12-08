@@ -75,7 +75,7 @@ def _director(pd, llm, out, mode):
     d.brief = json.loads(br.read_text())["data"] if br.exists() else {"title": "", "minutes": 0}
     has_pages = bool(list((pd / "sources" / "pages").glob("*.jpg"))) if (pd / "sources" / "pages").exists() else False
     d.has_pages = has_pages
-    d.types = d.cat.allowed(mode, has_pages=has_pages, local=llm.name != "claude")
+    d.types = d.cat.allowed(mode, has_pages=has_pages, local=llm.name not in ("claude", "api"))
     return d
 
 

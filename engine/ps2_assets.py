@@ -30,7 +30,7 @@ def _n(x):
 def wants(spec, visuals):
     """True when any scene3d visual (or the video) asks for the ps2real look, cast or sets."""
     def is_ps2(x):
-        return _n(x) in ("ps2real", "ps2realistic", "realps2", "ps2models", "ps2hd")
+        return _n(x) in ("ps2real", "ps2realistic", "realps2", "ps2models", "ps2hd", "ps2out", "maxim", "ps2maxim", "ps2capture", "ps2cutscene2", "ps2tv")
     if is_ps2(spec.get("look")) or is_ps2(spec.get("castStyle")):
         return True
     for v in visuals:

@@ -871,7 +871,7 @@ def repair_scene(spec, i, rnd):
     return None
 
 
-def make(d, log=print, progress=False, rounds=3):
+def make(d, log=print, progress=False, rounds=3, tag="met-me", sting=True):
     """tts → sting from the real closing-line time → preview (cheap) with up to `rounds` automatic repair rounds for any shot the
     motion / framing gates flag → full make (the rest of make reuses the tts cache).
     -> {"video": path, "failed": [failed QA lines]}; MakeError when a step fails outright."""
@@ -881,11 +881,12 @@ def make(d, log=print, progress=False, rounds=3):
     rc, tail = _run("tts", d, log, progress, env)
     if rc != 0:
         raise MakeError(f"studio tts failed (exit {rc}): {_why(tail)}")
-    sys.path.insert(0, str(ENGINE))
-    import music_sting
-    st, total = music_sting.closing_start(d)
-    music_sting.write_wav(d / STING_FILE, music_sting.synth_sting(total, st))
-    log(f"[met-me] sting at {st:.2f}s of {total:.2f}s")
+    if sting:   # (ps2cutscene's audio profile brings its own bed instead)
+        sys.path.insert(0, str(ENGINE))
+        import music_sting
+        st, total = music_sting.closing_start(d)
+        music_sting.write_wav(d / STING_FILE, music_sting.synth_sting(total, st))
+        log(f"[{tag}] sting at {st:.2f}s of {total:.2f}s")
     tries = {}
     for rnd in range(rounds + 1):
         rc, tail = _run("preview", d, lambda m: None, False, env)
@@ -894,10 +895,10 @@ def make(d, log=print, progress=False, rounds=3):
         bad = flagged_scenes(d)
         if not bad:
             if rnd:
-                log(f"[met-me] preview clean after {rnd} repair round(s)")
+                log(f"[{tag}] preview clean after {rnd} repair round(s)")
             break
         if rnd == rounds:
-            log(f"[met-me] ⚠ {len(bad)} scene(s) still flagged after {rounds} repair rounds: " + "; ".join(r[0] for r in bad.values())[:300])
+            log(f"[{tag}] ⚠ {len(bad)} scene(s) still flagged after {rounds} repair rounds: " + "; ".join(r[0] for r in bad.values())[:300])
             break
         spec = json.loads((d / "video.json").read_text())
         for i, why in sorted(bad.items()):
@@ -909,7 +910,7 @@ def make(d, log=print, progress=False, rounds=3):
                 what = repair_scene(spec, i, k)
                 k += 1
             tries[i] = k
-            log(f"[met-me] repair round {rnd + 1}: scene {i + 1} ({why[0]}) -> " + (what or "no alternative left"))
+            log(f"[{tag}] repair round {rnd + 1}: scene {i + 1} ({why[0]}) -> " + (what or "no alternative left"))
         (d / "video.json").write_text(json.dumps(spec, indent=2))
     rc, tail = _run("make", d, log, progress, env)
     outs = sorted((d / "out").glob("*.mp4"), key=lambda f: f.stat().st_mtime)

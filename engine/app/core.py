@@ -502,8 +502,42 @@ def directors():
     return {
         "auto_installed": auto,
         "local": {"ok": local_ok and auto, "note": local_note if auto else "studio auto not installed yet"},
-        "claude": {"ok": bool(claude) and auto, "note": ("claude CLI found" if claude else "claude CLI not found") if auto else "studio auto not installed yet"},
+        "claude": {"ok": bool(claude) and auto, "note": ("uses your Claude Code login (claude CLI found)" if claude else "needs the claude CLI with a Claude Code login (not found)") if auto else "studio auto not installed yet"},
+        "api": api_director(auto),
     }
+
+
+def _writer_module():
+    """director/claude_writer.py loaded by path (stdlib only at import; the SDK is never imported here)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_studio_claude_writer", ENGINE / "director" / "claude_writer.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def api_director(auto=True):
+    """The "Claude (API key)" director (`--llm api`): ok only when a key is found and the monthly budget is not used up.
+    The note says "key found · $X of $Y used this month" or why it is off; the key itself is never read into the result."""
+    if not auto:
+        return {"ok": False, "note": "studio auto not installed yet"}
+    try:
+        cw = _writer_module()
+        key, _src, problem = cw.find_key()
+        found = bool(key)
+        del key
+        s = cw.settings()
+        spent, budget = cw.Ledger().spent(), float(s["monthly_budget_usd"])
+    except Exception as e:
+        return {"ok": False, "note": f"key check failed ({type(e).__name__})"}
+    usage = f"${spent:.2f} of ${budget:.2f} used this month"
+    if not found:
+        ok, note = False, problem or "no API key"
+    elif spent >= budget:
+        ok, note = False, f"monthly budget reached · {usage}"
+    else:
+        ok, note = True, f"key found · {usage}"
+    return {"ok": ok, "note": KEY_LIKE_RE.sub("sk-ant-…", note)[:200], "spent": round(spent, 2), "budget": round(budget, 2)}
 
 
 _presets_cache = {"key": None, "list": []}

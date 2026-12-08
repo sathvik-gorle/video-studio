@@ -98,7 +98,7 @@ A `<project>` is a folder name under `~/VideoStudio/projects` or a path. Long co
 
 ```
 studio auto "<prompt>" [--sources F…] [--mode lecture|paper|slides|explainer|short] [--minutes M | --seconds S]
-            [--llm local|claude|openai|auto] [--project NAME] [--style <short preset>] [--depth overview|standard|deep]
+            [--llm local|claude|api|openai|auto] [--project NAME] [--style <short preset>] [--depth overview|standard|deep]
             [--pace calm|steady|lively|fast] [--density low|medium|high] [--theme T] [--voice V] [--speed X]
             [--music calm|focus|upbeat|tense|epic|wonder|none] [--accent #rrggbb] [--captions on|off] [--no-captions]
             [--caption-style S] [--bg B] [--font F] [--transition T] [--visual-bias types] [--instructions "…"]
@@ -108,6 +108,7 @@ studio auto "<prompt>" [--sources F…] [--mode lecture|paper|slides|explainer|s
 - **Stages** (resume with `--from`): `pack brief digest plan outline script verify visuals spec tts balance preview make`.
 - **Output:** progress lines, then `[[done]] {"project":…,"video":…}`.
 - **`--llm auto`** (the default unless `prefs.json` says otherwise) uses Claude when the `claude` CLI is logged in, else Ollama, else an OpenAI-compatible server.
+- **`--llm api`** (alias `claude-api`) directs any video type through the Anthropic API with your own key (env `ANTHROPIC_API_KEY` or `~/VideoStudio/secrets/anthropic_api_key`, set with `python -m director.claude_writer --set-key`). Models: `claude-opus-5-5` (strong) and `claude-haiku-5-5` (fast), overridable with `llm.api_strong` / `llm.api_fast`. Every call is added to `state/writer_usage.json` and counts toward `writer.monthly_budget_usd` ($40 default) and `writer.run_token_cap`. With no key, a rejected key (401/403), the budget or the cap reached, it prints `Claude API unavailable (<reason>), using local model` and carries on locally. `auto` never selects it; it is used only with `--llm api`, `llm.backend: "api"`, or the app's "Claude (API key)" card / default director.
 
 ## 4. A project folder
 

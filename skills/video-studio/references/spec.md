@@ -426,3 +426,39 @@ All designs are original: no brands, logos or crests.
   - invented first names;
   - no brands or real people;
   - the X is never an ethnicity, religion, nationality, gender, sexuality or disability.
+
+## PS2 capture look and the ps2-cutscene short (46m-ps2-cutscene.js, director/ps2cutscene.py)
+
+**scene3d fields**
+
+- `"look": "maxim"` (aliases: `ps2out`, `ps2maxim`, `ps2capture`, `ps2tv`): ps2real (46j cast, Gouraud materials) plus a
+  PS2 output path: a ~640-wide internal render, quarter-res bloom and depth of field, a grade, the GS 4x4 ordered dither
+  with 5-bit truncation, a vertical [1/4 1/2 1/4] de-flicker and composite YIQ chroma bleed with luma peaking. Numeric
+  overrides: `expo`, `pSat`, `pGamma`, `pLift`, `peak`, `bloom`, `bloomThr`, `dof`. Deterministic; other looks unchanged.
+- Set `ps2_car_backseat` (aliases `car`, `limo`, `backseat`, …): the rear cabin of an invented chauffeured saloon (two
+  quilted seats with a console between, curved starlit headliner, door panels, framed glass, rear windscreen and parcel
+  shelf, front seat backs). Places: `speaker spot` (left seat), `right seat`, `console`, `window`.
+  `"set": {"kind": "ps2_car_backseat", "sky": "snow"}` swaps the summer mountain road for a snowy one; `"time": "night"`
+  shows passing street lamps instead. In this set the lens is placed by a cabin rig from the shot type: `address` /
+  `medium` = waist-up single from the front-seat position at chest height, `close` = head and shoulders, `full` or two
+  subjects = the diagonal two-shot from the front passenger seat. With the maxim look the seated narrator holds the lens
+  (head and eyes) for the whole line.
+- Seated ps2real people still talk with their hands: the talking clip plays on arms, neck and head; `shrug`, `present`,
+  `point`, `nod`, `wave`, `clap`, `cheer`, `check_watch` play on the upper body of a seated person.
+
+**Video fields**
+
+- `"captionLook": "ps2"` (aliases `maxim`, `phrase`): whole-phrase white semibold cards with a thin dark stroke, two
+  balanced lines, trailing punctuation stripped. Use with `"captionStyle": "subtle"`, `"captionWords": 7`,
+  `"letterbox": "4:3"` and `"captionY": .643` (about 84% down the band).
+
+**ps2-cutscene** (`studio auto "crypto" --mode short --style maxim --premise "crypto" --project <name>`, also
+`--style ps2-cutscene`; or `python -m director.ps2cutscene --demo crypto --out <dir> --make`)
+
+- Script: the X, `me` and a silent `buddy`, `set` (`car` | `lodge`), `hook` (2 lines), `specifics` (3 second-person lines),
+  `twist` (1 line), `laugh` ("Haha."). The closer is always "You met me at a very X time in my life."
+- Four held shots: address (hook) → wide two-shot (specifics) → close-up push (twist + laugh) → address push (closer).
+- Audio: `"audio": "ps2cutscene"` (engine/audio_profiles.py fills voice, pacing, music bed, ducking and loudness).
+- Built-in scripts `crypto` and `marathon`; other X go to the Claude or local writer. met-me's content rules apply, plus a
+  wider demonym list (no "<nationality> guys will tell you …").
+- Format and look measurements: docs/research/maxim-style.md.

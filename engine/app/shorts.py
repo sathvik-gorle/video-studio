@@ -536,10 +536,12 @@ def plan(d, voices_known=None, directors=None, dry=False):
         if not isinstance(v, str) or not VOICE_RE.match(v) or (known and v not in known):
             raise Bad("unknown Kokoro voice")
     llm = d.get("director") or "local"
-    if llm not in ("local", "claude"):
+    if llm not in ("local", "claude", "api"):
         raise Bad("bad director")
     if llm == "claude" and directors is not None and not directors.get("claude", {}).get("ok"):
         raise Bad("Claude isn't available on this Mac")
+    if llm == "api" and directors is not None and not directors.get("api", {}).get("ok"):
+        raise Bad("Claude (API key) isn't available: " + str(directors.get("api", {}).get("note") or "no API key"))
     fast = bool(d.get("fast")) and bool(c["fast"])
 
     common = ["--mode", "short"]
@@ -685,10 +687,12 @@ def plan_director(d, st, c, voices_known=None, directors=None):
     if music is not None and (not isinstance(music, str) or not MUSIC_RE.match(music)):
         raise Bad("bad music mood")
     llm = d.get("director") or "local"
-    if llm not in ("local", "claude"):
+    if llm not in ("local", "claude", "api"):
         raise Bad("bad director")
     if llm == "claude" and directors is not None and not directors.get("claude", {}).get("ok"):
         raise Bad("Claude isn't available on this Mac")
+    if llm == "api" and directors is not None and not directors.get("api", {}).get("ok"):
+        raise Bad("Claude (API key) isn't available: " + str(directors.get("api", {}).get("note") or "no API key"))
     label = topics[0] if topics != ["auto"] else f"{st['name']} short"
     argv = ["auto", _argsafe(label), "--mode", "short", "--style", sid, "--count", str(count)]
     for t in topics:

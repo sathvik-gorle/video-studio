@@ -413,6 +413,16 @@ def dry(x, sr):
     return eq(y, sr, [("hp", 70, 0.707, 0), ("lp", 5200, 0.6, 0), ("peak", 220, 0.9, 1.0)])
 
 
+def maxim(x, sr):
+    """PS2-cutscene ('maxim') dialogue colour, matched to four reference shorts measured in
+    docs/research/maxim-audio.md: the same dull top as `dry` (16 kHz band-limit, soft 5.2 kHz low-pass: 99.9 % of the
+    energy under ~4.5-5.7 kHz), but less low-mid weight and more 1-2 kHz than `dry` (refs: 100-300 Hz -6..-10 dB of
+    the total and 1-2 kHz -8..-13 dB; Kokoro through `dry`: -3.7 and -13.5). No room, crush or saturation: the
+    references show no measurable room on the voice. eq() gains are power, so 1.25 = +2.5 dB, -1.0 = -2 dB."""
+    y = band_limit(x, sr, 16000)
+    return eq(y, sr, [("hp", 80, 0.707, 0), ("peak", 210, 0.8, -1.0), ("peak", 1500, 0.7, 1.25), ("lp", 5200, 0.6, 0)])
+
+
 def clean(x, sr):
     """Gentle polish only (the `*-clean` presets): 70 Hz high-pass, +0.8 dB of body at 180 Hz, -1 dB around 3.2 kHz
     where Kokoro's male voices get edgy, a soft low-pass at 11 kHz (eq() gains are power, so 0.4 here = +0.8 dB).
@@ -420,7 +430,7 @@ def clean(x, sr):
     return eq(x, sr, [("hp", 70, 0.707, 0), ("peak", 180, 0.9, 0.4), ("peak", 3200, 1.2, -0.5), ("lp", 11000, 0.5, 0)])
 
 
-FX = {"clean": clean, "robot": robot, "dry": dry, "radio": radio, "ps2": ps2, "cutscene": cutscene, "npc": npc, "doc": doc, "bro": bro,
+FX = {"clean": clean, "robot": robot, "dry": dry, "maxim": maxim, "radio": radio, "ps2": ps2, "cutscene": cutscene, "npc": npc, "doc": doc, "bro": bro,
       "room": lambda x, sr: room(x, sr)}
 
 
