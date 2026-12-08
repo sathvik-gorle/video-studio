@@ -354,7 +354,7 @@ function ps2rAnimate(Wd, R, t) {
   const ny = R.neck.rotation.y, nx = R.neck.rotation.x, sy = R.spine.rotation.y;
   const turn = (bone, yaw, pitch) => { if (!bone || (Math.abs(yaw) < 1e-4 && Math.abs(pitch) < 1e-4)) return; const q = new T3.Quaternion().setFromAxisAngle(up, yaw).multiply(new T3.Quaternion().setFromAxisAngle(right, pitch)); ps2rRotWorld(T3, bone, q); };
   turn(A.spine2, sy * .8, 0); turn(A.neck, ny * .45, nx * .4); turn(A.head, ny * .55, nx * .6);
-  const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
+  const cam = (typeof S3 === 'object' && S3.curCam) || (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;   // (the lens being rendered now)
   const fs = R.face && R.face.fs;
   // the ps2out (maxim) talk-to-camera format: the seated narrator holds the lens for the whole line, head as well as eyes
   // (the sit and talk clips carry the head down and to the side); off in every other look

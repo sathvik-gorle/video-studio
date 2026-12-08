@@ -45,7 +45,7 @@ if (typeof s3dBiz === 'function') {
 function ps2rLightFrame(Wd, t) {
   const T3 = window.THREE; if (!T3 || !Wd.look || !Wd.look.ps2r) return;
   if (typeof s3CutLightFrame === 'function') s3CutLightFrame(Wd);
-  const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam; if (!cam) return;
+  const cam = (typeof S3 === 'object' && S3.curCam) || (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;   // (the lens being rendered now) if (!cam) return;
   if (!Wd._ps2rFill) { Wd._ps2rFill = new T3.PointLight(new T3.Color('#ffeedd'), 0, 3.2, 2); Wd._ps2rFill.castShadow = false; Wd.scene.add(Wd._ps2rFill); }
   const fl = Wd._ps2rFill, cd = cam.getWorldDirection(new T3.Vector3()); let who = null, best = 1e9;
   for (const c of Wd.chars) {

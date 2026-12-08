@@ -19,7 +19,7 @@ studio auto "<prompt>" [--sources <files…>] [--mode lecture|paper|slides|expla
   |---|---|
   | `--project <name>` | choose the folder name |
   | `--seconds N` | length for shorts |
-  | `--style <preset-id>` | short style (`mathshort`, `duo`, `inkstory`, `text-story` or a low-poly preset such as `town-rule-story`; `--mode short` needs one. Retired styles stop with the replacement's name) |
+  | `--style <preset-id>` | short style (`mathshort`, `duo`, `inkstory`, `met-me`, `ps2-cutscene` or a low-poly preset such as `town-rule-story`; `--mode short` needs one. Retired styles stop with the replacement's name) |
   | `--depth overview\|standard\|deep` | how far to go |
   | `--pace calm\|steady\|lively\|fast` | pacing |
   | `--theme`, `--voice`, `--speed`, `--music` | look and sound |

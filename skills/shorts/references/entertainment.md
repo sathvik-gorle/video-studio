@@ -4,7 +4,7 @@ Distilled from `docs/research/shorts-entertainment.md` and `shorts-entertainment
 
 **The story decides.** Production protects a good premise but never rescues a weak one. Always run the comedy pipeline ([comedy.md](comedy.md)) first.
 
-The kept for-fun styles are the 16 low-poly presets (in `docs/research/lowpoly-presets.json`; pick them by id, e.g. `town-rule-story`, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, `toy-storytime`) and `text-story`:
+The kept for-fun styles are the 16 low-poly presets (in `docs/research/lowpoly-presets.json`; pick them by id, e.g. `town-rule-story`, `cozy-diorama-loop`, `ps2-day-in-the-life`, `lowpoly-ranking`, `toy-storytime`) and the cutscene monologues `met-me` and `ps2-cutscene`. `text-story` was retired on 2026-12-08 (use `met-me`); the row below is kept for old projects:
 
 | Preset | Length | Beats | Engine | Voice | Captions |
 |---|---|---|---|---|---|

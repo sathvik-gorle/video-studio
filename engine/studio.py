@@ -10,6 +10,7 @@
   studio preview <project> [--scenes 1,4] [--chapters 2]   stills + layout checks + contact sheets
   studio render <project> [--workers N] [--chapters 3,4]    frames -> video.mp4 (cached per segment, resumable)
   studio music <project>                synthesize an original music bed (varies per chapter) or none
+  studio music list [--mood M] [--json] | preview <track id> | set <project> --track <id|auto|none> | --mood M | --none
   studio mix <project>                  voice + music + video (+chapters metadata) -> out/<title>.mp4
   studio qa <project>                   verify the final file, sampled contact sheets, report
   studio make <project> [--chapters 3,4] tts -> build -> preview -> render -> music -> mix -> qa
@@ -3732,7 +3733,9 @@ def main(argv=None):
     a = sp.add_parser("transcribe"); a.add_argument("audio")
     a = sp.add_parser("images"); a.add_argument("project"); a.add_argument("query"); a.add_argument("-n", type=int, default=4)
     a = sp.add_parser("tts", parents=[pj]); a.add_argument("project"); a.add_argument("--jobs", type=int, help="parallel synthesis processes")
-    for c in ("music", "mix", "qa"):
+    import music_cli
+    music_cli.add_parser(sp, [pj])
+    for c in ("mix", "qa"):
         a = sp.add_parser(c, parents=[pj]); a.add_argument("project")
     a = sp.add_parser("build", parents=[pj, ps]); a.add_argument("project")
     a = sp.add_parser("trust", help="let this project's current spec run its scripts (void once video.json/chapters change)"); a.add_argument("project")
@@ -3780,7 +3783,7 @@ def main(argv=None):
         _TRUST["flag"] = _TRUST["unsandboxed"] = False
     if getattr(x, "low_power", False):
         os.environ["STUDIO_LOW_POWER"] = "1"
-    if x.cmd in ("tts", "render", "make", "preview", "music", "mix") and low_power():
+    if x.cmd in ("tts", "render", "make", "preview", "music", "mix") and low_power() and not (x.cmd == "music" and x.project in ("list", "preview")):
         os.environ["STUDIO_LOW_POWER"] = "1"  # pin the decision for spawned workers
         be_gentle()
         m = machine()
@@ -3805,6 +3808,9 @@ def main(argv=None):
         if x.all and not pj_:
             die("--all needs a project: studio clean <project> --all")
         return cmd_clean(proj_dir(pj_) if pj_ else None, x.older_than, x.dry_run, full=x.all)
+    if x.cmd == "music":  # music <project> | list | preview <id> | set <project> … (engine/music_cli.py)
+        import music_cli
+        return music_cli.run(x, sys.modules[__name__])
     pd = proj_dir(x.project)
     if x.cmd == "status":
         return cmd_status(pd, x.json)
@@ -3820,8 +3826,6 @@ def main(argv=None):
         cmd_build(pd); return cmd_preview(pd, x.scenes, chapters=x.chapters)
     if x.cmd == "render":
         cmd_build(pd); return cmd_render(pd, x.workers, chapters=x.chapters, force=x.force, draft=x.draft)
-    if x.cmd == "music":
-        return cmd_music(pd)
     if x.cmd == "mix":
         return cmd_mix(pd)
     if x.cmd == "qa":

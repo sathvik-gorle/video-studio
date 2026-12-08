@@ -34,8 +34,8 @@ function stateChip(pid, st, { full = false, href = null } = {}) {
 }
 function relNote() {
   if (REL.release.installed) return null;
-  return h("div", { class: "note warn-note" }, h("b", null, "studio release is not installed yet. "),
-    "Prepare, Check and Stats switch on when it is (another part of the studio is being built). Until then the variants below come from ",
+  return h("div", { class: "note warn-note" }, h("b", null, "studio release isn't available. "),
+    "Prepare, Check and Stats need it. Until then the variants below come from ",
     h("code", null, "studio publish meta"), ", and queueing, packs and the calendar work as usual.");
 }
 
@@ -115,6 +115,10 @@ async function pageRelease(tab, a, b) {
     return page;
   }
   page.append(pageHead("05 — Release", "Content Studio", lede), nav);
+  const conns = Object.values((REL.status && REL.status.connections) || {});
+  if (!conns.some((c) => c && c.state === "connected")) page.append(h("div", { class: "note", style: { marginBottom: "18px" } },
+    h("b", null, "Publishing is not connected. "), "No platform account is linked, so nothing uploads from here: Prepare and Check make files on this Mac, and the queue hands you ready-to-post packs. Linking an account is a Terminal step — see ",
+    h("a", { href: "#/release/connections" }, "Connections"), "."));
   const body = h("div");
   page.append(body);
   const fn = { board: relBoard, calendar: relCalendar, connections: relConnections, stats: relStats }[tab];

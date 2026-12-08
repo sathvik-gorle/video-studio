@@ -1710,7 +1710,7 @@ function s3PlanShots(Wd, s) {
     let ang = null; const an = s3n(sh.angle);
     if (an) ang = { front: 0, frontal: 0, side: 75, profile: 80, left: 70, right: -70, back: 180, behind: 180, threequarter: 35, low: 0, high: 0 }[an] ?? (Number.isFinite(+sh.angle) ? +sh.angle : null);
     const o = { t0, t1, type, move, subs, explicitSubj: subj != null, side, ang, low: an === 'low' || low, high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt,
-      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || sh.exact === true || move === 'static', exact: sh.exact === true, still: sh.still === true, text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox };
+      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || sh.exact === true || move === 'static', exact: sh.exact === true, still: sh.still === true, text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox, lock: sh.lock === true };
     if (react) o.react = react;
     out.push(o);
   });
@@ -2388,6 +2388,7 @@ S.scene3d = (root, v, sc, ctx) => {
   function render(t) {
     const cp = ((S3.camAtScene && S3.camAtScene[s.i]) || camAt)(t), tw = Wd.warp ? Wd.warp(t) : t;   // (the registered lens path: what the QA reports read)
     cam.fov = cp.fov; cam.aspect = rAspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.near = .1; cam.far = 400; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    S3.curCam = cam;   // (the lens of the scene being rendered now: per-frame set dressing reads it, never a stale global)
     Wd.chars.forEach(c => { if (c.kind === 'person') s3ApplyPerson(Wd, c, tw, cam); else s3ApplyCreature(Wd, c, tw); });
     Wd.anims.forEach(f => f(tw));
     // moving vehicles never pass right in front of the lens or between it and the subject

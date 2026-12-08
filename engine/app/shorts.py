@@ -10,6 +10,8 @@ element, never shell-parsed, and never starts with "-".
 import json, random, re, shlex, subprocess, threading, time
 from pathlib import Path
 
+import music_choice as MC
+
 from . import core, library
 
 SERIES = core.HOME / "series"
@@ -29,7 +31,7 @@ FB_TAG_LESSONS = {
     "voice": "shorts: the voice didn't fit; try a different Kokoro voice for this style",
 }
 FAMILY_ORDER = {"studio": -1, "lowpoly": 0, "entertainment": 1, "educational": 2}
-FAMILY_LABEL = {"studio": "Studio originals", "lowpoly": "Low-poly", "entertainment": "Chat stories", "educational": "Educational"}
+FAMILY_LABEL = {"studio": "Studio originals", "lowpoly": "Low-poly", "entertainment": "Cutscene monologues", "educational": "Educational"}
 DIRECTOR_STYLES = ("duo", "inkstory", "mathshort")
 NAME_RE = re.compile(r"^[A-Z][a-z]{1,11}$")
 TOPIC_ID_RE = re.compile(r"^[a-z0-9_]{1,40}$")
@@ -51,7 +53,7 @@ def caps():
     fast = next((x for x in ("--fast", "--fast-model", "--quick") if x in f), None)
     prem = "--premise" in f
     return {"installed": installed, "count": "--count" in f, "premise": prem, "topic": "--topic" in f, "format": "--format" in f,
-            "host": "--host" in f and "--sidekick" in f, "music": "--music" in f,
+            "host": "--host" in f and "--sidekick" in f, "music": "--music" in f, "music_track": "--music-track" in f,
             "premise_auto": prem and bool(re.search(r"\bauto\b", help_for("--premise"))),
             "series": "--series" in f, "style": "--style" in f, "look": "--look" in f, "cast": "--cast" in f,
             "seconds": "--seconds" in f, "fast": fast, "llm": "--llm" in f, "instructions": "--instructions" in f,
@@ -126,12 +128,6 @@ def _engine_info():
             ids = None
         _ids.update(key=key, ids=ids, director=director, topics=topics)
         return _ids
-
-
-def engine_style_ids():
-    """The style ids `studio auto --style` accepts (the director's own presets.short_ids()), cached by file mtimes.
-    None if it can't be asked — then every style is offered and the engine has the last word."""
-    return _engine_info()["ids"]
 
 
 def math_topics(series=None):
@@ -492,6 +488,8 @@ def plan(d, voices_known=None, directors=None, dry=False):
         if st.get("director_style"):
             raise Bad(f"{st['name']} isn't available in the engine yet" + (f" ({st['why']})" if st.get("why") else ""))
         raise Bad("the engine doesn't know the low-poly presets yet (waiting on the director update)")
+    if d.get("music_track") not in (None, "") and not MC.style_key(st["id"]):
+        raise Bad("music tracks are for the met-me and PS2 cutscene styles")
     if st.get("director_style"):
         return plan_director(d, st, c, voices_known, directors)
     try:
@@ -559,6 +557,24 @@ def plan(d, voices_known=None, directors=None, dry=False):
         common += ["--series", series]
     if fast:
         common += [c["fast"]]
+    # music (met-me / ps2-cutscene): the form's choice > the style's default in prefs.json > the engine's auto pick
+    mt = d.get("music_track")
+    if MC.style_key(st["id"]) and c.get("music_track"):
+        if mt not in (None, ""):
+            try:
+                mt = MC.check_track(mt if isinstance(mt, str) else "")
+            except MC.Bad as e:
+                raise Bad(str(e))
+        else:
+            mt = MC.pref_default(st["id"], core.load_prefs())
+            try:
+                mt = MC.check_track(mt) if mt else None
+            except MC.Bad:
+                mt = None  # a stale saved default: the engine's auto pick
+        if mt:
+            common += ["--music-track", mt]
+    elif mt not in (None, ""):
+        raise Bad("music tracks are for the met-me and PS2 cutscene styles")
     extra = []
     if look and not c["look"]:
         extra.append(f"Every scene3d scene uses look \"{look}\".")

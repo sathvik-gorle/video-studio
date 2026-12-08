@@ -3039,6 +3039,7 @@ window.__m3d = M3D;
 // Uses the vendored three.js (loaded only when a scene3d exists) with its own WebGL renderer; every frame is drawn
 // into the shared canvas and copied into the scene's own 2D canvas (so cross-fades between shots work).
 const S3 = { renderer: null, err: null, chains: null, mats: new Map(), geos: new Map(), grad: null, cast: new Map(), warned: new Set(), comp: [], shotList: [], events: null };
+window.__S3 = S3;   // (read-only debug handle: camera probes and tests)
 // debug: per-shot composition reports to the console, failures to window.__errors ("debug": true or {"scene3d": true} at video level, or on a visual)
 const S3_DEBUG = !!(SPEC.debug === true || (SPEC.debug && SPEC.debug.scene3d) || (SPEC.scenes || []).some(x => x && x.visual && x.visual.type === 'scene3d' && x.visual.debug));
 const s3warn = m => { if (!S3.warned.has(m)) { S3.warned.add(m); (window.__errors || []).push('scene3d: ' + m); } };
@@ -7878,7 +7879,7 @@ function s3PlanShots(Wd, s) {
     let ang = null; const an = s3n(sh.angle);
     if (an) ang = { front: 0, frontal: 0, side: 75, profile: 80, left: 70, right: -70, back: 180, behind: 180, threequarter: 35, low: 0, high: 0 }[an] ?? (Number.isFinite(+sh.angle) ? +sh.angle : null);
     const o = { t0, t1, type, move, subs, explicitSubj: subj != null, side, ang, low: an === 'low' || low, high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt,
-      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || sh.exact === true || move === 'static', exact: sh.exact === true, still: sh.still === true, text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox };
+      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || sh.exact === true || move === 'static', exact: sh.exact === true, still: sh.still === true, text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox, lock: sh.lock === true };
     if (react) o.react = react;
     out.push(o);
   });
@@ -8556,6 +8557,7 @@ S.scene3d = (root, v, sc, ctx) => {
   function render(t) {
     const cp = ((S3.camAtScene && S3.camAtScene[s.i]) || camAt)(t), tw = Wd.warp ? Wd.warp(t) : t;   // (the registered lens path: what the QA reports read)
     cam.fov = cp.fov; cam.aspect = rAspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.near = .1; cam.far = 400; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    S3.curCam = cam;   // (the lens of the scene being rendered now: per-frame set dressing reads it, never a stale global)
     Wd.chars.forEach(c => { if (c.kind === 'person') s3ApplyPerson(Wd, c, tw, cam); else s3ApplyCreature(Wd, c, tw); });
     Wd.anims.forEach(f => f(tw));
     // moving vehicles never pass right in front of the lens or between it and the subject
@@ -12767,7 +12769,7 @@ function ps2rAnimate(Wd, R, t) {
   const ny = R.neck.rotation.y, nx = R.neck.rotation.x, sy = R.spine.rotation.y;
   const turn = (bone, yaw, pitch) => { if (!bone || (Math.abs(yaw) < 1e-4 && Math.abs(pitch) < 1e-4)) return; const q = new T3.Quaternion().setFromAxisAngle(up, yaw).multiply(new T3.Quaternion().setFromAxisAngle(right, pitch)); ps2rRotWorld(T3, bone, q); };
   turn(A.spine2, sy * .8, 0); turn(A.neck, ny * .45, nx * .4); turn(A.head, ny * .55, nx * .6);
-  const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
+  const cam = (typeof S3 === 'object' && S3.curCam) || (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;   // (the lens being rendered now)
   const fs = R.face && R.face.fs;
   // the ps2out (maxim) talk-to-camera format: the seated narrator holds the lens for the whole line, head as well as eyes
   // (the sit and talk clips carry the head down and to the side); off in every other look
@@ -12880,7 +12882,7 @@ if (typeof s3dBiz === 'function') {
 function ps2rLightFrame(Wd, t) {
   const T3 = window.THREE; if (!T3 || !Wd.look || !Wd.look.ps2r) return;
   if (typeof s3CutLightFrame === 'function') s3CutLightFrame(Wd);
-  const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam; if (!cam) return;
+  const cam = (typeof S3 === 'object' && S3.curCam) || (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;   // (the lens being rendered now) if (!cam) return;
   if (!Wd._ps2rFill) { Wd._ps2rFill = new T3.PointLight(new T3.Color('#ffeedd'), 0, 3.2, 2); Wd._ps2rFill.castShadow = false; Wd.scene.add(Wd._ps2rFill); }
   const fl = Wd._ps2rFill, cd = cam.getWorldDirection(new T3.Vector3()); let who = null, best = 1e9;
   for (const c of Wd.chars) {
@@ -13143,9 +13145,14 @@ void main() {
   for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) { float w = ( x == 0 ? 2.0 : 1.0 ) * ( y == 0 ? 2.0 : 1.0 ); q += texture2D( tQ, vUv + vec2( float( x ), float( y ) ) * uTexelQ * 1.5 ).rgb * w; wt += w; }
   q /= wt;
   if ( uDof > 0.0 ) {
-    float d = texture2D( tD, vUv ).r, z = ( uNear * uFar ) / ( uFar - ( uFar - uNear ) * d );
-    float coc = clamp( ( z - uFocus * 1.15 ) / ( uFocus * 1.3 ), 0.0, 1.0 ) * uDof;
-    col = mix( col, q, coc );
+    // the blur radius is the smallest over the blur's own taps: a background pixel next to an in-focus figure stays sharp,
+    // so the quarter-res blur never smears the figure's colours out into a bright halo around its silhouette
+    float coc = 1.0;
+    for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+      float d = texture2D( tD, vUv + vec2( float( x ), float( y ) ) * uTexelQ * 2.0 ).r, z = ( uNear * uFar ) / ( uFar - ( uFar - uNear ) * d );
+      coc = min( coc, clamp( ( z - uFocus * 1.15 ) / ( uFocus * 1.3 ), 0.0, 1.0 ) );
+    }
+    col = mix( col, q, coc * uDof );
   }
   if ( uBloom > 0.0 ) col += max( q - vec3( uThr ), 0.0 ) * uBloom;
   col *= uExpo;
@@ -13454,7 +13461,10 @@ if (typeof S3SET_BUILD === 'object') {
 function ps2oCabRig(Wd, sh, t, aspect) {
   const T3 = Wd.T3, rm = Wd.cabin, cs = (sh.subs || []).filter(x => x.c).map(x => x.c);
   const hero = cs[0] || Wd.hero; if (!hero) return null;
-  const tw = Wd.warp ? Wd.warp(t) : t, dur = Math.max(.5, sh.t1 - sh.t0), u = clamp((t - sh.t0) / dur), e = lerp(u, E.inOutSine(u), .5);
+  // "lock": a locked-off lens for the whole shot (the head is sampled once, no creep), so a keyframe repaint can be carried
+  // through the shot by optical flow (engine/neural); without it the lens follows the head and creeps, as the reference does
+  const lk = sh.lock === true, tq = lk ? Math.min(sh.t1, sh.t0 + .3) : t;
+  const tw = Wd.warp ? Wd.warp(tq) : tq, dur = Math.max(.5, sh.t1 - sh.t0), u = lk ? .5 : clamp((t - sh.t0) / dur), e = lerp(u, E.inOutSine(u), .5);
   const hp = c => { const q = s3dSubjPt(c, tw); return new T3.Vector3(q.head[0], q.head[1], q.head[2]); };
   const H = hp(hero), sg = H.x < 0 ? 1 : -1, fwd = new T3.Vector3(Math.sin(s3dSubjPt(hero, tw).yaw || 0), 0, Math.cos(s3dSubjPt(hero, tw).yaw || 0));
   const push = sh.move === 'push' || sh.move === 'pushin' || sh.move === 'push_in', drift = sh.move === 'drift', zm = s3num(sh.zoom, 1) || 1;
@@ -13532,7 +13542,9 @@ function ps2oCabFrame(Wd, t) {
     Wd.scene.traverse(o => { if (o.isMesh && o.userData && o.userData.headliner) o.castShadow = false; });
     rm.faceKey = new T3.PointLight(new T3.Color(rm.night ? '#ffe0bc' : '#fff4e6'), 0, 1.9, 2); rm.faceKey.castShadow = false; Wd.scene.add(rm.faceKey);
   }
-  const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
+  // the lens of the scene being rendered (S3.curCam, set by 46d's render): after a cut the outgoing scene still renders for
+  // its transition tail first, and a global last-camera then hid the wrong front seat for half a second
+  const cam = (typeof S3 === 'object' && S3.curCam) || (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
   const hero = Wd.hero;
   if (rm.faceKey && hero) {
     const q = s3dSubjPt(hero, Wd.warp ? Wd.warp(t) : t), sg = q.head[0] < 0 ? -1 : 1;   // the window is on the hero's own side

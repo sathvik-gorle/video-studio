@@ -19,7 +19,7 @@ import hmac, http.server, json, mimetypes, os, re, secrets, shutil, socket, subp
 import urllib.parse
 from pathlib import Path
 
-from . import content, core, library, longform, shorts
+from . import content, core, library, longform, music, shorts
 from .jobs import Jobs
 from .samples import StyleFrames, ThemeFrames, Voices, style_spec
 
@@ -348,7 +348,12 @@ def r_project(h, q, slug):
     d = library.detail(slug, h.app.running_projects())
     d["jobs"] = [j for j in h.app.jobs.list() if j.get("project") == slug][:8]
     pd = core.project_path(slug)
-    d.update(longform.extras(pd, core.read_json(pd / "video.json", {}) or {}))
+    spec = core.read_json(pd / "video.json", {}) or {}
+    d.update(longform.extras(pd, spec))
+    try:
+        d["music"] = music.project_info(pd, spec)
+    except Exception:  # the music panel is optional
+        d["music"] = None
     return d
 
 
@@ -465,6 +470,16 @@ def r_voice_sample(h, q):
 
 def r_lessons(h, q):
     return core.lessons()
+
+
+# ---------------------------------------------------------------------- music library (GET)
+def r_music(h, q):
+    return music.state()
+
+
+def r_music_preview(h, q, tid):
+    """A track preview (m4a). Only files inside the music library folder are ever served (music.preview_file)."""
+    h.send_file(music.preview_file(tid), cache=True)
 
 
 def r_system(h, q):
@@ -664,6 +679,8 @@ GET_ROUTES = [
     (re.compile(r"^/api/voices$"), r_voices),
     (re.compile(r"^/api/voices/sample$"), r_voice_sample),
     (re.compile(r"^/api/lessons$"), r_lessons),
+    (re.compile(r"^/api/music$"), r_music),
+    (re.compile(r"^/api/music/preview/([^/]+)$"), r_music_preview),
     (re.compile(r"^/api/system$"), r_system),
     (re.compile(r"^/api/drafts/([a-z0-9\-]+)$"), r_draft),
     (re.compile(r"^/api/commands/([a-z]+)$"), r_command_help),
@@ -673,6 +690,7 @@ GET_ROUTES = [
 # ====================================================================== POST routes
 def p_prefs(h, q):
     d = h._json_body()
+    d.pop("music", None)  # music defaults are validated by their own route (/api/music/default)
     if isinstance(d.get("defaults"), dict) and "director" in d["defaults"] and d["defaults"]["director"] not in ("local", "claude", "api"):
         raise HTTPError(400, "bad director")
     return core.save_prefs(d)
@@ -896,7 +914,7 @@ def p_jobs_plan(h, q):
 def p_new_job(h, q):
     d = h._json_body()
     if "auto" not in core.commands(refresh=True):
-        raise HTTPError(409, "studio auto is not installed yet — the local director is still being built. "
+        raise HTTPError(409, "studio auto isn't available (run the doctor on the System page). "
                              "You can still re-render existing projects from the Library.")
     jobs = []
     for argv, project, title, mode in plan_jobs(d, _job_projects(h)):
@@ -1417,6 +1435,33 @@ def p_item_retry(h, q, jid, idx):
     return nj
 
 
+def p_music_default(h, q):
+    d = h._json_body()
+    try:
+        return {"defaults": music.set_default(d.get("style"), d.get("track"))}
+    except ValueError as e:
+        raise HTTPError(400, str(e))
+
+
+def p_project_music(h, q, slug):
+    """Change a finished project's music: `studio music set` (music -> mix -> qa; picture and voice caches reused)."""
+    pd = core.project_path(slug)
+    a = h.app
+    if a.jobs.running_for(slug):
+        raise HTTPError(409, "a job for this project is already queued or running")
+    if not (pd / "render" / "video.mp4").exists():
+        raise HTTPError(409, "this project has no rendered picture yet; re-render it first")
+    try:
+        args = music.set_args(slug, h._json_body())
+    except ValueError as e:
+        raise HTTPError(400, str(e))
+    if "--progress-json" in core.flags("music")["flags"]:
+        args.append("--progress-json")
+    spec = core.read_json(pd / "video.json", {}) or {}
+    return a.jobs.create("music", core.studio_argv(*args), "Change music · " + (spec.get("title") or slug),
+                         mode=library.mode_of(pd, spec, library.get_meta(slug)), project=slug)
+
+
 def p_shorts_prefs(h, q):
     d = h._json_body()
     if not isinstance(d.get("fast"), bool):
@@ -1475,6 +1520,8 @@ POST_ROUTES = [
     (re.compile(r"^/api/shorts/prefs$"), p_shorts_prefs),
     (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/items/([0-9]{1,2})/retry$"), p_item_retry),
     (re.compile(r"^/api/prefs$"), p_prefs),
+    (re.compile(r"^/api/music/default$"), p_music_default),
+    (re.compile(r"^/api/projects/([^/]+)/music$"), p_project_music),
     (re.compile(r"^/api/jobs$"), p_new_job),
     (re.compile(r"^/api/jobs/plan$"), p_jobs_plan),
     (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/(cancel|resume|delete)$"), p_job_action),

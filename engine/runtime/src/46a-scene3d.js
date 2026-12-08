@@ -8,6 +8,7 @@
 // Uses the vendored three.js (loaded only when a scene3d exists) with its own WebGL renderer; every frame is drawn
 // into the shared canvas and copied into the scene's own 2D canvas (so cross-fades between shots work).
 const S3 = { renderer: null, err: null, chains: null, mats: new Map(), geos: new Map(), grad: null, cast: new Map(), warned: new Set(), comp: [], shotList: [], events: null };
+window.__S3 = S3;   // (read-only debug handle: camera probes and tests)
 // debug: per-shot composition reports to the console, failures to window.__errors ("debug": true or {"scene3d": true} at video level, or on a visual)
 const S3_DEBUG = !!(SPEC.debug === true || (SPEC.debug && SPEC.debug.scene3d) || (SPEC.scenes || []).some(x => x && x.visual && x.visual.type === 'scene3d' && x.visual.debug));
 const s3warn = m => { if (!S3.warned.has(m)) { S3.warned.add(m); (window.__errors || []).push('scene3d: ' + m); } };

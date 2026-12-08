@@ -33,6 +33,7 @@ A Claude Code plugin and a Mac app that turn a topic, class notes, a research pa
 - **Narration:** Kokoro, a local text-to-speech voice, plus an optional slower, more natural local voice (Qwen3-TTS). No paid voice service.
 - **Visuals:** an HTML runtime with about 40 visual types, including equations, plots, code traces, Manim clips, 3D models and low-poly 3D scenes.
 - **Finishing:** captions and an original music bed are added, and every render goes through an automatic QA check.
+- **Music choice:** the cutscene shorts (`met-me`, `ps2-cutscene`) draw from a local library of slowed + reverb beds and CC0 tracks. Browse and play them on the app's Music page (set a default per style there), or use `studio music list`, `studio auto … --music-track <id>`, and `studio music set <project> --track <id>` to swap the music of a finished video without re-rendering its frames.
 
 **Who directs.** When Claude Code is available, Claude is the director: it plans, writes the script, picks the visuals, looks at the frames, fixes them and renders. When Claude Code is not available, a local model (through Ollama) runs the same pipeline with `studio auto`. Your feedback is stored once and used by both.
 

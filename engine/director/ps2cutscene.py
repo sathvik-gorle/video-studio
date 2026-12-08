@@ -363,6 +363,10 @@ def cmd_auto(args, say=print, fail=None, projects=None, llm_backend=None, projec
         spec = make_spec(script, 7, look=FALLBACK_LOOK if why_ps2 else LOOK)
     except ValueError as e:
         fail(f"{STYLE}: script rejected: {e}")
+    if getattr(args, "look", None) == "maxim-ai":   # the optional AI-look stage (engine/neural): metme.make runs it after the render
+        import neural
+        neural.enable(spec, 7)
+        say(f"[{STYLE}] AI look on (engine/neural): " + (neural.status() or "installed"))
     say(f"[{STYLE}] script: " + " / ".join(s["say"] for s in spec["scenes"]))
     projects = Path(projects or (Path.home() / "VideoStudio" / "projects"))
     slug = re.sub(r"[^a-z0-9]+", "-", x.lower()).strip("-") or "x"
@@ -394,6 +398,7 @@ def main(argv=None):
     ap.add_argument("--make", action="store_true", help="also run studio tts, preview repair and make")
     ap.add_argument("--prompt", metavar="X", help="print the writer prompt for an X")
     ap.add_argument("--seed", type=int, default=7)
+    ap.add_argument("--neural", action="store_true", help="turn on the optional AI-look stage (engine/neural; off by default)")
     a = ap.parse_args(argv)
     if a.prompt:
         why = check_x(a.prompt)
@@ -411,6 +416,11 @@ def main(argv=None):
     except ValueError as e:
         print(f"script rejected: {e}", file=sys.stderr)
         return 2
+    if a.neural:
+        if str(M.ENGINE) not in sys.path:
+            sys.path.insert(0, str(M.ENGINE))
+        import neural
+        neural.enable(spec, a.seed)
     if not a.out:
         print(json.dumps(spec, indent=2))
         return 0

@@ -229,6 +229,7 @@ details.qa pre { font: 12px/1.5 var(--mono); white-space: pre-wrap; background: 
 .vtools { display: grid; grid-template-columns: 1fr 220px; gap: 18px; align-items: end; margin-bottom: 22px; }
 .vgroup { margin-bottom: 26px; }
 .vlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 24px; border-top: 1px solid var(--line); }
+.vlist.wide { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
 .vrow { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .vrow .vn { font-weight: 600; } .vrow .vi { font: 11.5px var(--mono); color: var(--muted); }
 .vrow .vc { font-size: 12px; color: var(--muted); }

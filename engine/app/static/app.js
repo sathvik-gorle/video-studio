@@ -61,7 +61,7 @@ const MODES = [
   { id: "paper", label: "Paper explainer", desc: "A research paper into an animated, intuitive walkthrough.", len: "10–20 min" },
   { id: "slides", label: "Slides → video", desc: "A deck narrated slide by slide, with motion.", len: "Auto · fits the deck" },
   { id: "explainer", label: "Explainer", desc: "Any topic, researched and explained clearly.", len: "5–15 min" },
-  { id: "short", label: "Short", desc: "Vertical: ink stories, duo explainers, animated math, low-poly comedy, chat stories.", len: "10–120 s" },
+  { id: "short", label: "Short", desc: "Vertical: ink stories, duo explainers, animated math, low-poly comedy, cutscene monologues.", len: "10–120 s" },
 ];
 const MODE_LABEL = Object.fromEntries(MODES.map((m) => [m.id, m.label]));
 const MOODS = ["calm", "focus", "upbeat", "tense", "epic", "wonder", "none"];
@@ -120,7 +120,7 @@ function confirmDlg({ title, body, ok = "Confirm", danger = false, typeToConfirm
 }
 function showHelp() {
   const d = $("#dlg");
-  const keys = [["H N F E R", "Make: Home, Long-form, Shorts, Series, Release"], ["L K", "Library, Learned"], ["D V P S", "Setup: Designs, Voices, Presets, System"], ["/", "Search the library"], ["⌘ Enter", "Make the video (Long-form)"],
+  const keys = [["H N F E R", "Make: Home, Long-form, Shorts, Series, Release"], ["L K", "Library, Learned"], ["D V U P S", "Setup: Designs, Voices, Music, Presets, System"], ["/", "Search the library"], ["⌘ Enter", "Make the video (Long-form)"],
     ["J / K", "Move through the library"], ["Enter", "Open the focused item"], ["M", "Add a feedback note at the current time (player)"], ["← / →", "Seek 5 s (player)"],
     ["Space", "Play / pause (player)"], ["T", "Switch light / dark"], ["?", "This help"], ["Esc", "Close dialogs, leave a field"]];
   put(d, h("h2", null, "Keyboard"), h("dl", { class: "keys" }, keys.map(([k, v]) => [h("dt", null, h("kbd", null, k)), h("dd", null, v)])),
@@ -131,7 +131,7 @@ function showHelp() {
 /* ------------------------------------------------------------------ router */
 let cleanups = [];
 function onLeave(fn) { cleanups.push(fn); }
-const ROUTES = { home: pageHome, shorts: pageShorts, series: pageSeries, release: pageRelease, batch: pageBatch, new: pageNew, job: pageJob, library: pageLibrary, p: pageProject, designs: pageDesigns, voices: pageVoices, presets: pagePresets, learned: pageLearned, system: pageSystem };
+const ROUTES = { home: pageHome, shorts: pageShorts, series: pageSeries, release: pageRelease, batch: pageBatch, new: pageNew, job: pageJob, library: pageLibrary, p: pageProject, designs: pageDesigns, voices: pageVoices, music: pageMusic, presets: pagePresets, learned: pageLearned, system: pageSystem };
 async function route() {
   cleanups.forEach((f) => { try { f(); } catch (e) { /* */ } });
   cleanups = [];
@@ -209,6 +209,36 @@ function voiceOptions() {
 }
 async function ensureVoices() { if (!S.voices) S.voices = await api("/api/voices"); }
 
+/* ------------------------------------------------------------------ music previews (shared: Music page, shorts form, project) */
+async function ensureMusic(force) { if (!S.music || force) S.music = await api("/api/music"); return S.music; }
+function playMusic(btn, id) {
+  if (curAudio) { curAudio.pause(); curBtn && (curBtn.classList.remove("playing", "loading"), put(curBtn, svgPlay())); if (curBtn === btn) { curAudio = curBtn = null; return; } }
+  if (!id) return;
+  const a = new Audio("/api/music/preview/" + encodeURIComponent(id));
+  curAudio = a; curBtn = btn;
+  btn.classList.add("loading");
+  a.addEventListener("playing", () => { btn.classList.remove("loading"); btn.classList.add("playing"); put(btn, svgStop()); });
+  const end = () => { btn.classList.remove("playing", "loading"); put(btn, svgPlay()); if (curAudio === a) curAudio = curBtn = null; };
+  a.addEventListener("ended", end);
+  a.addEventListener("error", () => { end(); toast("Couldn't load that music preview", true); });
+  a.play().catch(() => {});
+}
+function musicPlayBtn(getId, label) {
+  const b = h("button", { class: "play", type: "button", "aria-label": label || "Play preview" }, svgPlay());
+  b.onclick = () => { const id = getId(); if (!id || id === "auto" || id === "none") return toast("Pick a track to hear it"); playMusic(b, id); };
+  return b;
+}
+const fmtLen = (s) => s ? fmtT(s) : "—";
+/** [[value, label]] for a music select: default (prefs or auto), auto, none, then every accepted track by mood. */
+function musicOptions(M, styleKey, withDefault = true) {
+  const name = (id) => { for (const m of M.moods) { const t = m.tracks.find((x) => x.id === id); if (t) return `${t.title} (${t.kind})`; } return id; };
+  const def = (M.defaults || {})[styleKey] || "auto";
+  const opts = withDefault ? [["", `Default — ${def === "auto" ? "auto pick" : def === "none" ? "no music" : name(def)}`]] : [];
+  opts.push(["auto", "Auto pick (deterministic per video)"], ["none", "No music"]);
+  for (const m of M.moods) for (const t of m.tracks.filter((x) => x.accepted && x.present)) opts.push([t.id, `${m.id} · ${t.title} · ${t.kind} · ${fmtLen(t.duration)}`]);
+  return opts;
+}
+
 /* ------------------------------------------------------------------ rail: running jobs */
 async function pollJobs() {
   try {
@@ -261,7 +291,7 @@ async function pageNew() {
   const auto = has("auto");
   page.append(pageHead("02 — Long-form", "Long-form video", "Class reviews, paper explainers, slide walkthroughs and explainers. Hand over the material; the length comes from what is in it."));
   if (!auto) page.append(h("div", { class: "note", style: { marginBottom: "22px" } },
-    h("b", null, "studio auto is not installed yet. "), "The one-shot pipeline (local or Claude director) is still being built. You can set everything up here and save it as a preset; ",
+    h("b", null, "studio auto isn't available. "), "Run the doctor on the System page to see why. You can still set everything up here and save it as a preset; ",
     h("a", { href: "#/library" }, "existing projects"), " can already be re-rendered from the Library."));
 
   const left = h("div"), right = h("aside", { class: "summary" });
@@ -473,7 +503,7 @@ async function pageNew() {
         h("div", null, h("label", { class: "f" }, "Depth"), seg(["overview", "standard", "deep"], F.depth, (v) => { F.depth = v; F.analysis && F.analysis.status === "done" && (F.analysis = null); rerender(); }, "Depth")),
         h("div", null, h("label", { class: "f" }, "Pace"), seg(PACES, F.pacing, (v) => { F.pacing = v; rerender(); }, "Pace")),
         h("div", null, h("label", { class: "f" }, "On-screen text"), seg(DENSITIES, F.density, (v) => { F.density = v; rerender(); }, "Density"))),
-        h("div", { style: { gridColumn: "2" } }, h("label", { class: "f" }, "Favour these visuals"), chips(F.mode === "short" ? BIAS.concat([["chat", "chat / text story"]]) : BIAS, F.visual_bias, (v) => { F.visual_bias = v; saveDraft(F); renderSummary(); }))),
+        h("div", { style: { gridColumn: "2" } }, h("label", { class: "f" }, "Favour these visuals"), chips(F.mode === "short" ? BIAS.concat([["chat", "chat screens"]]) : BIAS, F.visual_bias, (v) => { F.visual_bias = v; saveDraft(F); renderSummary(); }))),
       h("section", { class: "sect" }, h("h3", null, "Look"), h("div", null,
         h("div", { class: "grid2" },
           h("div", null, h("label", { class: "f" }, "Theme ", h("a", { href: "#/designs", class: "muted small" }, "open design picker →")), selectEl(themes, F.theme, (v) => { F.theme = v; rerender(); }, { "aria-label": "Theme" })),
@@ -871,6 +901,7 @@ async function pageProject(slug) {
     right.append(h("section", { class: "panel" }, h("h2", null, "Revise this video"), rv, h("div", { class: "row", style: { marginTop: "8px" } },
       h("button", { class: "btn", type: "button", onclick: async () => { try { const j = await api(`/api/projects/${encodeURIComponent(slug)}/revise`, { body: { text: rv.value } }); location.hash = "#/job/" + j.id; } catch (e) { fail(e); } } }, "Start revision"))));
   }
+  if (p.music) right.append(musicPanel(slug, p));
   right.append(h("section", { class: "panel" }, h("h2", null, "Files"), p.files.length ? h("ul", { class: "files" }, p.files.map((f) => h("li", null,
     h("a", { href: f.url + (f.url.startsWith("/files/") ? "?dl=1" : ""), download: "" }, f.label), h("span", { class: "sz" }, f.size != null ? fmtBytes(f.size) : "zip")))) : h("p", { class: "muted small" }, "Nothing rendered yet.")));
   if ((p.feedback || []).length) right.append(h("section", { class: "panel" }, h("h2", null, "Earlier feedback"), p.feedback.slice().reverse().map((f) => h("div", { class: "small", style: { borderBottom: "1px solid var(--line)", padding: "6px 0" } },
@@ -895,6 +926,32 @@ async function pageProject(slug) {
   document.addEventListener("keydown", key);
   onLeave(() => { document.removeEventListener("keydown", key); video && video.pause(); });
   return page;
+}
+
+/** Project page: what the video plays now, and "Change music" (`studio music set`: music -> mix -> QA, no re-render). */
+function musicPanel(slug, p) {
+  const m = p.music;
+  const box = h("section", { class: "panel" }, h("h2", null, "Music"));
+  box.append(h("p", { class: "small", style: { marginTop: "-6px" } }, m.off ? "No music." : m.track ? `Plays ${m.track}.` : `Plays ${m.describe}.`,
+    m.credit ? h("span", { class: "muted" }, " " + m.credit) : null));
+  if (!m.can_change) { box.append(h("p", { class: "small muted", style: { marginBottom: 0 } }, "Render the video first; then the music can be swapped here without re-rendering the picture.")); return box; }
+  const ctl = h("div");
+  box.append(ctl);
+  ensureMusic().then((M) => {
+    const opts = [["none", "No music"]];
+    if (M.moods.some((x) => x.tracks.length)) opts.push(...musicOptions(M, m.style_key, false).filter(([v]) => v !== "none").map(([v, l]) => [v === "auto" ? "mood:auto" : "track:" + v, v === "auto" ? "Library — auto pick" : "Library — " + l]));
+    if (!m.style_key) opts.push(...(M.engine_moods || []).filter((x) => x !== "sting").map((x) => ["mood:" + x, "Synth bed — " + x]));
+    let val = m.off ? "none" : m.track ? "track:" + m.track : opts[1] ? opts[1][0] : "none";
+    const sel = selectEl(opts, val, (v) => (val = v), { "aria-label": "New music" });
+    const go = h("button", { class: "btn", type: "button", disabled: p.status === "rendering", onclick: async () => {
+      const body = val === "none" ? { none: true } : val.startsWith("track:") ? { track: val.slice(6) } : val === "mood:auto" ? { track: "auto" } : { mood: val.slice(5) };
+      go.disabled = true;
+      try { const j = await api(`/api/projects/${encodeURIComponent(slug)}/music`, { body }); toast("Changing the music — the picture is reused"); location.hash = "#/job/" + j.id; } catch (e) { fail(e); go.disabled = false; }
+    } }, "Change music");
+    put(ctl, h("div", { class: "voice-line" }, musicPlayBtn(() => (val.startsWith("track:") ? val.slice(6) : null), "Play the selected track"), sel),
+      h("div", { class: "row", style: { marginTop: "8px" } }, go, h("span", { class: "tiny muted" }, "Re-mixes only: about 10–20 s. ", h("a", { href: "#/music" }, "All tracks →"))));
+  }).catch(() => put(ctl, h("p", { class: "small muted" }, "The music library couldn't be read.")));
+  return box;
 }
 
 /* ================================================================== 03 DESIGNS */
@@ -1067,17 +1124,74 @@ async function pageVoices() {
   return page;
 }
 
+/* ================================================================== MUSIC */
+async function pageMusic() {
+  const M = await ensureMusic(true);
+  const page = h("div", { class: "page", "data-title": "Music" });
+  page.append(pageHead("10 — Music", "Music", "The music library behind the cutscene shorts (met-me and the PS2 cutscene monologue): original synth beds and CC0 tracks, slowed + reverb. Press play for a 25 s preview."));
+  const total = M.moods.reduce((n, m) => n + m.tracks.length, 0);
+  if (!total) {
+    page.append(h("div", { class: "empty" }, h("p", { style: { marginTop: 0 } }, "The music library is empty, so cutscene shorts use the built-in synth bed."),
+      h("p", { class: "small muted", style: { marginBottom: 0 } }, "Build original beds in a terminal: ", h("code", null, "python engine/music_library.py build --mood cutscene --source synth"), ` (library: ${M.library})`)));
+    return page;
+  }
+  // per-style defaults (prefs.json music.default)
+  const defBox = h("div", { class: "row", style: { gap: "18px", flexWrap: "wrap" } });
+  const drawDefaults = () => put(defBox, M.styles.map((st) => {
+    const cur = (M.defaults || {})[st.id] || "auto";
+    return h("div", { class: "field", style: { minWidth: "280px", flex: "1", margin: 0 } }, h("label", { class: "f" }, st.name),
+      h("div", { class: "voice-line" }, musicPlayBtn(() => (M.defaults || {})[st.id], "Play the default for " + st.name),
+        selectEl(musicOptions(M, st.id, false), cur, (v) => setDefault(st.id, v), { "aria-label": "Default music for " + st.name })));
+  }));
+  async function setDefault(style, track) {
+    try { const r = await api("/api/music/default", { body: { style, track } }); M.defaults = r.defaults; S.music = M; toast(`Default for ${style}: ${track === "auto" ? "auto pick" : track === "none" ? "no music" : track}`); drawDefaults(); drawLists(); } catch (e) { fail(e); }
+  }
+  drawDefaults();
+  page.append(h("section", { class: "vgroup" }, h("h3", null, "Defaults per style"), h("div", { class: "panel" },
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "Used when a new short doesn't pick its own music. Order: the choice on the Shorts form, then this default, then the automatic pick (stable per video). Change a finished video's music from its project page."),
+    defBox)));
+  const lists = h("div");
+  page.append(lists);
+  function drawLists() {
+    const usedBy = (id) => M.styles.filter((st) => (M.defaults || {})[st.id] === id).map((st) => st.id);
+    put(lists, M.moods.map((m) => h("section", { class: "vgroup" },
+      h("h3", null, m.id, h("span", { style: { textTransform: "none", letterSpacing: 0, fontWeight: 400 } }, " — " + m.about)),
+      m.tracks.length ? h("div", { class: "vlist wide" }, m.tracks.map((t) => h("div", { class: "vrow" + (usedBy(t.id).length ? " def" : "") },
+        t.present ? musicPlayBtn(() => t.id, "Play " + t.title) : h("span", { class: "muted small", title: "file missing from the library" }, "—"),
+        h("div", null, h("div", null, h("span", { class: "vn" }, t.title), " ", h("span", { class: "badge" }, t.kind), " ", h("span", { class: "vi" }, `${fmtLen(t.duration)} · ${t.id}`)),
+          h("div", { class: "vc" }, t.accepted ? t.credit : "Not used: " + ((t.rejected_because || []).join("; ") || "failed the library checks"))),
+        t.accepted && t.present ? h("button", { class: "btn ghost", type: "button", title: "Use as the default for a style", onclick: () => useTrack(t) }, "Set as default…") : h("span")))) :
+        h("p", { class: "small muted" }, "No tracks in this mood yet."))));
+  }
+  function useTrack(t) {
+    const d = $("#dlg");
+    const checks = M.styles.map((st) => h("label", { class: "toggle", style: { display: "flex", padding: "3px 0" } }, h("input", { type: "checkbox", value: st.id, checked: st.mood === t.mood }), st.name,
+      h("span", { class: "muted small" }, " — now " + (((M.defaults || {})[st.id]) || "auto"))));
+    put(d, h("h2", null, `Use “${t.title}”`), h("p", { class: "small muted" }, `As the default music for these styles (a ${t.mood} track).`), checks,
+      h("div", { class: "acts" }, h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Cancel"), h("button", { class: "btn primary", type: "button", onclick: async () => {
+        const sel = checks.map((c) => $("input", c)).filter((i) => i.checked).map((i) => i.value);
+        d.close();
+        for (const st of sel) await setDefault(st, t.id);
+      } }, "Save")));
+    d.showModal();
+  }
+  drawLists();
+  page.append(h("p", { class: "tiny muted" }, `Library: ${M.library} · credits for published videos: CREDITS.txt there · `, h("code", null, "studio music list"), " shows the same list in a terminal."));
+  onLeave(() => { if (curAudio) curAudio.pause(); });
+  return page;
+}
+
 /* ================================================================== 05 PRESETS */
 async function pagePresets(mode) {
   await Promise.all([ensureVoices().catch(() => {}), ensureStyles().catch(() => { S.styles = { short: [], longform: {} }; })]);
   mode = MODE_LABEL[mode] ? mode : "lecture";
   const page = h("div", { class: "page", "data-title": "Presets" });
-  page.append(pageHead("10 — Presets", "Presets", "Starting points for every kind of video — the four long-form types and Shorts — saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
+  page.append(pageHead("11 — Presets", "Presets", "Starting points for every kind of video — the four long-form types and Shorts — saved to ~/VideoStudio/prefs.json. Both the local model and Claude read them before every video."));
   page.append(h("div", { style: { marginBottom: "22px" } }, seg(MODES.map((m) => [m.id, m.label]), mode, (v) => (location.hash = "#/presets/" + v), "Video type")));
   const P = JSON.parse(JSON.stringify(S.prefs.presets[mode] || {}));
   P.theme = themeName(P.theme) || (mode === "short" ? "poster" : "lecture"); P.pacing = legacy(P.pacing, "steady"); P.density = legacy(P.density, "medium");
   const styleField = mode === "short"
-    ? h("div", { class: "field" }, h("label", { class: "f" }, "Default style"), selectEl([["", "None — pick it in the Shorts factory"], ...S.styles.short.map((x) => [x.id, (x.family === "entertainment" ? "Chat story · " : "Educational · ") + x.name])], S.styles.short.some((x) => x.id === P.style) ? P.style : "", (v) => (P.style = v)),
+    ? h("div", { class: "field" }, h("label", { class: "f" }, "Default style"), selectEl([["", "None — pick it in the Shorts factory"], ...S.styles.short.map((x) => [x.id, (x.family === "entertainment" ? "Cutscene · " : "Educational · ") + x.name])], S.styles.short.some((x) => x.id === P.style) ? P.style : "", (v) => (P.style = v)),
       (P.cast || []).length > 1 ? h("p", { class: "small muted" }, "Cast: " + P.cast.join(", ") + " — ", h("a", { href: "#/voices" }, "edit on Voices")) : h("p", { class: "small muted" }, "Skits with two or three characters: ", h("a", { href: "#/voices" }, "pick a cast on Voices →")))
     : ((S.styles.longform || {})[mode] || []).length ? h("div", { class: "field" }, h("label", { class: "f" }, "Structure"), selectEl([["", "Automatic (fits the length)"], ...S.styles.longform[mode].map((x) => [x.id, x.name + (x.minutes_range ? ` (${x.minutes_range[0]}–${x.minutes_range[1]} min)` : "")])], P.structure || "", (v) => (P.structure = v))) : null;
   const themes = S.catalog.themes.map((t) => [t.name, `${t.name} — ${t.look || ""}`]);
@@ -1181,7 +1295,7 @@ function writerPanel(w) {
 
 async function pageSystem() {
   const page = h("div", { class: "page", "data-title": "System" });
-  page.append(pageHead("11 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
+  page.append(pageHead("12 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
     h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/refresh", { body: {} }).then((d) => (S.state = d)).catch(fail); route(); } }, "Re-check")));
   const body = h("div");
   page.append(body);
@@ -1191,7 +1305,7 @@ async function pageSystem() {
   async function draw() {
     const d = await api("/api/system");
     const key = ["auto", "ingest", "feedback", "revise", "learn", "make", "app"];
-    const cmdBadges = key.map((c) => h("span", { class: "badge " + (d.commands.includes(c) ? "ok" : "warn") }, h("span", { class: "dot " + (d.commands.includes(c) ? "ok" : "warn") }), "studio " + c + (d.commands.includes(c) ? "" : " — not installed yet")));
+    const cmdBadges = key.map((c) => h("span", { class: "badge " + (d.commands.includes(c) ? "ok" : "warn") }, h("span", { class: "dot " + (d.commands.includes(c) ? "ok" : "warn") }), "studio " + c + (d.commands.includes(c) ? "" : " — missing")));
     const doc = d.doctor;
     const docBtn = h("button", { class: "btn", type: "button", disabled: doc.status === "running", onclick: async () => { await api("/api/system/doctor", { body: {} }).catch(fail); draw(); } }, doc.status === "running" ? "Running…" : doc.t ? "Run again" : "Run studio doctor");
     const T = d.disk.totals;
@@ -1213,7 +1327,7 @@ async function pageSystem() {
     } }, label);
     put(body, 
       h("section", { class: "panel" }, h("h2", null, "Engine commands"), h("div", { class: "cmds" }, cmdBadges),
-        h("p", { class: "small muted", style: { marginBottom: 0 } }, "Commands still being built show as not installed; the matching parts of the app light up as soon as they land.")),
+        key.some((c) => !d.commands.includes(c)) ? h("p", { class: "small muted", style: { marginBottom: 0 } }, "A missing command hides the parts of the app that need it; run the doctor below to see why it is missing.") : null),
       h("section", { class: "panel" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Doctor"), h("span", { class: "muted small" }, doc.t ? "last run " + ago(doc.t) : ""), h("span", { style: { marginLeft: "auto" } }, docBtn)),
         h("pre", { class: "doctor" }, doc.output || (doc.status === "running" ? "Checking ffmpeg, the browser renderer, voice models…" : "Not run yet."))),
       speedSlot,
@@ -1265,7 +1379,7 @@ function isTyping(e) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName)) { document.activeElement.blur(); return; }
   if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey) return;
-  const nav = { h: "home", f: "shorts", e: "series", r: "release", n: "new", l: "library", d: "designs", v: "voices", p: "presets", k: "learned", s: "system" };
+  const nav = { h: "home", f: "shorts", e: "series", r: "release", n: "new", l: "library", d: "designs", v: "voices", u: "music", p: "presets", k: "learned", s: "system" };
   if (location.hash.startsWith("#/library") && (e.key === "j" || e.key === "k")) return; // library navigation
   if (nav[e.key]) { e.preventDefault(); location.hash = "#/" + nav[e.key]; }
   else if (e.key === "?") { e.preventDefault(); showHelp(); }

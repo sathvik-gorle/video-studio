@@ -4,8 +4,8 @@
               [--series NAME] [--seconds S] [--music M] [--fast]
   studio auto --mode short --style <lowpoly preset> [--count N] [--premise "…" | --premise auto] [--series NAME]
               [--model fast|strong|<ollama name>] [--punchup off|fast|strong] [--seconds S] [--dry-run]
-  studio auto "<premise>" --mode short --style text-story [--seconds S]      (one full-screen chat conversation)
-  studio auto "<X>" --mode short --style ps2-cutscene|maxim --premise "<X>" [--project NAME]   (seated PS2-cutscene monologue)
+  studio auto "<X>" --mode short --style met-me|ps2-cutscene|maxim --premise "<X>" [--project NAME]
+              [--music-track <id>|auto|none] [--music <mood>]          (cutscene monologues; music: `studio music list`)
   studio auto "<prompt>" [--sources f…] [--mode lecture|paper|slides|explainer] [--minutes N]
               [--theme T] [--voice V] [--llm local|claude|api|openai|auto] [--project slug]
               [--research auto|on|off] [--from STAGE] [--dry-run] [--no-render]
@@ -395,8 +395,8 @@ def cmd_styleshort(args):
         sys.exit(1)
 
 
-CHAT_STYLES = ("text-story",)  # presets whose every scene is one full-screen chat conversation
-KEPT_SHORT_HINT = ("pick a short style: --style duo | inkstory | mathshort | text-story, or a low-poly preset "
+CHAT_STYLES = ("text-story",)  # retired preset (one full-screen chat); kept so a resumed old project still folds
+KEPT_SHORT_HINT = ("pick a short style: --style duo | inkstory | mathshort | met-me | ps2-cutscene, or a low-poly preset "
                    "(e.g. town-rule-story, ps2-mission, cozy-diorama-loop)")
 
 
@@ -493,8 +493,41 @@ def run_chat_story(d, pd, args):
     return str(outs[-1]) if outs else None
 
 
+CUTSCENE_STYLES = ("met-me", "ps2-cutscene", "maxim", "ps2cutscene", "ps2-maxim", "maxim-style")
+
+
+def cutscene_music(args):
+    """met-me / ps2-cutscene: --music-track (library track id | auto | none) and --music (library or engine mood | none),
+    else the per-style default in prefs.json (music.default), else the audio profile's auto pick. The choice is written
+    into the project's video.json "music" (so `studio music set` can change it later). Bad values fail in one line."""
+    import music_choice as MC
+    try:
+        music, why = MC.resolve(args.short_style, getattr(args, "music_track", None), args.music)
+    except MC.Bad as e:
+        fail(str(e))
+    say(f"[director] music: {MC.describe(music)} ({why})")
+    if music is None:
+        return
+    from director import metme
+    if getattr(metme.write_project, "_music_wrapped", False):
+        return
+
+    def write_project(spec, out, _orig=metme.write_project):
+        spec["music"] = dict(music)
+        return _orig(spec, out)
+    write_project._music_wrapped = True
+    metme.write_project = write_project   # ps2cutscene writes through metme.write_project too
+
+
 def cmd_auto(args):
     check_not_retired(args.short_style)
+    if getattr(args, "look", None) == "maxim-ai" and args.short_style not in ("met-me", "ps2-cutscene", "maxim", "ps2cutscene", "ps2-maxim", "maxim-style"):
+        fail("--look maxim-ai is for the ps2-cutscene (maxim) and met-me styles")
+    cutscene = args.short_style in CUTSCENE_STYLES and args.mode in (None, "short")
+    if getattr(args, "music_track", None) and not cutscene:
+        fail("--music-track picks a music-library track; it is for --style met-me and ps2-cutscene (maxim)")
+    if cutscene:
+        cutscene_music(args)
     if args.short_style == "met-me" and args.mode in (None, "short"):  # director/metme.py (cutscene monologue + sting)
         from director import metme
         return metme.cmd_auto(args, say=say, fail=fail, projects=PROJECTS, llm_backend=lambda w: backend(w, None),
@@ -635,7 +668,7 @@ def register(sp):
     a.add_argument("--sidekick", help="duo: robot sidekick name (one capitalised first name, e.g. Bolt)")
     a.add_argument("--series", help="low-poly shorts: recurring world/cast name (bible in ~/VideoStudio/series/<name>.json)")
     a.add_argument("--model", help="low-poly shorts: fast (default) | strong | an Ollama model name, for the writing calls")
-    a.add_argument("--look", choices=["ps2", "ps2-cutscene", "ps1", "toy", "toon"], help="low-poly shorts: picture look (default: the preset's)")
+    a.add_argument("--look", choices=["ps2", "ps2-cutscene", "ps1", "toy", "toon", "maxim-ai"], help="low-poly shorts: picture look (default: the preset's); maxim-ai: the ps2-cutscene / met-me styles with the optional AI-look stage (engine/neural, local image model, off unless asked)")
     a.add_argument("--cast", help="low-poly shorts: Kokoro voices, comma list, narrator first (e.g. am_onyx,am_fenrir,af_bella)")
     a.add_argument("--fast", action="store_true", help="low-poly shorts: fast-model path (same as --model fast, the default)")
     a.add_argument("--punchup", choices=["off", "fast", "strong"], help="low-poly shorts: optional punch-up pass and the model for it (default off)")
@@ -650,12 +683,13 @@ def register(sp):
     a.add_argument("--llm", default=None, help="local | claude (Claude Code login) | api (Anthropic API key; falls back to local) | openai | auto (default: local for --mode short, else prefs.json llm.backend, else auto; auto never uses api)")
     a.add_argument("--project")
     a.add_argument("--seconds", type=float, help="length for shorts (alternative to --minutes)")
-    a.add_argument("--style", dest="short_style", help="short style: duo | inkstory | mathshort | text-story, or a low-poly preset (e.g. town-rule-story); see docs/research/*-presets.json. The educational slide presets and the 2D stick-figure / old for-fun presets are retired")
+    a.add_argument("--style", dest="short_style", help="short style: duo | inkstory | mathshort | met-me | ps2-cutscene (alias maxim), or a low-poly preset (e.g. town-rule-story); see docs/research/*-presets.json. The educational slide presets, text-story and the 2D stick-figure / old for-fun presets are retired")
     a.add_argument("--depth", help="overview | standard | deep")
     a.add_argument("--pace", "--pacing", dest="pacing", help="calm | steady | lively | fast")
     a.add_argument("--density", help="low | medium | high (on-screen text)")
     a.add_argument("--speed", help="voice speed, e.g. 1.05")
-    a.add_argument("--music", help="music mood: calm | focus | upbeat | tense | epic | wonder | none, or a music_tunes tune (low-poly shorts validate it and fall back)")
+    a.add_argument("--music", help="music mood: calm | focus | upbeat | tense | epic | wonder | none, or a music_tunes tune (low-poly shorts validate it and fall back); met-me / ps2-cutscene also take a library mood: cutscene | maxim | hustle-slowed")
+    a.add_argument("--music-track", dest="music_track", help="met-me / ps2-cutscene: a music-library track id (studio music list), auto or none; default: prefs.json music.default for the style, else auto")
     a.add_argument("--accent", help="#rrggbb theme accent")
     a.add_argument("--captions", choices=["on", "off"])
     a.add_argument("--no-captions", action="store_true")

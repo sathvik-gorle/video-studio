@@ -386,6 +386,15 @@ def save_prefs(new):
         for m, v in new["presets"].items():
             if m in MODES and isinstance(v, dict):
                 cur["presets"][m] = {**cur["presets"].get(m, {}), **v}
+    if isinstance(new.get("music"), dict) and isinstance(new["music"].get("default"), dict):  # per-style music defaults
+        mu = cur.get("music") if isinstance(cur.get("music"), dict) else {}
+        dd = dict(mu.get("default") or {}) if isinstance(mu.get("default"), dict) else {}
+        for k, v in new["music"]["default"].items():
+            if v is None:
+                dd.pop(k, None)
+            elif isinstance(v, str):
+                dd[k] = v
+        cur["music"] = {**mu, "default": dd}
     write_json(PREFS, cur)
     return load_prefs()
 
@@ -481,7 +490,8 @@ def local_models():
     if hub.exists():
         for d in sorted(hub.glob("models--*")):
             name = d.name[len("models--"):].replace("--", "/")
-            if re.search(r"(?i)(llm|qwen|llama|mistral|gemma|phi|deepseek|instruct|chat|gpt-oss|granite)", name):
+            if re.search(r"(?i)(llm|qwen|llama|mistral|gemma|phi|deepseek|instruct|chat|gpt-oss|granite)", name) and \
+                    not re.search(r"(?i)(tts|whisper|asr|embed|voice|kokoro|vae|diffusion|flux|clip)", name):  # writer models only
                 out["models"].append({"runtime": "Hugging Face cache", "name": name, "size": dir_size(d), "path": str(d)})
     if MODELS.exists():
         for f in sorted(MODELS.rglob("*")):
@@ -497,7 +507,8 @@ def directors():
     auto = available("auto")
     claude = shutil.which("claude") or (Path.home() / ".local" / "bin" / "claude" if (Path.home() / ".local" / "bin" / "claude").exists() else None)
     local_ok = bool(running and llm_models) or any(r["name"] == "MLX-LM" and r["installed"] for r in lm["runtimes"]) and bool(llm_models)
-    local_note = ("ready — " + ", ".join(sorted({m["name"] for m in llm_models})[:3])) if local_ok else (
+    names = [m["name"] for m in llm_models if m["runtime"] in ("Ollama", "LM Studio")] or [m["name"] for m in llm_models]
+    local_note = ("ready — " + ", ".join(sorted(set(names))[:3]) + (f" +{len(set(names)) - 3} more" if len(set(names)) > 3 else "")) if local_ok else (
         "no local model found yet" if not llm_models else "model found; runtime not running")
     return {
         "auto_installed": auto,
@@ -532,7 +543,8 @@ def api_director(auto=True):
         return {"ok": False, "note": f"key check failed ({type(e).__name__})"}
     usage = f"${spent:.2f} of ${budget:.2f} used this month"
     if not found:
-        ok, note = False, problem or "no API key"
+        ok, note = False, (problem if problem and not str(problem).lower().startswith("no api key") else
+                           "no API key saved — add one in Terminal (the System page shows how); local models write meanwhile")
     elif spent >= budget:
         ok, note = False, f"monthly budget reached · {usage}"
     else:
@@ -665,10 +677,3 @@ def dir_size(p):
     except OSError:
         pass
     return tot
-
-
-def human_bytes(n):
-    for u in ("B", "KB", "MB", "GB", "TB"):
-        if n < 1024 or u == "TB":
-            return f"{n:.0f} {u}" if u in ("B", "KB") else f"{n:.1f} {u}"
-        n /= 1024

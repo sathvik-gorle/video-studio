@@ -65,7 +65,10 @@ A `<project>` is a folder name under `~/VideoStudio/projects` or a path. Long co
 | `studio build <project>` | Write the render pages and the render plan (runs Manim, 3D and page prebuilds) |
 | `studio preview <project> [--scenes 1,4] [--chapters 2]` | Stills, layout checks (`qa/layout_issues.txt`) and contact sheets (`qa/contact_sheet.jpg`, `qa/contact_chNN.jpg`) |
 | `studio render <project> [--workers N] [--chapters 3,4] [--force]` | Frames → `video.mp4`, cached per segment and resumable |
-| `studio music <project>` | Synthesize an original music bed |
+| `studio music <project>` | Synthesize an original music bed (or loop the chosen library track) |
+| `studio music list [--mood M] [--json]` | The music library: track id, mood, kind (synth or CC0), length, credit |
+| `studio music preview <id>` | Write a 25 s excerpt of a library track to `~/VideoStudio/assets/music/previews/<id>.m4a` and print its path |
+| `studio music set <project> --track <id\|auto> \| --mood M \| --none` | Change a rendered video's music and redo only music → mix → qa (no frames re-render) |
 | `studio mix <project>` | Voice + music + video (+ chapter metadata) → `out/<Title>.mp4` |
 | `studio qa <project>` | Verify the final file → `qa/report.md`, `qa/final_contact_sheet.jpg`, `qa/final_chNN.jpg` |
 | `studio make <project> [--chapters 3,4] [--workers N] [--no-preview] [--open]` | tts → build → preview → render → music → mix → qa. Only stale parts redo |
@@ -102,9 +105,10 @@ studio auto "<prompt>" [--sources F…] [--mode lecture|paper|slides|explainer|s
             [--pace calm|steady|lively|fast] [--density low|medium|high] [--theme T] [--voice V] [--speed X]
             [--music calm|focus|upbeat|tense|epic|wonder|none] [--accent #rrggbb] [--captions on|off] [--no-captions]
             [--caption-style S] [--bg B] [--font F] [--transition T] [--visual-bias types] [--instructions "…"]
-            [--research auto|on|off] [--from STAGE] [--dry-run] [--no-render]
+            [--research auto|on|off] [--from STAGE] [--dry-run] [--no-render] [--music-track <id>|auto|none]
 ```
 
+- **Music for the cutscene styles** (`--style met-me`, `--style ps2-cutscene` / `maxim`): `--music-track <id>` picks a track from `studio music list`, `auto` lets the director pick one for the style, `none` turns music off; `--music cutscene|maxim|hustle-slowed` picks a library mood instead. With neither flag, the default saved on the app's Music page (`prefs.json` → `music.default.<style>`) is used, else `auto`. Other styles reject `--music-track`.
 - **Stages** (resume with `--from`): `pack brief digest plan outline script verify visuals spec tts balance preview make`.
 - **Output:** progress lines, then `[[done]] {"project":…,"video":…}`.
 - **`--llm auto`** (the default unless `prefs.json` says otherwise) uses Claude when the `claude` CLI is logged in, else Ollama, else an OpenAI-compatible server.
@@ -208,8 +212,9 @@ studio make <project>
 # paper explainer
 vs "explain attention is all you need for a CS undergrad" 1706.03762 --mode paper
 
-# a skit from your own premise
-vs "my group chat only replies when I'm in the shower" --mode short --style text-story
+# a cutscene monologue short with a chosen library track
+studio auto "Wharton" --mode short --style met-me --premise "Wharton" --music-track cutscene-cc0-drifting
+studio music set <project> --track auto     # swap the music later without re-rendering frames
 
 # fix one chapter after watching
 studio revise <project> "chapter 3 is too fast; add a worked example of the base case" --llm local

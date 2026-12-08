@@ -740,6 +740,10 @@ def cmd_auto(args, say=print, fail=None, projects=None, llm_backend=None, projec
         spec = make_spec(script, 7, look=LOOK if why_ps2 else PS2_LOOK)
     except ValueError as e:
         fail(f"met-me: script rejected: {e}")
+    if getattr(args, "look", None) == "maxim-ai":   # the optional AI-look stage (engine/neural), run by make() after the render
+        import neural
+        neural.enable(spec, 7)
+        say("[met-me] AI look on (engine/neural): " + (neural.status() or "installed"))
     projects = Path(projects or (Path.home() / "VideoStudio" / "projects"))
     slug = re.sub(r"[^a-z0-9]+", "-", x.lower()).strip("-") or "x"
     pp = None if project_dir else project_path(getattr(args, "project", None), projects)
@@ -921,7 +925,21 @@ def make(d, log=print, progress=False, rounds=3, tag="met-me", sting=True):
     video = str(outs[-1]) if outs else None
     if rc not in (0, 2) or not video:
         raise MakeError(f"studio make failed (exit {rc}): {_why(tail)}" + ("" if video else " (no video was written)"))
-    return {"video": video, "failed": gate_lines(d) if rc == 2 or gate_lines(d) else []}
+    failed = gate_lines(d) if rc == 2 or gate_lines(d) else []
+    try:
+        spec = json.loads((d / "video.json").read_text())
+    except Exception:
+        spec = {}
+    if isinstance(spec.get("neural"), (dict, bool)) and spec.get("neural"):
+        # the optional AI-look stage (engine/neural, off by default): a new <title>-ai.mp4 beside the normal one, or one
+        # printed line and the normal render when it is not installed / refused by memguard / fails
+        if str(ENGINE) not in sys.path:
+            sys.path.insert(0, str(ENGINE))
+        import neural
+        res = neural.run(d, video, log=lambda m: log(m), spec=spec)
+        if res:
+            video, failed = res["video"], failed + res["failed"]
+    return {"video": video, "failed": failed}
 
 
 def main(argv=None):

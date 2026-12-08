@@ -13,10 +13,12 @@ function loadFactory() {
   let f = {};
   try { f = JSON.parse(localStorage.getItem(FACTORY_KEY)) || {}; } catch (e) { /* */ }
   return { style: "", premises: "", surprise: false, count: 3, look: "", series: "", newSeries: "", voice: "", cast: [], seconds: null, director: "local",
-    format: "", host: "", sidekick: "", mathTopics: [], ...f };
+    format: "", host: "", sidekick: "", mathTopics: [], musicTrack: "", ...f };
 }
 function saveFactory(F) { localStorage.setItem(FACTORY_KEY, JSON.stringify(F)); }
-const lowpolyGroup = (s) => s.family !== "studio" && (s.family === "lowpoly" || s.scene3d);
+const CUTSCENE_STYLES = { "met-me": "met-me", "ps2-cutscene": "maxim" };   // styles that play a music-library bed -> prefs key
+const cutsceneStyle = (s) => !!(s && CUTSCENE_STYLES[s.id]);
+const lowpolyGroup = (s) => s.family !== "studio" && !cutsceneStyle(s) && (s.family === "lowpoly" || s.scene3d);
 const studioStyle = (s) => !!(s && s.family === "studio");
 const fmtEta = (s) => s == null ? "" : s < 60 ? `~${Math.max(5, Math.round(s / 5) * 5)} s` : `~${Math.round(s / 60)} min`;
 
@@ -66,7 +68,7 @@ async function pageShorts() {
   const page = h("div", { class: "page wide", "data-title": "Shorts" });
   page.append(pageHead("03 — Shorts", "Shorts factory", "Pick a style, give it a premise or let it surprise you, and make a batch. Runs on this Mac: local director, Kokoro voices.",
     h("a", { class: "btn", href: "#/series" }, "Series →")));
-  if (!C.installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "studio auto is not installed yet. "), "The factory unlocks when the director lands."));
+  if (!C.installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "studio auto isn't available. "), "Run the doctor on the System page to see why; the factory needs it to make shorts."));
   const capBadge = (ok, label, wait) => h("span", { class: "badge " + (ok ? "ok" : ""), title: ok ? "available" : wait }, h("span", { class: "dot " + (ok ? "ok" : "") }), label);
   const hasLowpoly = ss.styles.some((s) => s.family === "lowpoly");
   page.append(h("div", { class: "capstrip" }, h("span", { class: "small muted" }, "Engine:"),
@@ -111,10 +113,10 @@ async function pageShorts() {
   function renderWall() {
     const groups = [
       ["Studio originals", "host + robot sidekick explainers, sourced ink true stories, animated math", ss.styles.filter(studioStyle), true],
+      ["Cutscene monologues", "'You met me at a very X time in my life' — game-cutscene monologues over a slowed + reverb bed", ss.styles.filter(cutsceneStyle), true],
       ["Low-poly", "PS2-style parodies, mission HUDs, blocky rule-town stories — the 3D styles", ss.styles.filter(lowpolyGroup).sort((a, b) => b.accepted - a.accepted), true],
-      // the older research presets: only the chat story is left (educational slides and 2D skits are retired); empty groups are not shown
-      ["Chat stories", "a story told in one full-screen text-message conversation", ss.styles.filter((s) => s.family === "entertainment" && !lowpolyGroup(s)), false],
-      ["Educational", "teach one idea fast", ss.styles.filter((s) => s.family === "educational" && !lowpolyGroup(s)), false],
+      // anything else the research files still list (retired presets are filtered out by the server); empty groups are not shown
+      ["More styles", "", ss.styles.filter((s) => !studioStyle(s) && !cutsceneStyle(s) && !lowpolyGroup(s)), false],
     ];
     put(wallEl, groups.filter((g) => g[2].length).map(([t, sub, list, big]) => h("div", { class: "sfam" + (big ? " lowpoly" : "") },
       h("h2", null, t, h("span", { class: "muted small sub" }, sub)),
@@ -138,7 +140,8 @@ async function pageShorts() {
       return b;
     }
     return { style: F.style, premises: F.premises.split("\n").map((x) => x.trim()).filter(Boolean), surprise: F.surprise, count: F.count, look: F.look || null,
-      series: series || null, voice: F.voice || null, cast: F.cast.length > 1 ? F.cast : [], seconds: F.seconds, director: F.director, fast: !!ss.fast };
+      series: series || null, voice: F.voice || null, cast: F.cast.length > 1 ? F.cast : [], seconds: F.seconds, director: F.director, fast: !!ss.fast,
+      ...(cutsceneStyle(st) ? { voice: null, cast: [], look: null, series: null, seconds: null, fast: false, ...(C.music_track ? { music_track: F.musicTrack || null } : {}) } : {}) };
   }
   function refreshPlan() {
     clearTimeout(planTimer);
@@ -185,6 +188,15 @@ async function pageShorts() {
       h("button", { class: "btn ghost icon-btn", type: "button", "aria-label": "Remove cast voice", onclick: () => { F.cast.splice(i, 1); drawCast(); refreshPlan(); } }, "×"))),
       F.cast.length < 3 ? h("button", { class: "btn ghost", type: "button", onclick: () => { F.cast.push(F.cast.length ? "af_bella" : F.voice); if (F.cast.length === 1) F.cast.push("af_bella"); drawCast(); refreshPlan(); } }, F.cast.length ? "+ voice" : "+ cast voices") : null);
     drawCast();
+    // music (cutscene styles): Default (the style's saved default, else auto) / Auto / No music / a library track, with inline play
+    const musicField = h("div", { class: "field" }, h("label", { class: "f" }, "Music ", h("a", { href: "#/music", class: "muted small" }, "all tracks →")), h("div", { class: "muted small" }, "loading…"));
+    if (cutsceneStyle(st) && C.music_track) ensureMusic().then((M) => {
+      const opts = musicOptions(M, CUTSCENE_STYLES[st.id]);
+      if (!opts.some(([v]) => v === F.musicTrack)) F.musicTrack = "";
+      put(musicField, h("label", { class: "f" }, "Music ", h("a", { href: "#/music", class: "muted small" }, "all tracks →")),
+        h("div", { class: "voice-line" }, musicPlayBtn(() => F.musicTrack || (M.defaults || {})[CUTSCENE_STYLES[st.id]], "Play the selected music"),
+          selectEl(opts, F.musicTrack, (v) => { F.musicTrack = v; saveFactory(F); refreshPlan(); }, { "aria-label": "Music" })));
+    }).catch(() => put(musicField, h("label", { class: "f" }, "Music"), h("div", { class: "muted small" }, "The music library couldn't be read; the style's default bed is used.")));
     const lenVal = h("b", { class: "mono" }, (F.seconds || 45) + " s");
     const lr = st.length_s || [15, 90];
     const seriesSel = C.series ? selectEl([["", "No series"], ...ss.series.map((x) => [x.name, `${x.title} (${x.episodes} ep)`]), ["__new", "+ New series…"]], F.series, (v) => { F.series = v; renderComposer(); }, { "aria-label": "Series" }) : null;
@@ -200,17 +212,20 @@ async function pageShorts() {
         h("div", { class: "field" }, h("label", { class: "f" }, "How many"), h("div", { class: "stepper" },
           h("button", { type: "button", class: "btn icon-btn", "aria-label": "Fewer", onclick: () => setCount(F.count - 1) }, "−"), countVal,
           h("button", { type: "button", class: "btn icon-btn", "aria-label": "More", onclick: () => setCount(F.count + 1) }, "+"))),
+        cutsceneStyle(st) ? h("div", { class: "field" }, h("label", { class: "f" }, "Length"), h("div", { class: "small muted" }, st.length_s ? `${st.length_s[0]}–${st.length_s[1]} s, set by the script` : "set by the script")) :
         h("div", { class: "field" }, h("label", { class: "f" }, "Length ", lenVal), h("input", { type: "range", min: Math.max(10, Math.min(lr[0], 15)), max: Math.min(180, Math.max(lr[1], 60)), step: 5, value: F.seconds || 45, "aria-label": "Length in seconds",
           oninput: (e) => { F.seconds = +e.target.value; lenVal.textContent = F.seconds + " s"; saveFactory(F); refreshPlan(); } }))),
-      ss.looks.length && st.scene3d ? h("div", { class: "field" }, h("label", { class: "f" }, "Look"), seg([["", "Style default"], ...ss.looks.map((l) => [l, LOOK_LABEL[l] || cap(l)])], F.look, (v) => { F.look = v; saveFactory(F); refreshPlan(); }, "Look")) : null,
-      C.series ? h("div", { class: "field" }, h("label", { class: "f" }, "Series"), seriesSel,
+      ss.looks.length && st.scene3d && !cutsceneStyle(st) ? h("div", { class: "field" }, h("label", { class: "f" }, "Look"), seg([["", "Style default"], ...ss.looks.map((l) => [l, LOOK_LABEL[l] || cap(l)])], F.look, (v) => { F.look = v; saveFactory(F); refreshPlan(); }, "Look")) : null,
+      C.series && !cutsceneStyle(st) ? h("div", { class: "field" }, h("label", { class: "f" }, "Series"), seriesSel,
         F.series === "__new" ? h("input", { type: "text", maxlength: 48, placeholder: "new-series-name", "aria-label": "New series name", value: F.newSeries, style: { marginTop: "6px" },
           oninput: (e) => { F.newSeries = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "-").replace(/^-+/, ""); e.target.value = F.newSeries; saveFactory(F); refreshPlan(); } }) : null) : null,
-      h("div", { class: "field" }, h("label", { class: "f" }, "Narrator"), h("div", { class: "voice-line" }, playBtn(() => [F.voice, 1.1], "Play narrator"), selectEl(vopts, F.voice, (v) => { F.voice = v; saveFactory(F); refreshPlan(); }, { "aria-label": "Narrator voice" }))),
-      h("div", { class: "field" }, h("label", { class: "f" }, "Cast ", h("span", { class: "muted" }, "— Kokoro voices, one per character")), castBox),
+      cutsceneStyle(st) ? h("p", { class: "tiny muted", style: { margin: "0 0 12px" } }, "Voice, look, pacing and sound come from the style (the PS2 cutscene audio profile); pick the music below.") :
+        h("div", { class: "field" }, h("label", { class: "f" }, "Narrator"), h("div", { class: "voice-line" }, playBtn(() => [F.voice, 1.1], "Play narrator"), selectEl(vopts, F.voice, (v) => { F.voice = v; saveFactory(F); refreshPlan(); }, { "aria-label": "Narrator voice" }))),
+      cutsceneStyle(st) ? null : h("div", { class: "field" }, h("label", { class: "f" }, "Cast ", h("span", { class: "muted" }, "— Kokoro voices, one per character")), castBox),
+      cutsceneStyle(st) && C.music_track ? musicField : null,
       h("div", { class: "field" }, h("label", { class: "f" }, "Director"), seg(dirs, F.director, (v) => { F.director = v; saveFactory(F); refreshPlan(); }, "Director"),
         h("div", { class: "tiny muted", style: { marginTop: "4px" } }, ss.directors.local.note + (ss.directors.claude.ok ? "" : " · Claude not available"))),
-      C.fast ? h("label", { class: "toggle small", style: { display: "flex", marginBottom: "12px" } }, h("input", { type: "checkbox", checked: ss.fast, onchange: async (e) => { try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); ss.fast = e.target.checked; refreshPlan(); } catch (er) { fail(er); } } }), "Fast model path") : null,
+      C.fast && !cutsceneStyle(st) ? h("label", { class: "toggle small", style: { display: "flex", marginBottom: "12px" } }, h("input", { type: "checkbox", checked: ss.fast, onchange: async (e) => { try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); ss.fast = e.target.checked; refreshPlan(); } catch (er) { fail(er); } } }), "Fast model path") : null,
       go, notesEl, h("div", { class: "tiny muted", style: { marginTop: "12px" } }, "Exact command"), cmdEl));
     refreshPlan();
   }
@@ -532,7 +547,7 @@ async function speedPanel() {
         d.fast_flag ? h("label", { class: "toggle small", style: { marginLeft: "auto" } }, h("input", { type: "checkbox", checked: d.fast, onchange: async (e) => {
           try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); if (S.shorts) S.shorts.fast = e.target.checked; toast(e.target.checked ? "Fast model path on for shorts" : "Fast model path off"); } catch (er) { fail(er); } } }), "Fast model path (", h("code", null, d.fast_flag), ")") :
           h("span", { class: "small muted", style: { marginLeft: "auto" } }, "No fast-model switch on studio auto yet")),
-      d.recent.length ? h("div", { style: { overflowX: "auto" } }, h("table", { class: "t speed" }, h("thead", null, h("tr", null, h("th", null, "Short"), h("th", null, "Model"), cols.map((c) => h("th", { class: "num" }, STAGE_NAMES[c] || c)), h("th", { class: "num" }, "Total"))),
+      d.recent.length ? h("div", { style: { overflowX: "auto" } }, h("table", { class: "t speed" }, h("thead", null, h("tr", null, h("th", null, "Short"), h("th", null, "Model"), cols.map((c) => h("th", { class: "num" }, STAGE_NAMES[c] || c.replace(/^story_story_/, "story ").replace(/_/g, " "))), h("th", { class: "num" }, "Total"))),
         h("tbody", null, d.recent.map((r) => h("tr", null, h("td", null, h("a", { href: "#/p/" + encodeURIComponent(r.slug) }, r.title || r.slug), h("div", { class: "tiny muted" }, ago(r.mtime))),
           h("td", { class: "tiny mono" }, r.backend.replace(/^(\w+) \(strong=([^,]+), fast=([^)]+)\)$/, (m, a, b, c) => b === c ? `${a} · ${b}` : `${a} · ${b} / ${c}`)),
           cols.map((c) => h("td", { class: "num" }, r.timings[c] > 0.5 ? fmtDur(r.timings[c]) : "·")), h("td", { class: "num" }, h("b", null, fmtDur(r.timings.total)))))),

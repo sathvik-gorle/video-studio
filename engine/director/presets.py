@@ -199,11 +199,11 @@ DIRECTOR_STYLES = [
      "pitch": "3Blue1Brown-style animated math and computer science: binary search, hash tables, eigenvectors, gradient descent and more, "
               "from a ready catalogue (no model call) or a free topic the local model outlines.",
      "look": "chalk, animated", "theme": "chalk", "voice": None, "options": ["topic_picker"], "seeds": []},
-    # met-me (director/metme.py): realistic game-cutscene monologue; 46h-cutscene.js rig + look, 46i sets, music_sting.py
+    # met-me (director/metme.py): realistic game-cutscene monologue; 46h-cutscene.js rig + look, 46i sets, library music bed (music_library.py)
     {"id": "met-me", "name": "You met me at a very X time", "family": "studio", "scene3d": True, "default_seconds": 25, "length_s": [18, 28],
      "pitch": "A deadpan cutscene monologue: one protagonist talks to camera about a phase of life (a school, a job, a hobby); each "
               "line cuts away to one oddly specific thing from it; the last line, 'You met me at a very X time in my life', gets a "
-              "push-in and a wistful sting.",
+              "push-in, all over a slowed + reverb music bed.",
      "look": "realistic game cutscene, letterboxed", "voice": "cutscene-monologue", "options": ["topic"],
      "seeds": ["Wharton", "pre-med", "marathon training", "first-year consultant", "sourdough"]},
     # ps2-cutscene, alias maxim (director/ps2cutscene.py): seated PS2-cutscene monologue, 46m capture look + car / lodge sets

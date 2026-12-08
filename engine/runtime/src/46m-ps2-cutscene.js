@@ -49,9 +49,14 @@ void main() {
   for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) { float w = ( x == 0 ? 2.0 : 1.0 ) * ( y == 0 ? 2.0 : 1.0 ); q += texture2D( tQ, vUv + vec2( float( x ), float( y ) ) * uTexelQ * 1.5 ).rgb * w; wt += w; }
   q /= wt;
   if ( uDof > 0.0 ) {
-    float d = texture2D( tD, vUv ).r, z = ( uNear * uFar ) / ( uFar - ( uFar - uNear ) * d );
-    float coc = clamp( ( z - uFocus * 1.15 ) / ( uFocus * 1.3 ), 0.0, 1.0 ) * uDof;
-    col = mix( col, q, coc );
+    // the blur radius is the smallest over the blur's own taps: a background pixel next to an in-focus figure stays sharp,
+    // so the quarter-res blur never smears the figure's colours out into a bright halo around its silhouette
+    float coc = 1.0;
+    for ( int y = -1; y <= 1; y ++ ) for ( int x = -1; x <= 1; x ++ ) {
+      float d = texture2D( tD, vUv + vec2( float( x ), float( y ) ) * uTexelQ * 2.0 ).r, z = ( uNear * uFar ) / ( uFar - ( uFar - uNear ) * d );
+      coc = min( coc, clamp( ( z - uFocus * 1.15 ) / ( uFocus * 1.3 ), 0.0, 1.0 ) );
+    }
+    col = mix( col, q, coc * uDof );
   }
   if ( uBloom > 0.0 ) col += max( q - vec3( uThr ), 0.0 ) * uBloom;
   col *= uExpo;
@@ -360,7 +365,10 @@ if (typeof S3SET_BUILD === 'object') {
 function ps2oCabRig(Wd, sh, t, aspect) {
   const T3 = Wd.T3, rm = Wd.cabin, cs = (sh.subs || []).filter(x => x.c).map(x => x.c);
   const hero = cs[0] || Wd.hero; if (!hero) return null;
-  const tw = Wd.warp ? Wd.warp(t) : t, dur = Math.max(.5, sh.t1 - sh.t0), u = clamp((t - sh.t0) / dur), e = lerp(u, E.inOutSine(u), .5);
+  // "lock": a locked-off lens for the whole shot (the head is sampled once, no creep), so a keyframe repaint can be carried
+  // through the shot by optical flow (engine/neural); without it the lens follows the head and creeps, as the reference does
+  const lk = sh.lock === true, tq = lk ? Math.min(sh.t1, sh.t0 + .3) : t;
+  const tw = Wd.warp ? Wd.warp(tq) : tq, dur = Math.max(.5, sh.t1 - sh.t0), u = lk ? .5 : clamp((t - sh.t0) / dur), e = lerp(u, E.inOutSine(u), .5);
   const hp = c => { const q = s3dSubjPt(c, tw); return new T3.Vector3(q.head[0], q.head[1], q.head[2]); };
   const H = hp(hero), sg = H.x < 0 ? 1 : -1, fwd = new T3.Vector3(Math.sin(s3dSubjPt(hero, tw).yaw || 0), 0, Math.cos(s3dSubjPt(hero, tw).yaw || 0));
   const push = sh.move === 'push' || sh.move === 'pushin' || sh.move === 'push_in', drift = sh.move === 'drift', zm = s3num(sh.zoom, 1) || 1;
@@ -438,7 +446,9 @@ function ps2oCabFrame(Wd, t) {
     Wd.scene.traverse(o => { if (o.isMesh && o.userData && o.userData.headliner) o.castShadow = false; });
     rm.faceKey = new T3.PointLight(new T3.Color(rm.night ? '#ffe0bc' : '#fff4e6'), 0, 1.9, 2); rm.faceKey.castShadow = false; Wd.scene.add(rm.faceKey);
   }
-  const cam = (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
+  // the lens of the scene being rendered (S3.curCam, set by 46d's render): after a cut the outgoing scene still renders for
+  // its transition tail first, and a global last-camera then hid the wrong front seat for half a second
+  const cam = (typeof S3 === 'object' && S3.curCam) || (typeof S3F !== 'undefined' && S3F.cam) || window.__s3cam;
   const hero = Wd.hero;
   if (rm.faceKey && hero) {
     const q = s3dSubjPt(hero, Wd.warp ? Wd.warp(t) : t), sg = q.head[0] < 0 ? -1 : 1;   // the window is on the hero's own side

@@ -86,7 +86,8 @@ class Retired(unittest.TestCase):
             "explain-45": "mathshort", "guess-reveal": "mathshort", "number-hurts": "mathshort", "algo-race": "mathshort",
             "visual-proof": "mathshort", "myth-fact": "duo", "paper-in-60": "duo", "two-voice": "duo", "map-history": "inkstory",
             "rule-town-3d": "town-rule-story", "object-faces": "toy-storytime", "diorama-loop": "cozy-diorama-loop",
-            "day-in-life-parody": "ps2-day-in-the-life", "rhythm-loop": "cozy-diorama-loop", "ranking-gag": "lowpoly-ranking"}
+            "day-in-life-parody": "ps2-day-in-the-life", "rhythm-loop": "cozy-diorama-loop", "ranking-gag": "lowpoly-ranking",
+            "text-story": "met-me"}
 
     def test_not_listed(self):
         ids = {s["id"] for s in shorts.styles()}
@@ -100,7 +101,7 @@ class Retired(unittest.TestCase):
     def test_kept_styles(self):
         st = shorts.styles()
         ids = {s["id"] for s in st}
-        self.assertTrue({"duo", "inkstory", "mathshort", "text-story"} <= ids)
+        self.assertTrue({"duo", "inkstory", "mathshort", "met-me", "ps2-cutscene"} <= ids)
         self.assertEqual(sum(1 for s in st if s["family"] == "lowpoly"), 16)
         self.assertFalse([s for s in st if s["family"] == "educational"], "no generic educational preset is left")
 
@@ -124,7 +125,8 @@ class Retired(unittest.TestCase):
 
 
 class TextStory(unittest.TestCase):
-    """text-story is kept only as one full-screen chat: no title/outro cards, no empty chat frame."""
+    """text-story is retired from the offering (met-me replaces it); auto.chat_only stays for old projects: one full-screen
+    chat, no title/outro cards, no empty chat frame."""
 
     def test_chat_only(self):
         sys.path.insert(0, str(ENGINE / "ext"))
@@ -167,9 +169,10 @@ class TextStory(unittest.TestCase):
                                               {"say": "y", "visual": {"type": "chat", "messages": [{"from": "Boss", "typing": 2}]}}]})
         self.assertIsNone(out)
 
-    def test_preset(self):
+    def test_retired_from_offering(self):
         st = {s["id"]: s for s in shorts.styles()}
-        self.assertIn("text-story", st)
+        self.assertNotIn("text-story", st)
+        self.assertEqual(core.retired_styles()["text-story"]["replaced_by"], "met-me")
 
 
 class HTTP(unittest.TestCase):
