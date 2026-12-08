@@ -1,7 +1,7 @@
 // ---------- mathshort: vertical math / CS shorts in the chalk-on-black tradition (theme "chalk") ----------
 // Eight native types share one layout (msFrame): serif title + italic subtitle on top, a mono live readout, one
 // diagram (an SVG drawn fresh from the state), a one-line state caption and a muted note under it. The engine's spoken
-// captions sit below all of that (make_spec sets captionY ≈ .785), so they never cover the diagram.
+// captions sit below all of that (make_spec sets captionY ≈ .7625, centred), so they never cover the diagram.
 // Each type turns compact data into a list of DELTAS (generated from `algo`/`mode`, or the author's own `steps`);
 // deltas are applied in order into SNAPSHOTS, and the frame at scene time lt draws snapshot k blended from k-1.
 // A short is several scenes showing the same visual, each playing a window of the steps:
@@ -9,7 +9,9 @@
 //   "cues": ["phrase", …] one per step in the window (or per-step "cue"/"at" inside explicit "steps").
 // Pure function of time: no Date, no Math.random (seeded rng), every timed value goes through P/step.
 // All spec text is escaped (rich() for HTML lines, esc() for SVG text): it is data, never markup.
-const MS_DW = 960, MS_DH = VERT ? 750 : 600, MS_MAXSTEPS = 400;
+const MS_DW = 960, MS_DH = VERT ? 760 : 600, MS_MAXSTEPS = 400;
+// phone legibility: every stroke is scaled up (≈ 4–6 px main lines at 1080 wide) and no diagram text is set below MS_TMIN units (≈ 31 px)
+const MS_SW = VERT ? 1.5 : 1.25, MS_TMIN = VERT ? 35 : 22;
 let msUid = 0;
 const msR = x => Math.round(x * 10) / 10;
 const msOp = o => (+clamp(o, 0, 1)).toFixed(3);
@@ -20,19 +22,19 @@ function msG(x, d = 3) { x = +x; if (!Number.isFinite(x)) return x > 0 ? '∞' :
 const msClone = o => JSON.parse(JSON.stringify(o));
 const msStr = (s, n = 40) => { s = String(s ?? ''); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 // ---- svg string helpers (style attributes so theme variables resolve) ----
-function msLn(x1, y1, x2, y2, c, w = 2, op = 1, ex = '') { return `<line x1="${msR(x1)}" y1="${msR(y1)}" x2="${msR(x2)}" y2="${msR(y2)}" style="stroke:${msC(c)};stroke-width:${w};opacity:${msOp(op)};stroke-linecap:round${ex}"/>`; }
+function msLn(x1, y1, x2, y2, c, w = 2, op = 1, ex = '') { return `<line x1="${msR(x1)}" y1="${msR(y1)}" x2="${msR(x2)}" y2="${msR(y2)}" style="stroke:${msC(c)};stroke-width:${msR((w) * MS_SW)};opacity:${msOp(op)};stroke-linecap:round${ex}"/>`; }
 function msTx(x, y, s, o = {}) {
   const f = o.font === 'serif' ? 'var(--ms-serif)' : 'var(--ms-mono)';
-  return `<text x="${msR(x)}" y="${msR(y)}" text-anchor="${o.anchor || 'middle'}" dominant-baseline="central" style="font:${o.italic ? 'italic ' : ''}${o.weight || 400} ${msR(o.size || 28)}px ${f};fill:${msC(o.c || 'fg')};opacity:${msOp(o.op ?? 1)}">${esc(s)}</text>`;
+  return `<text x="${msR(x)}" y="${msR(y)}" text-anchor="${o.anchor || 'middle'}" dominant-baseline="central" style="font:${o.italic ? 'italic ' : ''}${o.weight || 400} ${msR(Math.max(MS_TMIN, o.size || 28))}px ${f};fill:${msC(o.c || 'fg')};opacity:${msOp(o.op ?? 1)}">${esc(s)}</text>`;
 }
 function msArrow(x1, y1, x2, y2, c, w = 3, op = 1, head = 18) {
   const dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy); if (L < 1.5 || op <= 0) return '';
   const ux = dx / L, uy = dy / L, hl = Math.min(head, L * .5), bx = x2 - ux * hl, by = y2 - uy * hl, px = -uy * hl * .42, py = ux * hl * .42;
   return msLn(x1, y1, bx, by, c, w, op) + `<path d="M${msR(x2)},${msR(y2)} L${msR(bx + px)},${msR(by + py)} L${msR(bx - px)},${msR(by - py)} Z" style="fill:${msC(c)};opacity:${msOp(op)}"/>`;
 }
-function msRect(x, y, w, hh, o = {}) { return `<rect x="${msR(x)}" y="${msR(y)}" width="${msR(Math.max(0, w))}" height="${msR(Math.max(0, hh))}" rx="${o.rx ?? 6}" style="fill:${o.fill ? msC(o.fill) : 'none'};fill-opacity:${msOp(o.fo ?? .14)};stroke:${o.s ? msC(o.s) : 'none'};stroke-width:${o.w ?? 2};opacity:${msOp(o.op ?? 1)}${o.dash ? ';stroke-dasharray:' + o.dash : ''}"/>`; }
-function msCirc(x, y, r, o = {}) { return `<circle cx="${msR(x)}" cy="${msR(y)}" r="${msR(Math.max(0, r))}" style="fill:${o.fill ? msC(o.fill) : 'none'};fill-opacity:${msOp(o.fo ?? 1)};stroke:${o.s ? msC(o.s) : 'none'};stroke-width:${o.w ?? 2};opacity:${msOp(o.op ?? 1)}${o.dash ? ';stroke-dasharray:' + o.dash : ''}"/>`; }
-function msPath(d, o = {}) { return `<path d="${d}" style="fill:${o.fill ? msC(o.fill) : 'none'};fill-opacity:${msOp(o.fo ?? .15)};stroke:${o.s ? msC(o.s) : 'none'};stroke-width:${o.w ?? 2};opacity:${msOp(o.op ?? 1)};stroke-linejoin:round;stroke-linecap:round${o.dash ? ';stroke-dasharray:' + o.dash : ''}"/>`; }
+function msRect(x, y, w, hh, o = {}) { return `<rect x="${msR(x)}" y="${msR(y)}" width="${msR(Math.max(0, w))}" height="${msR(Math.max(0, hh))}" rx="${o.rx ?? 6}" style="fill:${o.fill ? msC(o.fill) : 'none'};fill-opacity:${msOp(o.fo ?? .14)};stroke:${o.s ? msC(o.s) : 'none'};stroke-width:${msR((o.w ?? 2) * MS_SW)};opacity:${msOp(o.op ?? 1)}${o.dash ? ';stroke-dasharray:' + o.dash : ''}"/>`; }
+function msCirc(x, y, r, o = {}) { return `<circle cx="${msR(x)}" cy="${msR(y)}" r="${msR(Math.max(0, r))}" style="fill:${o.fill ? msC(o.fill) : 'none'};fill-opacity:${msOp(o.fo ?? 1)};stroke:${o.s ? msC(o.s) : 'none'};stroke-width:${msR((o.w ?? 2) * MS_SW)};opacity:${msOp(o.op ?? 1)}${o.dash ? ';stroke-dasharray:' + o.dash : ''}"/>`; }
+function msPath(d, o = {}) { return `<path d="${d}" style="fill:${o.fill ? msC(o.fill) : 'none'};fill-opacity:${msOp(o.fo ?? .15)};stroke:${o.s ? msC(o.s) : 'none'};stroke-width:${msR((o.w ?? 2) * MS_SW)};opacity:${msOp(o.op ?? 1)};stroke-linejoin:round;stroke-linecap:round${o.dash ? ';stroke-dasharray:' + o.dash : ''}"/>`; }
 const msPts = pts => pts.map((p, i) => (i ? 'L' : 'M') + msR(p[0]) + ',' + msR(p[1])).join(' ');
 // a number written in a spec as 3, "3", "pi/2", "2pi/3" (parsed with the safe plot parser, never eval'd)
 function msNum(x, d = 0) { if (typeof x === 'number') return Number.isFinite(x) ? x : d; try { const v = parseExpr(String(x).replace(/π/g, 'pi'), [])(0); return Number.isFinite(v) ? v : d; } catch (e) { return d; } }
@@ -74,7 +76,7 @@ function msClock(steps, v, sc) {
   return lt => {
     let k = -1; for (let j = 0; j < times.length; j++) if (step(lt, times[j])) k = j;
     if (k < 0) return { cur: Math.max(0, base), prev: Math.max(0, base), p: 1, t0: 0, t1: times.length ? times[0] : dur, d: 0, k };
-    return { cur: idx[k], prev: k > 0 ? idx[k - 1] : Math.max(0, base), p: P(lt, times[k], durs[k]), t0: times[k], t1: k + 1 < times.length ? times[k + 1] : dur, d: durs[k], k };
+    return { cur: idx[k], prev: k > 0 ? idx[k - 1] : Math.max(0, base), p: P(lt, times[k], durs[k]), t0: times[k], t1: k + 1 < times.length ? times[k + 1] : dur, d: durs[k], tp: k > 0 ? times[k - 1] : 0, dp: k > 0 ? durs[k - 1] : 0, k };
   };
 }
 // ---------- shared layout: title, subtitle, readout, diagram, state line, note ----------
@@ -89,46 +91,81 @@ function msFrame(root, v, sc, ctx, steps, draw) {
   if (v.title) h('div', 'ms-title', hd, rich(msStr(v.title, 60)));
   if (v.subtitle) h('div', 'ms-sub', hd, rich(msStr(v.subtitle, 90)));
   const rd = h('div', 'ms-read', box);
-  const svg = svgEl('svg', { class: 'ms-svg', viewBox: `0 0 ${MS_DW} ${MS_DH}`, preserveAspectRatio: 'xMidYMid meet' }, box);
-  // idle focus: while the narration talks over a settled step, a thin amber ring pulses around what is "hot"
-  // (falls back to lilac / green marks), so the frame never sits still for long and the eye knows where to look
-  const fx = svgEl('svg', { class: 'ms-svg ms-fx', viewBox: `0 0 ${MS_DW} ${MS_DH}`, preserveAspectRatio: 'xMidYMid meet' }, box);
-  const ring = svgEl('rect', { rx: 10, style: 'fill:none;stroke:var(--ms-hot);stroke-width:2.4;opacity:0' }, fx);
-  let focus = null;
-  const findFocus = () => {
-    focus = null;
-    for (const c of ['--ms-hot', '--ms-v', '--ms-ok', '--ms-a', '--ms-no']) {
-      const els = [...svg.querySelectorAll(`rect[style*="${c})"],circle[style*="${c})"],path[style*="fill:var(${c})"]` + (c === '--ms-no' ? `,line[style*="${c})"]` : ''))].filter(e => !/opacity:0\.0/.test(e.getAttribute('style')));
-      if (!els.length) continue;
-      const bb = els.map(e => { try { return e.getBBox(); } catch (er) { return null; } }).filter(b => b && (b.width * b.height > 30 || b.width + b.height > 20));
-      if (!bb.length) continue;
-      let x0 = Math.min(...bb.map(b => b.x)), y0 = Math.min(...bb.map(b => b.y)), x1 = Math.max(...bb.map(b => b.x + b.width)), y1 = Math.max(...bb.map(b => b.y + b.height));
-      if ((x1 - x0) * (y1 - y0) > MS_DW * MS_DH * .12) { const b0 = bb[0]; [x0, y0, x1, y1] = [b0.x, b0.y, b0.x + b0.width, b0.y + b0.height]; }
-      if ((x1 - x0) * (y1 - y0) > MS_DW * MS_DH * .12) continue;
-      focus = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, round: els.every(e => e.tagName === 'circle') }; return;
-    }
+  // the diagram lives on a stage; a "camera" div inside it slowly pushes in on the active region while a step holds
+  const stage = h('div', 'ms-stage', box), cam = h('div', 'ms-cam', stage);
+  const vb = { viewBox: `0 0 ${MS_DW} ${MS_DH}`, preserveAspectRatio: 'xMidYMid meet' };
+  const svg = svgEl('svg', { class: 'ms-svg', ...vb }, cam);
+  // idle focus: while the narration talks over a settled step an amber ring pulses around what is "hot"
+  // (falls back to lilac / green / blue / coral marks), so the frame never sits still and the eye knows where to look
+  const fx = svgEl('svg', { class: 'ms-svg ms-fx', ...vb }, cam);
+  const ring = svgEl('rect', { rx: 10, style: `fill:none;stroke:var(--ms-hot);stroke-width:${msR(3 * MS_SW)};opacity:0` }, fx);
+  const scratch = svgEl('svg', { class: 'ms-svg ms-scratch', ...vb, style: 'visibility:hidden' }, cam);
+  const uid = 'ms' + (msUid++), FC = new Map();
+  // focus of a settled step: drawn once into a hidden scratch svg, so it is the same however the timeline is visited
+  const focusOf = idx => {
+    if (FC.has(idx)) return FC.get(idx);
+    let f = null;
+    try {
+      const S1 = steps[idx] || steps[0];
+      scratch.innerHTML = draw(S1, S1, 1, 1, uid + 'f', 0, { p: 1, k: -1, t0: 0, t1: 0, d: 0 });
+      for (const c of ['--ms-hot', '--ms-v', '--ms-ok', '--ms-a', '--ms-no']) {
+        const els = [...scratch.querySelectorAll(`rect[style*="${c})"],circle[style*="${c})"],path[style*="fill:var(${c})"]` + (c === '--ms-no' ? `,line[style*="${c})"]` : ''))].filter(e => !/opacity:0\.0/.test(e.getAttribute('style')));
+        if (!els.length) continue;
+        const bb = els.map(e => { try { return e.getBBox(); } catch (er) { return null; } }).filter(b => b && (b.width * b.height > 30 || b.width + b.height > 20));
+        if (!bb.length) continue;
+        let x0 = Math.min(...bb.map(b => b.x)), y0 = Math.min(...bb.map(b => b.y)), x1 = Math.max(...bb.map(b => b.x + b.width)), y1 = Math.max(...bb.map(b => b.y + b.height));
+        if ((x1 - x0) * (y1 - y0) > MS_DW * MS_DH * .12) { const b0 = bb.reduce((a, b) => b.width * b.height > a.width * a.height ? b : a); [x0, y0, x1, y1] = [b0.x, b0.y, b0.x + b0.width, b0.y + b0.height]; }  // too spread out: ring the biggest mark (the ball, the cell)
+        if ((x1 - x0) * (y1 - y0) > MS_DW * MS_DH * .12) continue;
+        f = { x: x0, y: y0, w: x1 - x0, h: y1 - y0, round: els.every(e => e.tagName === 'circle') }; break;
+      }
+      if (!f && idx === 0) { const b = scratch.getBBox(); if (b.width > 20) f = { x: b.x, y: b.y, w: b.width, h: b.height, all: 1 }; }  // opening: frame the whole diagram
+      scratch.innerHTML = '';
+    } catch (e) { }
+    FC.set(idx, f); return f;
   };
   const st = h('div', 'ms-state', box), nt = h('div', 'ms-note', box);
-  const clock = msClock(steps, v, sc), uid = 'ms' + (msUid++);
+  const clock = msClock(steps, v, sc);
+  // frame 0 is the feed thumbnail: the first scene of a vertical short opens on the finished diagram ("where this ends"),
+  // then rewinds to the start over 0.35–0.95 s. "teaser": false opts out.
+  const teaser = VERT && v.teaser !== false && !(sc.start > 0) && msWindow(steps, v)[0] === 0 && steps.length > 2;
+  const hero = steps[steps.length - 1];
   const T = { r: null, s: null, n: null };
   const put = (el, key, s, prevS, q) => { if (T[key] !== s) { T[key] = s; el.innerHTML = rich(msStr(s, 140)); } setOp(el, s && s !== prevS ? lerp(.0, 1, q) : 1); };
   let last = '';
+  const open0 = teaser ? 1.05 : .45, A = .045, holdOK = (s0, t1) => t1 - s0 > .9;
   return lt => {
     const c = clock(lt), S0 = steps[c.cur] || steps[0], Sp = steps[c.prev] || S0;
     let out = '';
-    try { out = draw(S0, Sp, E.inOutCubic(c.p), c.p, uid, lt, c); } catch (e) { if (!msFrame.err) { msFrame.err = 1; (window.__errors || []).push(`mathshort ${v.type}: ${e.message}`); console.error(e); } }
-    if (out !== last) { last = out; svg.innerHTML = out; findFocus(); }
-    // pulse starts once the step has settled (0.45 s in for the opening state) and repeats every 1.5 s until the next change
-    const s0 = c.k < 0 ? .45 : c.t0 + Math.max(.6, c.d + .15), per = 1.5;
-    let f = focus;
-    if (!f && c.k < 0) { try { const b = svg.getBBox(); if (b.width > 20) f = { x: b.x, y: b.y, w: b.width, h: b.height }; } catch (er) { } }  // opening state: frame the whole diagram
-    if (f && c.t1 - s0 > .9) live(s0, c.t1);
-    if (f && lt >= s0 && c.t1 - s0 > .9) {
-      const e = ((lt - s0) % per) / per, g = 5 + 22 * E.outCubic(e), fade = clamp((c.t1 - lt) / .3, 0, 1);
+    const tz = teaser && c.k < 0 && lt < .95;
+    try {
+      if (tz) { const q = P(lt, .35, .6); out = q <= 0 ? draw(hero, hero, 1, 1, uid, lt, c) : draw(S0, hero, E.inOutCubic(q), q, uid, lt, c); }
+      else out = draw(S0, Sp, E.inOutCubic(c.p), c.p, uid, lt, c);
+    } catch (e) { if (!msFrame.err) { msFrame.err = 1; (window.__errors || []).push(`mathshort ${v.type}: ${e.message}`); console.error(e); } }
+    if (out !== last) { last = out; svg.innerHTML = out; }
+    // hold window of this step: from when it settled to the next change
+    const s0 = c.k < 0 ? open0 : c.t0 + Math.max(.6, c.d + .15), hold = holdOK(s0, c.t1);
+    const f = focusOf(c.cur);
+    if (hold) live(s0, c.t1);
+    // ring: pulses every 1.5 s through the hold
+    if (f && hold && lt >= s0) {
+      const per = 1.5, e = ((lt - s0) % per) / per, g = 6 + 26 * E.outCubic(e), fade = clamp((c.t1 - lt) / .3, 0, 1);
       ring.setAttribute('x', msR(f.x - g)); ring.setAttribute('y', msR(f.y - g)); ring.setAttribute('width', msR(f.w + 2 * g)); ring.setAttribute('height', msR(f.h + 2 * g));
-      ring.setAttribute('rx', msR(f.round ? (Math.min(f.w, f.h) / 2 + g) : 10));
-      ring.style.opacity = msOp(.75 * (1 - e) * Math.min(1, e * 8) * fade);
+      ring.setAttribute('rx', msR(f.round ? (Math.min(f.w, f.h) / 2 + g) : 12));
+      ring.style.opacity = msOp(.85 * (1 - e) * Math.min(1, e * 8) * fade * (f.all ? .6 : 1));
     } else ring.style.opacity = 0;
+    // camera push: eases in over the hold, eases back out while the next step animates
+    let pull = 0, fo = f;
+    if (hold && lt >= s0) pull = E.inOutSine(clamp((lt - s0) / (c.t1 - s0)));
+    else if (c.k >= 0) {
+      const ps0 = c.k > 0 ? c.tp + Math.max(.6, c.dp + .15) : open0;
+      if (holdOK(ps0, c.t0)) { pull = 1 - E.inOutCubic(P(lt, c.t0, Math.max(.35, c.d))); fo = focusOf(c.prev); }
+    }
+    const cw = cam.clientWidth || 1, ch = cam.clientHeight || 1, k = Math.min(cw / MS_DW, ch / MS_DH);
+    let ox = cw / 2, oy = ch / 2;
+    if (fo && !fo.all) { ox = (cw - MS_DW * k) / 2 + (fo.x + fo.w / 2) * k; oy = (ch - MS_DH * k) / 2 + (fo.y + fo.h / 2) * k; }
+    ox = clamp(ox, cw * .5, cw * .85); oy = clamp(oy, ch * .15, ch * .85);
+    if (pull > 1e-4) { cam.style.transformOrigin = `${msR(ox)}px ${msR(oy)}px`; cam.style.transform = `scale(${(1 + A * pull).toFixed(5)})`; }
+    else cam.style.transform = 'none';
     const q = c.k >= 0 ? E.outCubic(P(lt, c.t0, .28)) : 1;
     put(rd, 'r', S0.read || v.readout || '', Sp.read || v.readout || '', q);
     put(st, 's', S0.cap || v.caption || '', Sp.cap || v.caption || '', q);
@@ -263,43 +300,50 @@ function msArrGen(v, S) {
 }
 function msArrDraw(v, S0, s, sp, p) {
   const n = s.ord.length, bars = v.view === 'bars' || (v.view == null && /sort|partition/.test(String(v.algo || '')));
-  const cw = Math.min(118, 920 / n), sz = cw * .88, x0 = (MS_DW - cw * n) / 2 + cw / 2;
-  const nums = s.val.filter(x => typeof x === 'number'), vmax = Math.max(1, ...nums.map(Math.abs)), vmin = Math.min(0, ...nums);
-  const cy = bars ? MS_DH * .58 : MS_DH * .4, L = Math.max(1, ...s.val.map(x => String(x).length)), fs = Math.min(46, sz * .9 / (L * .62 + .25));   // mono digits are ~.6 em wide: as big as the cell allows
-  const X = i => x0 + i * cw;
-  const posP = {}, posC = {}; sp.ord.forEach((id, i) => posP[id] = i); s.ord.forEach((id, i) => posC[id] = i);
+  // cells stay ≥ ~100 px on a phone: more than 9 cells wrap onto two rows (reading order), each row with its own pointer lane
+  const rows = !bars && n > 9 && VERT ? 2 : 1, cols = Math.ceil(n / rows);
+  const cw = Math.min(150, (MS_DW - 20) / cols), sz = cw * .88, x0 = (MS_DW - cw * cols) / 2 + cw / 2;
+  const nums = s.val.filter(x => typeof x === 'number'), vmax = Math.max(1, ...nums.map(Math.abs));
+  const L = Math.max(1, ...s.val.map(x => String(x).length)), fs = Math.min(60, sz * .92 / (L * .62 + .2));   // mono digits are ~.6 em wide: as big as the cell allows
+  const showIdx = !bars && cw >= 70;
+  const lane = 2 * 78 + 20, rowH = sz + (showIdx ? 46 : 10) + lane;                       // cell, index, two pointer rows
+  const top = bars ? 0 : Math.max(sz * .7, (MS_DH - rows * rowH) / 2 + sz / 2);
+  const cyRow = r => bars ? MS_DH * .66 : top + r * rowH;
+  const X = i => x0 + (i % cols) * cw, Yc = i => cyRow(Math.floor(i / cols));
+  const posP = {}; sp.ord.forEach((id, i) => posP[id] = i);
   let o = '';
-  // cells
   s.ord.forEach((id, i) => {
-    const ip = posP[id] ?? i, x = lerp(X(ip), X(i), p), moved = ip !== i;
+    const ip = posP[id] ?? i, x = lerp(X(ip), X(i), p), moved = ip !== i, cy = lerp(Yc(ip), Yc(i), p);
     const lifted = (s.lift === id ? 1 : 0), liftedP = (sp.lift === id ? 1 : 0), lf = lerp(liftedP, lifted, p);
-    let y = cy - lf * sz * 1.25 - (moved && !lf ? Math.sin(Math.PI * p) * sz * .55 * (i > ip ? 1 : -1) : 0);
+    const y = cy - lf * sz * 1.25 - (moved && !lf ? Math.sin(Math.PI * p) * sz * .55 * (i > ip ? 1 : -1) : 0);
     const role = s.hl[i] || s.mk[i] || '', dead = role === 'dead', deadP = (sp.hl[ip] || sp.mk[ip] || '') === 'dead';
-    const op = dead ? lerp(deadP ? .22 : 1, .22, p) : 1, col = dead || !role ? 'fg' : role;
+    const op = dead ? lerp(deadP ? .36 : 1, .36, p) : 1, col = dead ? 'mut' : !role ? 'fg' : role;
     const val = s.val[id], fill = role && !dead ? role : null;
     if (bars && typeof val === 'number') {
-      const bh = Math.max(4, (Math.abs(val) / vmax) * MS_DH * .4), top = cy - bh - lf * 20;
-      o += msRect(x - sz * .38, top + (y - cy), sz * .76, bh, { s: col, fill: fill || 'fg', fo: fill ? .28 : .06, w: role && !dead ? 3 : 2, op, rx: 3 });
-      o += msTx(x, cy + 34 + (y - cy) * 0, String(val), { size: fs * .85, c: col, op });
+      const bh = Math.max(6, (Math.abs(val) / vmax) * MS_DH * .5), top2 = cy - bh - lf * 24;
+      o += msRect(x - sz * .4, top2 + (y - cy), sz * .8, bh, { s: col, fill: fill || 'fg', fo: fill ? .45 : .1, w: role && !dead ? 3.2 : 2, op, rx: 4 });
+      o += msTx(x, cy + 40, String(val), { size: fs * .8, c: col, op, weight: 500 });
     } else {
-      o += msRect(x - sz / 2, y - sz / 2, sz, sz, { s: col, fill: fill, fo: .16, w: role && !dead ? 3 : 1.6, op: role ? op : op * .75, rx: 5 });
-      o += msTx(x, y + 1, String(val), { size: fs, c: col, op });
+      o += msRect(x - sz / 2, y - sz / 2, sz, sz, { s: col, fill: fill || (dead ? null : 'fg'), fo: fill ? .34 : .05, w: role && !dead ? 3.4 : 2, op: role ? op : op * .9, rx: 8 });
+      o += msTx(x, y + 2, String(val), { size: fs, c: fill ? 'fg' : col, op, weight: 500 });
     }
-    if (!bars) o += msTx(X(i), cy + sz / 2 + 24, String(i), { size: Math.min(24, cw * .4), c: 'mut', op: .75 });
+    if (showIdx) o += msTx(X(i), Yc(i) + sz / 2 + 26, String(i), { size: 35, c: 'mut', op: dead ? .4 : .85 });
   });
-  // pointers: stacked rows under the array
+  // pointers: big triangles + italic names, stacked under their cell (two lanes)
   const pc = { mid: 'hot', i: 'hot', j: 'hot', key: 'hot', cur: 'hot', min: 'ok', pivot: 'v', ...(s.pcol || {}) };
-  const rowY = cy + (bars ? 70 : sz / 2 + 64), names = Object.keys({ ...sp.ptr, ...s.ptr });
+  const laneY = i => bars ? MS_DH * .66 + 92 : Yc(i) + sz / 2 + (showIdx ? 46 : 10) + 30, names = Object.keys({ ...sp.ptr, ...s.ptr });
   const slots = {};
   names.forEach(nm => {
     const has = s.ptr[nm] != null, had = sp.ptr[nm] != null;
     const pi = has ? s.ptr[nm] : sp.ptr[nm], pp = had ? sp.ptr[nm] : pi;
-    const xi = lerp(X(pp), X(pi), p), op = has && had ? 1 : has ? p : 1 - p;
+    const ci = clamp(Math.round(pi), 0, n - 1), cp = clamp(Math.round(pp), 0, n - 1);
+    const xi = lerp(X(cp) + (pp - cp) * cw, X(ci) + (pi - ci) * cw, p), op = has && had ? 1 : has ? p : 1 - p;
     if (op <= 0.01) return;
-    const k = Math.round(pi); const row = slots[k] = (slots[k] ?? -1) + 1;
-    const y = rowY + row * 62, c = pc[nm] || 'a';
-    o += `<path d="M${msR(xi)},${msR(y - 14)} l-13,22 l26,0 z" style="fill:${msC(c)};opacity:${msOp(op)}"/>`;
-    o += msTx(xi, y + 28, nm, { size: 26, c, op, font: 'serif', italic: true });
+    const hop = Math.abs(ci - cp) > 0 && has && had ? Math.sin(Math.PI * p) * 26 : 0;  // pointers hop when they move
+    const row = slots[ci] = (slots[ci] ?? -1) + 1;
+    const y = lerp(laneY(cp), laneY(ci), p) + row * 78 - hop, c = pc[nm] || 'a';
+    o += `<path d="M${msR(xi)},${msR(y - 16)} l-19,30 l38,0 z" style="fill:${msC(c)};opacity:${msOp(op)}"/>`;
+    o += msTx(xi, y + 38, nm, { size: 40, c, op, font: 'serif', italic: true });
   });
   return o;
 }
@@ -424,29 +468,32 @@ function gcdMs(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, 
 function msGridDraw(v, S0, s, sp, p, praw) {
   const N = s.cells.length; let o = '';
   const head = s.heads ? 1 : 0, cols = s.cols + head, rows = s.tri ? s.cols : Math.ceil(N / s.cols) + head;
-  const cs = Math.min((MS_DW - 20) / cols, (MS_DH - 20) / rows), gw = cs * cols, gh = cs * rows * (s.tri ? .92 : 1);
+  // cells fill the width; they may be up to 25 % wider than tall so the grid is the hero of the frame
+  let csy = Math.min((MS_DW - 16) / cols, (MS_DH - 16) / rows), csx = s.tri ? csy : Math.min((MS_DW - 16) / cols, csy * 1.25);
+  const cs = Math.min(csx, csy), gw = csx * cols, gh = csy * rows * (s.tri ? .92 : 1);
   const x0 = (MS_DW - gw) / 2, y0 = (MS_DH - gh) / 2;
   const pos = i => {
-    if (s.tri) { const m = S0.meta[i]; return [MS_DW / 2 + (m.c - m.r / 2) * cs, y0 + (m.r + .5) * cs * .92]; }
-    return [x0 + ((i % s.cols) + head + .5) * cs, y0 + (Math.floor(i / s.cols) + head + .5) * cs];
+    if (s.tri) { const m = S0.meta[i]; return [MS_DW / 2 + (m.c - m.r / 2) * csx, y0 + (m.r + .5) * csy * .92]; }
+    return [x0 + ((i % s.cols) + head + .5) * csx, y0 + (Math.floor(i / s.cols) + head + .5) * csy];
   };
-  if (s.heads) for (let k = 1; k <= s.heads; k++) { o += msTx(x0 + (k + .5) * cs, y0 + cs * .5, String(k), { size: cs * .36, c: 'mut', font: 'serif' }); o += msTx(x0 + cs * .5, y0 + (k + .5) * cs, String(k), { size: cs * .36, c: 'mut', font: 'serif' }); }
+  if (s.heads) for (let k = 1; k <= s.heads; k++) { o += msTx(x0 + (k + .5) * csx, y0 + csy * .5, String(k), { size: cs * .42, c: 'a', font: 'serif' }); o += msTx(x0 + csx * .5, y0 + (k + .5) * csy, String(k), { size: cs * .42, c: 'a', font: 'serif' }); }
   const chg = s.chg, nc = chg.length, stag = nc > 1 ? Math.min(.75, .03 * nc) : 0;
   const lp = i => { const k = chg.indexOf(i); if (k < 0) return 1; return clamp((praw - stag * k / Math.max(1, nc - 1)) / Math.max(.05, 1 - stag)); };
-  const fsz = cs * (s.tri ? .34 : .4), dots = s.tri && cs < 46;
+  const fsz = Math.min(cs * .46, 52), dots = s.tri && cs < 72;
   for (let i = 0; i < N; i++) {
     const [x, y] = pos(i), q = E.outCubic(lp(i));
     const vis = s.vis[i] ? (sp.vis[i] ? 1 : q) : 0; if (vis <= 0) continue;
     const r = s.hl[i] || s.role[i], rp = sp.hl[i] || sp.role[i], role = q >= 1 ? r : (q > .5 ? r : rp);
     const crossed = s.x[i], col = crossed ? 'no' : (role && role !== 'dead' ? role : 'fg');
-    const dim = crossed ? .35 : role === 'dead' ? .2 : (role ? 1 : .62);
-    const b = cs * .44, lab = s.cells[i], lf = lab.length > 3 ? (lab.length > 4 ? .62 : .78) : 1;
-    if (dots) { o += msRect(x - b * .8, y - b * .8, b * 1.6, b * 1.6, { s: role === 'ok' ? 'ok' : 'fg', fill: role === 'ok' ? 'ok' : null, fo: .85, w: 1, op: vis * (role === 'ok' ? 1 : .25), rx: 2 }); continue; }
-    if (role && role !== 'dead' && !crossed) o += msRect(x - b, y - b, b * 2, b * 2, { s: role, fill: role, fo: s.hl[i] ? .22 : .1, w: 2, op: vis, rx: 4 });
-    else o += msRect(x - b, y - b, b * 2, b * 2, { s: 'fg', w: 1, op: vis * .14, rx: 4 });
-    o += msTx(x, y + 1, lab, { size: fsz * lf, c: col, op: vis * dim, font: 'serif' });
-    if (crossed) { const cq = sp.x[i] ? 1 : q, e = b * .72; o += msLn(x - e, y + e, x - e + 2 * e * cq, y + e - 2 * e * cq, 'no', 2.6, .9); }
-    if (s.o[i]) { const cq = sp.o[i] ? 1 : q; o += `<circle cx="${msR(x)}" cy="${msR(y)}" r="${msR(b * .86)}" pathLength="100" style="fill:none;stroke:${msC('ok')};stroke-width:3;stroke-dasharray:${msR(cq * 100)} 100;opacity:1"/>`; }
+    const dim = crossed ? .5 : role === 'dead' ? .32 : 1;
+    const bx = csx * .45, by = csy * .44, b = Math.min(bx, by), lab = s.cells[i];
+    const lf = Math.min(1, (bx * 1.8) / Math.max(1, lab.length * .52 * fsz));   // shrink long labels to the cell, never below MS_TMIN
+    if (dots) { o += msRect(x - b * .85, y - b * .85, b * 1.7, b * 1.7, { s: role === 'ok' ? 'ok' : 'fg', fill: role === 'ok' ? 'ok' : 'fg', fo: role === 'ok' ? .9 : .12, w: 1, op: vis * (role === 'ok' ? 1 : role === 'dead' ? .3 : .6), rx: 3 }); continue; }
+    if (role && role !== 'dead' && !crossed) o += msRect(x - bx, y - by, bx * 2, by * 2, { s: role, fill: role, fo: s.hl[i] ? .42 : .26, w: 2.4, op: vis, rx: 6 });
+    else o += msRect(x - bx, y - by, bx * 2, by * 2, { s: 'fg', fill: crossed ? null : 'fg', fo: .05, w: 1.2, op: vis * (crossed ? .25 : .38), rx: 6 });
+    o += msTx(x, y + 2, lab, { size: fsz * lf, c: role && role !== 'dead' && !crossed ? 'fg' : col, op: vis * dim, font: 'serif' });
+    if (crossed) { const cq = sp.x[i] ? 1 : q, e = b * .78; o += msLn(x - e, y + e, x - e + 2 * e * cq, y + e - 2 * e * cq, 'no', 3, .95); }
+    if (s.o[i]) { const cq = sp.o[i] ? 1 : q; o += `<circle cx="${msR(x)}" cy="${msR(y)}" r="${msR(b * .95)}" pathLength="100" style="fill:none;stroke:${msC('ok')};stroke-width:${msR(3 * MS_SW)};stroke-dasharray:${msR(cq * 100)} 100;opacity:1"/>`; }
   }
   return o;
 }
@@ -479,29 +526,32 @@ function msDescGen(v, S) {
   return D;
 }
 function msDescDraw(v, S0, s, sp, p, praw, uid) {
-  const R = s.range, sc = Math.min(MS_DW / (2 * R) * .98, MS_DH / (2 * R * MS_DH / MS_DW)), cx = MS_DW / 2, cy = MS_DH * (VERT ? .47 : .5);
-  const X = x => cx + x * sc, Y = y => cy - y * sc; let o = `<defs><clipPath id="${uid}d"><rect x="0" y="0" width="${MS_DW}" height="${MS_DH}" rx="8"/></clipPath></defs><g clip-path="url(#${uid}d)">`;
+  // vertical: bowl in the top 70 %, a wide loss chart under it; landscape: chart inset bottom-right
+  const BH = VERT ? MS_DH * .7 : MS_DH, R = s.range, sc = Math.min(MS_DW / (2 * R) * .98, BH / (1.25 * R)), cx = MS_DW / 2, cy = BH / 2;
+  const X = x => cx + x * sc, Y = y => cy - y * sc; let o = `<defs><clipPath id="${uid}d"><rect x="0" y="0" width="${MS_DW}" height="${BH}" rx="8"/></clipPath></defs><g clip-path="url(#${uid}d)">`;
   const st = S0.pts[0], Lmax = Math.max(msLoss(s, st[0], st[1]) * 1.25, msLoss(s, R, R * .6));
   const nl = 9, deg = -s.rot * 180 / Math.PI;
   for (let i = nl; i >= 1; i--) {
     const c = Lmax * Math.pow(i / nl, 2), rx = Math.sqrt(2 * c / s.a) * sc, ry = Math.sqrt(2 * c / s.b) * sc;
-    o += `<ellipse cx="${msR(cx)}" cy="${msR(cy)}" rx="${msR(rx)}" ry="${msR(ry)}" transform="rotate(${msR(deg)} ${msR(cx)} ${msR(cy)})" style="fill:none;stroke:${msC(i <= 2 ? 'v' : 'a')};stroke-width:${i <= 2 ? 2 : 1.6};opacity:${msOp(.22 + .6 * (1 - i / nl))}"/>`;
+    o += `<ellipse cx="${msR(cx)}" cy="${msR(cy)}" rx="${msR(rx)}" ry="${msR(ry)}" transform="rotate(${msR(deg)} ${msR(cx)} ${msR(cy)})" style="fill:none;stroke:${msC(i <= 2 ? 'v' : 'a')};stroke-width:${msR((i <= 2 ? 2.4 : 2) * MS_SW)};opacity:${msOp(.5 + .45 * (1 - i / nl))}"/>`;
   }
-  o += msLn(cx - 9, cy - 9, cx + 9, cy + 9, 'ok', 2.5, .9) + msLn(cx - 9, cy + 9, cx + 9, cy - 9, 'ok', 2.5, .9);
+  o += msLn(cx - 13, cy - 13, cx + 13, cy + 13, 'ok', 3, 1) + msLn(cx - 13, cy + 13, cx + 13, cy - 13, 'ok', 3, 1);
   const n = s.pts.length, np = sp.pts.length, moving = n > np;
   const head = moving ? s.pts[n - 1] : s.pts[n - 1], from = moving ? s.pts[n - 2] : head;
   const mv = moving ? E.inOutCubic(clamp((praw - .3) / .7)) : 1, ar = moving ? E.outCubic(clamp(praw / .3)) * (1 - clamp((praw - .75) / .25)) : 0;
   const curP = [lerp(from[0], head[0], mv), lerp(from[1], head[1], mv)];
   const path = s.pts.slice(0, moving ? n - 1 : n).concat(moving ? [curP] : []).map(q => [X(clamp(q[0], -R * 3, R * 3)), Y(clamp(q[1], -R * 3, R * 3))]);
-  if (path.length > 1) o += msPath(msPts(path), { s: 'hot', w: 2.4, op: .9 });
-  s.pts.slice(0, moving ? n - 1 : n).forEach(q => { o += msCirc(X(q[0]), Y(q[1]), 4.5, { fill: 'hot', op: .8 }); });
-  if (moving && ar > 0) o += msArrow(X(from[0]), Y(from[1]), X(head[0]), Y(head[1]), 'hot', 3, ar * .9, 18);
-  o += msCirc(X(curP[0]), Y(curP[1]), 11, { fill: 'fg', s: 'hot', w: 3 }) + '</g>';
-  // loss-per-step inset (bottom-right): one dot per step so far
-  const Ls = s.pts.map(q => msLoss(s, q[0], q[1])), L0 = Math.max(1e-9, Ls[0]), iw = 230, ih = 110, ix = MS_DW - iw - 14, iy = MS_DH - ih - 12;
-  o += msLn(ix, iy + ih, ix + iw, iy + ih, 'mut', 1.4, .6) + msLn(ix, iy, ix, iy + ih, 'mut', 1.4, .6) + msTx(ix + 4, iy - 16, 'loss', { size: 18, c: 'mut', anchor: 'start' });
+  if (path.length > 1) o += msPath(msPts(path), { s: 'hot', w: 3.4, op: 1 });
+  s.pts.slice(0, moving ? n - 1 : n).forEach(q => { o += msCirc(X(q[0]), Y(q[1]), 7, { fill: 'hot', op: .95 }); });
+  if (moving && ar > 0) o += msArrow(X(from[0]), Y(from[1]), X(head[0]), Y(head[1]), 'hot', 3.4, ar, 26);
+  o += msCirc(X(curP[0]), Y(curP[1]), 19, { fill: 'fg', s: 'hot', w: 4 }) + '</g>';
+  // loss per step: one dot per step so far (wide strip under the bowl in vertical)
+  const Ls = s.pts.map(q => msLoss(s, q[0], q[1])), L0 = Math.max(1e-9, Ls[0]);
+  const iw = VERT ? MS_DW - 200 : 300, ih = VERT ? MS_DH - BH - 70 : 130, ix = VERT ? 150 : MS_DW - iw - 14, iy = VERT ? BH + 36 : MS_DH - ih - 12;
+  o += msLn(ix, iy + ih, ix + iw, iy + ih, 'mut', 2, .8) + msLn(ix, iy, ix, iy + ih, 'mut', 2, .8) + msTx(ix - 16, iy + ih / 2, 'loss', { size: 36, c: 'mut', anchor: 'end', font: 'serif', italic: true });
   const nn = Math.max(10, Ls.length), lp = Ls.map((L, k) => [ix + iw * k / (nn - 1), iy + ih - ih * clamp(L / L0, 0, 1.2) / 1.2]);
-  if (lp.length > 1) o += msPath(msPts(lp), { s: 'hot', w: 1.8, op: .85 });
+  if (lp.length > 1) o += msPath(msPts(lp), { s: 'hot', w: 3, op: 1 });
+  lp.forEach((q, k) => { o += msCirc(q[0], q[1], k === lp.length - 1 ? 9 : 5.5, { fill: 'hot', op: k === lp.length - 1 ? 1 : .8 }); });
   return o;
 }
 S.descent = (root, v, sc, ctx) => { const I = msDescInit(v); return msMk('descent', I, msDescGen, msDescApply, msDescDraw)(root, v, sc, ctx); };
@@ -513,7 +563,16 @@ S.descent = (root, v, sc, ctx) => { const I = msDescInit(v); return msMk('descen
 const msMat = m => { const a = asArr(m); if (a.length === 2 && Array.isArray(a[0])) return [msNum(a[0][0], 1), msNum(a[0][1], 0), msNum(a[1][0], 0), msNum(a[1][1], 1)]; if (a.length === 4) return a.map((x, i) => msNum(x, i === 0 || i === 3 ? 1 : 0)); return [1, 0, 0, 1]; };
 const msMul = (A, B) => [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3]];
 const msTexM = M => `$\\begin{bmatrix} ${msG(M[0], 2)} & ${msG(M[1], 2)} \\\\ ${msG(M[2], 2)} & ${msG(M[3], 2)} \\end{bmatrix}$`;
-function msLinInit(v) { return { M: [1, 0, 0, 1], tgt: '', area: 0, eig: 0, R: clamp(msNum(v.range, 4), 1, 12), vec: asArr(v.vector).length === 2 ? v.vector.map(x => msNum(x)) : null }; }
+function msLinInit(v) {
+  const vec = asArr(v.vector).length === 2 ? v.vector.map(x => msNum(x)) : null;
+  // range: as tight as the data allows (big basis arrows on a phone), but wide enough that every landed arrow stays on screen
+  const Ms = (Array.isArray(v.matrices) && v.matrices.length ? v.matrices : [v.matrix ?? [[1, 1], [0, 1]]]).slice(0, 4).map(msMat);
+  let ext = 1, cur = [1, 0, 0, 1];
+  const reach = M => [[1, 0], [0, 1], [1, 1], ...(vec ? [vec] : [])].forEach(([x, y]) => { ext = Math.max(ext, Math.abs(M[0] * x + M[1] * y) * Math.min(MS_DW, MS_DH) / MS_DW, Math.abs(M[2] * x + M[3] * y) * Math.min(MS_DW, MS_DH) / MS_DH); });
+  Ms.forEach(M => { cur = msMul(M, cur); reach(M); reach(cur); });
+  const R = v.range != null ? clamp(msNum(v.range, 3), 1, 12) : clamp(Math.ceil(ext * 1.15 * 2) / 2, 2.5, 8);
+  return { M: [1, 0, 0, 1], tgt: '', area: 0, eig: 0, R, vec };
+}
 function msLinApply(s, d) { if (d.M || d.matrix) s.M = msMat(d.M || d.matrix); if (d.target !== undefined) s.tgt = String(d.target || ''); if (d.area !== undefined) s.area = d.area ? 1 : 0; if (d.eigen !== undefined) s.eig = d.eigen ? 1 : 0; return s; }
 function msLinGen(v, S) {
   const Ms = (Array.isArray(v.matrices) && v.matrices.length ? v.matrices : [v.matrix ?? [[1, 1], [0, 1]]]).slice(0, 4).map(msMat), D = [];
@@ -543,24 +602,24 @@ function msLinDraw(v, S0, s, sp, p, praw, uid) {
   const M = s.M.map((x, i) => lerp(sp.M[i], x, p)), X = (x, y) => cx + (M[0] * x + M[1] * y) * sc, Y = (x, y) => cy - (M[2] * x + M[3] * y) * sc;
   let o = `<defs><clipPath id="${uid}c"><rect x="0" y="0" width="${MS_DW}" height="${MS_DH}"/></clipPath></defs><g clip-path="url(#${uid}c)">`;
   const G = Math.ceil(R * 2.5), Lx = Math.ceil(MS_DW / sc / 2) + 1, Ly = Math.ceil(MS_DH / sc / 2) + 1;
-  for (let i = -Lx; i <= Lx; i++) o += msLn(cx + i * sc, 0, cx + i * sc, MS_DH, 'mut', 1, .16);
-  for (let j = -Ly; j <= Ly; j++) o += msLn(0, cy + j * sc, MS_DW, cy + j * sc, 'mut', 1, .16);
+  for (let i = -Lx; i <= Lx; i++) o += msLn(cx + i * sc, 0, cx + i * sc, MS_DH, 'mut', 1, .28);
+  for (let j = -Ly; j <= Ly; j++) o += msLn(0, cy + j * sc, MS_DW, cy + j * sc, 'mut', 1, .28);
   for (let i = -G; i <= G; i++) {
-    o += msLn(X(i, -G), Y(i, -G), X(i, G), Y(i, G), i ? 'a' : 'fg', i ? 1.6 : 2.4, i ? .55 : .8);
-    o += msLn(X(-G, i), Y(-G, i), X(G, i), Y(G, i), i ? 'a' : 'fg', i ? 1.6 : 2.4, i ? .55 : .8);
+    o += msLn(X(i, -G), Y(i, -G), X(i, G), Y(i, G), i ? 'a' : 'fg', i ? 1.8 : 2.8, i ? .8 : .95);
+    o += msLn(X(-G, i), Y(-G, i), X(G, i), Y(G, i), i ? 'a' : 'fg', i ? 1.8 : 2.8, i ? .8 : .95);
   }
   const ar = s.area ? (sp.area ? 1 : p) : (sp.area ? 1 - p : 0);
-  if (ar > 0) o += msPath(msPts([[X(0, 0), Y(0, 0)], [X(1, 0), Y(1, 0)], [X(1, 1), Y(1, 1)], [X(0, 1), Y(0, 1)]]) + ' Z', { s: 'hot', fill: 'hot', fo: .22, w: 2.4, op: ar });
+  if (ar > 0) o += msPath(msPts([[X(0, 0), Y(0, 0)], [X(1, 0), Y(1, 0)], [X(1, 1), Y(1, 1)], [X(0, 1), Y(0, 1)]]) + ' Z', { s: 'hot', fill: 'hot', fo: .38, w: 3, op: ar });
   const eg = s.eig ? (sp.eig ? 1 : p) : 0;
   if (eg > 0) msEigVecs(s.M).forEach(([ex, ey]) => { const L = Math.hypot(ex, ey) || 1, k = 3 * R / L; o += msLn(cx - ex * k * sc, cy + ey * k * sc, cx + ex * k * sc, cy - ey * k * sc, 'v', 3, eg * .9, ';stroke-dasharray:14 10'); });
   o += '</g>';
   const tgtOp = (k) => (s.tgt === k ? (sp.tgt === k ? 1 : p) : (sp.tgt === k ? 1 - p : 0));
   const F = s.M; // ghost targets: where the basis vectors are going
-  [['i', F[0], F[2], 'ok'], ['j', F[1], F[3], 'no']].forEach(([k, gx, gy, c]) => { const q = tgtOp(k); if (q > 0) { o += msArrow(cx, cy, cx + gx * sc, cy - gy * sc, c, 2.5, q * .55, 18).replace(/stroke-linecap:round/, 'stroke-linecap:round;stroke-dasharray:10 8'); o += msCirc(cx + gx * sc, cy - gy * sc, 9, { s: c, w: 2.5, op: q }); } });
-  o += msArrow(cx, cy, X(1, 0), Y(1, 0), 'ok', 5, 1, 24) + msArrow(cx, cy, X(0, 1), Y(0, 1), 'no', 5, 1, 24);
-  const lab = (x, y, t, c) => { const dx = x - cx, dy = y - cy, L = Math.hypot(dx, dy) || 1; return msTx(x + dx / L * 30, y + dy / L * 30, t, { size: 36, c, font: 'serif', italic: true }); };
+  [['i', F[0], F[2], 'ok'], ['j', F[1], F[3], 'no']].forEach(([k, gx, gy, c]) => { const q = tgtOp(k); if (q > 0) { o += msArrow(cx, cy, cx + gx * sc, cy - gy * sc, c, 2.5, q * .55, 18).replace(/stroke-linecap:round/, 'stroke-linecap:round;stroke-dasharray:10 8'); o += msCirc(cx + gx * sc, cy - gy * sc, 14, { s: c, w: 3, op: q }); } });
+  o += msArrow(cx, cy, X(1, 0), Y(1, 0), 'ok', 4.4, 1, 34) + msArrow(cx, cy, X(0, 1), Y(0, 1), 'no', 4.4, 1, 34);
+  const lab = (x, y, t, c) => { const dx = x - cx, dy = y - cy, L = Math.hypot(dx, dy) || 1; return msTx(x + dx / L * 40, y + dy / L * 40, t, { size: 50, c, font: 'serif', italic: true }); };
   o += lab(X(1, 0), Y(1, 0), 'î', 'ok') + lab(X(0, 1), Y(0, 1), 'ĵ', 'no');
-  if (s.vec) { const [x, y] = s.vec; o += msArrow(cx, cy, X(x, y), Y(x, y), 'hot', 4.5, 1, 22) + lab(X(x, y), Y(x, y), 'v', 'hot'); }
+  if (s.vec) { const [x, y] = s.vec; o += msArrow(cx, cy, X(x, y), Y(x, y), 'hot', 4.4, 1, 34) + lab(X(x, y), Y(x, y), 'v', 'hot'); }
   return o;
 }
 S.linmap = (root, v, sc, ctx) => { const I = msLinInit(v); return msMk('linmap', I, msLinGen, msLinApply, msLinDraw)(root, v, sc, ctx); };
@@ -583,30 +642,30 @@ function msCircGen(v, S) {
   return D;
 }
 function msCircDraw(v, S0, s, sp, p) {
-  const wave = s.wave, r = wave ? 190 : Math.min(285, MS_DH * .38), cx = wave ? 222 : MS_DW / 2, cy = MS_DH * .48;
+  const wave = s.wave, r = wave ? 205 : Math.min(330, MS_DH * .42), cx = wave ? 248 : MS_DW / 2, cy = MS_DH * .5;
   const th = lerp(sp.th, s.th, p), c = Math.cos(th), sn = Math.sin(th), px = cx + r * c, py = cy - r * sn; let o = '';
-  o += msLn(cx - r - 40, cy, cx + r + 40, cy, 'mut', 1.4, .6) + msLn(cx, cy - r - 40, cx, cy + r + 40, 'mut', 1.4, .6);
-  o += msCirc(cx, cy, r, { s: 'fg', w: 2, op: .55 });
+  o += msLn(cx - r - 40, cy, cx + r + 40, cy, 'mut', 1.6, .8) + msLn(cx, cy - r - 40, cx, cy + r + 40, 'mut', 1.6, .8);
+  o += msCirc(cx, cy, r, { s: 'fg', w: 2.6, op: .85 });
   const L = s.cplx ? ['1', 'i', '−1', '−i'] : ['1', '1', '−1', '−1'];
-  o += msTx(cx + r + 22, cy + 24, L[0], { size: 24, c: 'mut', font: 'serif' }) + msTx(cx + 20, cy - r - 24, L[1], { size: 24, c: 'mut', font: 'serif', italic: s.cplx }) + msTx(cx - r - 26, cy + 24, L[2], { size: 24, c: 'mut', font: 'serif' }) + msTx(cx + 24, cy + r + 24, L[3], { size: 24, c: 'mut', font: 'serif', italic: s.cplx });
+  o += msTx(cx + r + 26, cy + 30, L[0], { size: 38, c: 'mut', font: 'serif' }) + msTx(cx + 28, cy - r - 30, L[1], { size: 38, c: 'mut', font: 'serif', italic: s.cplx }) + msTx(cx - r - 34, cy + 30, L[2], { size: 38, c: 'mut', font: 'serif' }) + msTx(cx + 34, cy + r + 30, L[3], { size: 38, c: 'mut', font: 'serif', italic: s.cplx });
   // angle arc
-  const ar = 54, steps = Math.max(2, Math.ceil(Math.abs(th) / .1)), arc = [];
+  const ar = 64, steps = Math.max(2, Math.ceil(Math.abs(th) / .1)), arc = [];
   for (let k = 0; k <= steps; k++) { const a = th * k / steps; arc.push([cx + ar * Math.cos(a), cy - ar * Math.sin(a)]); }
-  if (Math.abs(th) > .02) o += msPath(msPts(arc), { s: 'a', w: 2.4 });
-  const mh = th / 2; o += msTx(cx + (ar + 26) * Math.cos(mh), cy - (ar + 26) * Math.sin(mh), 'θ', { size: 30, c: 'a', font: 'serif', italic: true, op: Math.abs(th) > .25 ? 1 : 0 });
-  o += msLn(cx, cy, px, py, 'a', 3);
-  o += msLn(cx, cy, px, cy, 'ok', 5, .95) + msLn(px, cy, px, py, 'no', 5, .95);
-  o += msTx(cx + r * c / 2, cy + (sn >= 0 ? 26 : -26), 'cos θ', { size: 24, c: 'ok', font: 'serif', italic: true, op: Math.abs(c) > .3 ? 1 : 0 });
-  o += msTx(px + (c >= 0 ? 52 : -52), cy - r * sn / 2, 'sin θ', { size: 24, c: 'no', font: 'serif', italic: true, op: Math.abs(sn) > .3 ? 1 : 0 });
+  if (Math.abs(th) > .02) o += msPath(msPts(arc), { s: 'a', w: 3 });
+  const mh = th / 2; o += msTx(cx + (ar + 32) * Math.cos(mh), cy - (ar + 32) * Math.sin(mh), 'θ', { size: 42, c: 'a', font: 'serif', italic: true, op: Math.abs(th) > .25 ? 1 : 0 });
+  o += msLn(cx, cy, px, py, 'a', 3.4);
+  o += msLn(cx, cy, px, cy, 'ok', 4.4, 1) + msLn(px, cy, px, py, 'no', 4.4, 1);
+  o += msTx(cx + r * c / 2, cy + (sn >= 0 ? 34 : -34), 'cos θ', { size: 38, c: 'ok', font: 'serif', italic: true, op: Math.abs(c) > .3 ? 1 : 0 });
+  o += msTx(px + (c >= 0 ? 66 : -66), cy - r * sn / 2, 'sin θ', { size: 38, c: 'no', font: 'serif', italic: true, op: Math.abs(sn) > .3 ? 1 : 0 });
   if (wave) {
-    const wx0 = cx + r + 56, wx1 = MS_DW - 16, tw = 2 * Math.PI, WX = a => wx0 + (wx1 - wx0) * a / tw;
+    const wx0 = cx + r + 60, wx1 = MS_DW - 24, tw = 2 * Math.PI, WX = a => wx0 + (wx1 - wx0) * a / tw;
     o += msLn(wx0, cy, wx1, cy, 'mut', 1.4, .6) + msLn(wx0, cy - r - 10, wx0, cy + r + 10, 'mut', 1.4, .6);
-    [['π', Math.PI], ['2π', tw]].forEach(([t, a]) => { o += msLn(WX(a), cy - 8, WX(a), cy + 8, 'mut', 1.4, .6) + msTx(WX(a), cy + 30, t, { size: 22, c: 'mut', font: 'serif' }); });
+    [['π', Math.PI], ['2π', tw]].forEach(([t, a]) => { o += msLn(WX(a), cy - 8, WX(a), cy + 8, 'mut', 1.4, .6) + msTx(WX(a), cy + 36, t, { size: 36, c: 'mut', font: 'serif' }); });
     const end = clamp(th, 0, tw), pts = []; for (let k = 0; k <= 160; k++) { const a = end * k / 160; pts.push([WX(a), cy - r * Math.sin(a)]); }
-    if (end > .01) o += msPath(msPts(pts), { s: 'no', w: 3 });
-    const wy = cy - r * Math.sin(end); o += msLn(px, py, WX(end), wy, 'mut', 1.4, .7, ';stroke-dasharray:6 6') + msCirc(WX(end), wy, 8, { fill: 'no' });
+    if (end > .01) o += msPath(msPts(pts), { s: 'no', w: 3.4 });
+    const wy = cy - r * Math.sin(end); o += msLn(px, py, WX(end), wy, 'mut', 1.4, .7, ';stroke-dasharray:6 6') + msCirc(WX(end), wy, 12, { fill: 'no' });
   }
-  o += msCirc(px, py, 11, { fill: 'hot' });
+  o += msCirc(px, py, 17, { fill: 'hot' });
   return o;
 }
 S.circle_fn = (root, v, sc, ctx) => { const I = msCircInit(v); return msMk('circle_fn', I, msCircGen, msCircApply, msCircDraw)(root, v, sc, ctx); };
@@ -662,25 +721,25 @@ function msBucGen(v, S) {
   return D;
 }
 function msBucDraw(v, S0, s, sp, p) {
-  let o = ''; const top = 120, m = s.m, rh = Math.min(86, (MS_DH - top - 8) / m), bw = 74, bx = 30;
-  const maxc = Math.max(1, ...s.ch.map(c => c.length)), kw = Math.min(170, (MS_DW - bx - bw - 40) / maxc - 34), gap = 34;
-  const pos = (st, k) => { for (let b = 0; b < st.ch.length; b++) { const j = st.ch[b].indexOf(k); if (j >= 0) { const rr = Math.min(86, (MS_DH - top - 8) / st.m); return [bx + bw + gap + j * (kw + gap) + kw / 2, top + b * rr + rr / 2, b]; } } return st.inc === k ? [MS_DW / 2, 48, -1] : null; };
+  let o = ''; const top = 110, m = s.m, rh = Math.min(104, (MS_DH - top - 8) / m), bw = 90, bx = 24;
+  const maxc = Math.max(1, ...s.ch.map(c => c.length)), kw = Math.min(190, (MS_DW - bx - bw - 30) / maxc - 34), gap = 34;
+  const pos = (st, k) => { for (let b = 0; b < st.ch.length; b++) { const j = st.ch[b].indexOf(k); if (j >= 0) { const rr = Math.min(104, (MS_DH - top - 8) / st.m); return [bx + bw + gap + j * (kw + gap) + kw / 2, top + b * rr + rr / 2, b]; } } return st.inc === k ? [MS_DW / 2, 44, -1] : null; };
   for (let b = 0; b < m; b++) {
     const y = top + b * rh, hb = s.hb === b;
-    o += msRect(bx, y + rh * .12, bw, rh * .76, { s: hb ? 'hot' : 'fg', fill: hb ? 'hot' : null, fo: .16, w: hb ? 3 : 1.6, op: hb ? 1 : .6, rx: 4 });
-    o += msTx(bx + bw / 2, y + rh / 2, String(b), { size: Math.min(30, rh * .4), c: hb ? 'hot' : 'mut' });
+    o += msRect(bx, y + rh * .1, bw, rh * .8, { s: hb ? 'hot' : 'fg', fill: hb ? 'hot' : 'fg', fo: hb ? .36 : .06, w: hb ? 3.2 : 2, op: hb ? 1 : .8, rx: 6 });
+    o += msTx(bx + bw / 2, y + rh / 2 + 2, String(b), { size: Math.min(44, rh * .5), c: hb ? 'fg' : 'a', weight: 500 });
   }
   const keys = new Set([...s.ch.flat(), ...(s.inc ? [s.inc] : []), ...sp.ch.flat(), ...(sp.inc ? [sp.inc] : [])]);
   keys.forEach(k => {
     const a = pos(s, k), b0 = pos(sp, k) || a; if (!a && !b0) return;
     const A = a || b0, op = a ? (pos(sp, k) ? 1 : p) : 1 - p;
     const x = lerp(b0[0], A[0], p), y = lerp(b0[1], A[1], p), role = s.hk[k] || '';
-    const isInc = A[2] === -1, c = role || (isInc ? 'hot' : 'fg'), kh = Math.min(rh * .7, 58);
-    if (!isInc && a && a[2] >= 0) { const j = s.ch[a[2]].indexOf(k), xs = j === 0 ? bx + bw : a[0] - kw / 2 - gap; if (op > .5 && p > .6) o += msArrow(xs + 4, a[1], a[0] - kw / 2 - 4, a[1], 'mut', 2, (p - .6) / .4 * .8, 12); }
-    o += msRect(x - kw / 2, y - kh / 2, kw, kh, { s: c, fill: role || isInc ? c : null, fo: .14, w: role ? 3 : 2, op, rx: 6 });
-    o += msTx(x, y + 1, k, { size: Math.min(28, kh * .5, kw / Math.max(3, k.length) * 1.5), c, op });
+    const isInc = A[2] === -1, c = role || (isInc ? 'hot' : 'fg'), kh = Math.min(rh * .8, 72);
+    if (!isInc && a && a[2] >= 0) { const j = s.ch[a[2]].indexOf(k), xs = j === 0 ? bx + bw : a[0] - kw / 2 - gap; if (op > .5 && p > .6) o += msArrow(xs + 4, a[1], a[0] - kw / 2 - 4, a[1], 'fg', 2, (p - .6) / .4 * .75, 16); }
+    o += msRect(x - kw / 2, y - kh / 2, kw, kh, { s: c, fill: role || isInc ? c : 'fg', fo: role || isInc ? .34 : .06, w: role || isInc ? 3.2 : 2, op, rx: 8 });
+    o += msTx(x, y + 2, k, { size: Math.min(46, kh * .6, kw / Math.max(3, k.length) * 1.55), c: role || isInc ? 'fg' : c, op, weight: 500 });
   });
-  if (s.inc && s.hb >= 0) { const y = top + s.hb * rh + rh / 2; o += msArrow(MS_DW / 2, 80, bx + bw + 14, y, 'hot', 2, .5, 12).replace(/stroke-linecap:round/, 'stroke-linecap:round;stroke-dasharray:8 7'); }
+  if (s.inc && s.hb >= 0) { const y = top + s.hb * rh + rh / 2; o += msArrow(MS_DW / 2, 84, bx + bw + 14, y, 'hot', 2.4, .75, 20).replace(/stroke-linecap:round/, 'stroke-linecap:round;stroke-dasharray:8 7'); }
   return o;
 }
 S.buckets = (root, v, sc, ctx) => { const I = msBucInit(v); return msMk('buckets', I, msBucGen, msBucApply, msBucDraw)(root, v, sc, ctx); };
@@ -793,29 +852,29 @@ function msGraphGen(v) {
   return D;
 }
 function msGraphDraw(v, S0, s, sp, p) {
-  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = n > 10 ? 30 : 36, pad = r + 16; let o = '';
+  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = n > 10 ? 40 : 48, pad = r + 22; let o = '';
   const P_ = {}; G.nodes.forEach(nd => P_[nd.id] = [pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100, pad + 10 + (MS_DH - 2 * pad - 10) * clamp(+nd.y, 0, 100) / 100]);
   const ecol = { tree: 'a', try: 'hot', path: 'ok' };
   G.edges.forEach(([a, b, w]) => {
     const k = G.key(a, b), role = s.er[k] || '', prole = sp.er[k] || '', [x1, y1] = P_[a], [x2, y2] = P_[b];
     const L = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L, uy = (y2 - y1) / L, sx = x1 + ux * r, sy = y1 + uy * r, ex = x2 - ux * r, ey = y2 - uy * r;
-    o += G.dir ? msArrow(sx, sy, ex - ux * 3, ey - uy * 3, 'mut', 2, .55, 16) : msLn(sx, sy, ex, ey, 'mut', 2, .5);
+    o += G.dir ? msArrow(sx, sy, ex - ux * 3, ey - uy * 3, 'fg', 2, .5, 22) : msLn(sx, sy, ex, ey, 'fg', 2, .45);
     if (role) {
       // the walker's edge draws from the node it was reached from
       let fx = sx, fy = sy, tx = ex, ty = ey; const rev = (s.nr[a] === 'front' && (s.nr[b] === 'cur' || sp.nr[b] === 'cur'));
       if (rev) { [fx, fy, tx, ty] = [ex, ey, sx, sy]; }
       const q = role === prole ? 1 : p;
-      o += msLn(fx, fy, lerp(fx, tx, q), lerp(fy, ty, q), ecol[role] || 'a', role === 'path' ? 6 : 3.6, 1);
+      o += msLn(fx, fy, lerp(fx, tx, q), lerp(fy, ty, q), ecol[role] || 'a', role === 'path' ? 5 : 3.6, 1);
     }
-    if (v.weights !== false && (w !== 1 || /dijkstra|shortest/.test(String(v.algo)))) { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, t = msG(w); o += msRect(mx - 9 - t.length * 7, my - 17, 18 + t.length * 14, 34, { fill: 'bg', fo: 1, s: 'mut', w: 1, op: .95, rx: 6 }) + msTx(mx, my + 1, t, { size: 22, c: role ? (ecol[role] || 'fg') : 'mut' }); }
+    if (v.weights !== false && (w !== 1 || /dijkstra|shortest/.test(String(v.algo)))) { const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, t = msG(w); o += msRect(mx - 12 - t.length * 11, my - 24, 24 + t.length * 22, 48, { fill: 'bg', fo: 1, s: 'mut', w: 1.2, op: 1, rx: 8 }) + msTx(mx, my + 2, t, { size: 36, c: role ? (ecol[role] || 'fg') : 'fg' }); }
   });
   const nstyle = { front: ['hot', null, 3], cur: ['hot', 'hot', 4], done: ['a', 'a', 2.5], path: ['ok', 'ok', 4] };
   G.nodes.forEach(nd => {
     const [x, y] = P_[nd.id], role = s.nr[nd.id] || '', pr = sp.nr[nd.id] || '', st = nstyle[role] || ['fg', null, 2];
     const grow = role === 'cur' && pr !== 'cur' ? 1 + .14 * Math.sin(Math.PI * p) : 1;
-    o += msCirc(x, y, r * grow, { s: st[0], fill: st[1] || 'bg', fo: st[1] ? .22 : 1, w: st[2], op: role ? 1 : .75 });
-    o += msTx(x, y + 1, nd.label, { size: r * .78, c: role ? st[0] : 'fg', font: 'serif' });
-    const lb = s.lab[nd.id]; if (lb != null) o += msTx(x, y - r - 20, lb, { size: 24, c: 'hot', op: lb === sp.lab[nd.id] ? 1 : p });
+    o += msCirc(x, y, r * grow, { s: st[0], fill: st[1] || 'bg', fo: st[1] ? .4 : 1, w: st[2], op: 1 });
+    o += msTx(x, y + 2, nd.label, { size: r * .85, c: 'fg', font: 'serif' });
+    const lb = s.lab[nd.id]; if (lb != null) o += msTx(x, y - r - 26, lb, { size: 38, c: 'hot', op: lb === sp.lab[nd.id] ? 1 : p, weight: 500 });
   });
   return o;
 }
@@ -869,31 +928,31 @@ function msPlotGen(v, S) {
 }
 function msPlotDraw(v, S0, s, sp, p, praw) {
   const f = v.__f || (v.__f = compileFn(String(v.fn ?? 'x^2'), [])), fx = x => { try { return f(x, {}); } catch (e) { return NaN; } };
-  const [x0, x1] = s.X, [y0, y1] = s.Y, m = { l: 60, r: 30, t: 30, b: 50 };
+  const [x0, x1] = s.X, [y0, y1] = s.Y, m = { l: 84, r: 24, t: 64, b: 62 };
   const X = x => m.l + (MS_DW - m.l - m.r) * (x - x0) / (x1 - x0), Y = y => MS_DH - m.b - (MS_DH - m.t - m.b) * (y - y0) / (y1 - y0);
   const der = x => (fx(x + 1e-5) - fx(x - 1e-5)) / 2e-5; let o = '';
   const ax = clamp(0, y0, y1), ay = clamp(0, x0, x1);
-  o += msLn(X(x0), Y(ax), X(x1), Y(ax), 'mut', 1.6, .7) + msLn(X(ay), Y(y0), X(ay), Y(y1), 'mut', 1.6, .7);
-  niceTicks(x0, x1, 6).forEach(t => { if (Math.abs(t) < 1e-9) return; o += msLn(X(t), Y(ax) - 6, X(t), Y(ax) + 6, 'mut', 1.4, .6) + msTx(X(t), Y(ax) + 26, msG(t, 2), { size: 20, c: 'mut' }); });
-  niceTicks(y0, y1, 5).forEach(t => { if (Math.abs(t) < 1e-9) return; o += msLn(X(ay) - 6, Y(t), X(ay) + 6, Y(t), 'mut', 1.4, .6) + msTx(X(ay) - 12, Y(t), msG(t, 2), { size: 20, c: 'mut', anchor: 'end' }); });
+  o += msLn(X(x0), Y(ax), X(x1), Y(ax), 'mut', 1.8, .9) + msLn(X(ay), Y(y0), X(ay), Y(y1), 'mut', 1.8, .9);
+  niceTicks(x0, x1, 4).forEach(t => { if (Math.abs(t) < 1e-9) return; o += msLn(X(t), Y(ax) - 8, X(t), Y(ax) + 8, 'mut', 1.6, .8) + msTx(X(t), Y(ax) + 34, msG(t, 2), { size: 35, c: 'mut' }); });
+  niceTicks(y0, y1, 4).forEach(t => { if (Math.abs(t) < 1e-9) return; o += msLn(X(ay) - 8, Y(t), X(ay) + 8, Y(t), 'mut', 1.6, .8) + msTx(X(ay) - 14, Y(t), msG(t, 2), { size: 35, c: 'mut', anchor: 'end' }); });
   // area: rectangles or exact fill
   if (s.mode === 'area') {
     const a = msNum(v.from ?? x0), b = msNum(v.to ?? x1);
-    const rects = (n, op) => { let r_ = ''; const w = (b - a) / n; for (let k = 0; k < n; k++) { const xm = a + (k + .5) * w, y = fx(xm); if (!Number.isFinite(y)) continue; r_ += msRect(X(a + k * w), Math.min(Y(y), Y(0)), X(a + (k + 1) * w) - X(a + k * w), Math.abs(Y(y) - Y(0)), { s: 'a', fill: 'a', fo: .16, w: n > 40 ? .8 : 1.6, op, rx: 0 }); } return r_; };
+    const rects = (n, op) => { let r_ = ''; const w = (b - a) / n; for (let k = 0; k < n; k++) { const xm = a + (k + .5) * w, y = fx(xm); if (!Number.isFinite(y)) continue; r_ += msRect(X(a + k * w), Math.min(Y(y), Y(0)), X(a + (k + 1) * w) - X(a + k * w), Math.abs(Y(y) - Y(0)), { s: 'a', fill: 'a', fo: .3, w: n > 40 ? .8 : 1.8, op, rx: 0 }); } return r_; };
     if (sp.n && sp.n !== s.n) o += rects(sp.n, 1 - p);
     if (s.n) o += rects(s.n, sp.n === s.n ? 1 : p);
-    if (s.exact) { const pts = [[X(a), Y(0)]]; for (let k = 0; k <= 120; k++) { const x = a + (b - a) * k / 120; pts.push([X(x), Y(clamp(fx(x), y0, y1))]); } pts.push([X(b), Y(0)]); o += msPath(msPts(pts) + ' Z', { fill: 'ok', fo: .25, s: 'ok', w: 1.5, op: sp.exact ? 1 : p }); }
+    if (s.exact) { const pts = [[X(a), Y(0)]]; for (let k = 0; k <= 120; k++) { const x = a + (b - a) * k / 120; pts.push([X(x), Y(clamp(fx(x), y0, y1))]); } pts.push([X(b), Y(0)]); o += msPath(msPts(pts) + ' Z', { fill: 'ok', fo: .38, s: 'ok', w: 2, op: sp.exact ? 1 : p }); }
   }
   // curve, broken where it leaves the frame
   let d = '', pen = false;
   for (let k = 0; k <= 300; k++) { const x = x0 + (x1 - x0) * k / 300, y = fx(x); if (!Number.isFinite(y) || y < y0 - (y1 - y0) || y > y1 + (y1 - y0)) { pen = false; continue; } d += (pen ? 'L' : 'M') + msR(X(x)) + ',' + msR(Y(clamp(y, y0 - (y1 - y0) * .1, y1 + (y1 - y0) * .1))); pen = true; }
   o += `<defs><clipPath id="pc${msUid}"><rect x="${m.l - 10}" y="${m.t - 10}" width="${MS_DW - m.l - m.r + 20}" height="${MS_DH - m.t - m.b + 20}"/></clipPath></defs>`;
-  o += `<g clip-path="url(#pc${msUid})">` + msPath(d, { s: 'fg', w: 3.2, op: .95 });
+  o += `<g clip-path="url(#pc${msUid})">` + msPath(d, { s: 'fg', w: 3.4, op: 1 });
   const x = s.mode === 'area' ? null : lerp(sp.x, s.x, p);
   if (x != null && Number.isFinite(fx(x))) {
     const y = fx(x), sl = der(x), span = (x1 - x0) * .28;
     const tq = s.tan ? (sp.tan ? 1 : p) : (sp.tan ? 1 - p : 0);
-    if (tq > 0) o += msLn(X(x - span), Y(y - sl * span), X(x + span), Y(y + sl * span), 'a', 3, tq);
+    if (tq > 0) o += msLn(X(x - span), Y(y - sl * span), X(x + span), Y(y + sl * span), 'a', 3.4, tq);
     if (s.mode === 'newton' && tq > 0 && Math.abs(sl) > 1e-12) { const nx = x - y / sl; o += msLn(X(x), Y(y), X(nx), Y(0), 'a', 3, tq) + msCirc(X(nx), Y(0), 7, { s: 'ok', w: 3, op: tq }); }
     if (s.mode === 'newton') o += msLn(X(x), Y(0), X(x), Y(y), 'mut', 1.6, .8, ';stroke-dasharray:6 6') + msCirc(X(x), Y(0), 6, { fill: 'ok' });
     if (s.mode === 'secant' && (s.h != null || sp.h != null)) {
@@ -901,10 +960,10 @@ function msPlotDraw(v, S0, s, sp, p, praw) {
       o += msLn(X(x - span), Y(y - ss * span), X(x2 + span * .6), Y(y2 + ss * span * .6), 'v', 3, sq) + msCirc(X(x2), Y(y2), 9, { fill: 'v', op: sq });
       o += msLn(X(x), Y(y), X(x2), Y(y), 'mut', 1.4, .7 * sq, ';stroke-dasharray:6 6') + msLn(X(x2), Y(y), X(x2), Y(y2), 'mut', 1.4, .7 * sq, ';stroke-dasharray:6 6');
     }
-    o += msCirc(X(x), Y(y), 11, { fill: 'hot' });
+    o += msCirc(X(x), Y(y), 16, { fill: 'hot' });
   }
   o += '</g>';
-  if (v.label !== false) o += msTx(MS_DW - m.r - 4, m.t + 14, msStr(v.label ?? `f(x) = ${v.fn ?? 'x^2'}`, 30), { size: 30, c: 'fg', font: 'serif', italic: true, anchor: 'end', op: .9 });
+  if (v.label !== false) o += msTx(MS_DW - m.r - 4, 24, msStr(v.label ?? `f(x) = ${v.fn ?? 'x^2'}`, 30), { size: 40, c: 'fg', font: 'serif', italic: true, anchor: 'end', op: .9 });
   return o;
 }
 S.fn_plot = (root, v, sc, ctx) => { const I = msPlotInit(v); return msMk('fn_plot', I, msPlotGen, msPlotApply, msPlotDraw)(root, v, sc, ctx); };

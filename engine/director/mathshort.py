@@ -1305,7 +1305,7 @@ def _assemble(t, visual, facts, r, seconds, voice, hook_shape=None):
         "title": title, "format": "vertical", "theme": "chalk", "fps": 30, "targetSeconds": round(seconds),
         "voice": {"voice": vo, "speed": speed},
         "music": {"mood": "none"} if mood == "none" else {"mood": mood, "volume": 0.07},
-        "captionStyle": "pop", "captionWords": 4, "captionY": 0.765,
+        "captionStyle": "pop", "captionWords": 4, "captionY": 0.7625,
         "transition": "cut", "end": "cut", "progress": False, "chrome": {"chapter": False, "term": False},
         "loop": ending == "loop",
         "mathshort": {"topic": t["id"], "hook": shape, "ending": ending, "layout": layout, "titleStyle": ts},

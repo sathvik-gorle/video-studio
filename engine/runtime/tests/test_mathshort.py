@@ -53,8 +53,17 @@ CASES = {
     "fn_plot/tangent": {"type": "fn_plot", "fn": "x^3 - 3x", "x": [-2.5, 2.5], "mode": "tangent", "at": [-2, -1, 0, 1, 2]},
     "fn_plot/area": {"type": "fn_plot", "fn": "x^2", "x": [0, 2], "mode": "area", "from": 0, "to": 2},
     "fn_plot/secant": {"type": "fn_plot", "fn": "x^2", "x": [0, 3], "mode": "secant", "x0": 1},
+    "long/binary16": {"type": "algo_array", "values": [2, 17, 19, 27, 30, 45, 46, 53, 58, 59, 62, 70, 84, 87, 89, 96], "algo": "binary_search", "target": 17, "title": "Odd Numbers Draw a Fractal", "subtitle": "keep only the odd ones and look", "kicker": "algorithms", "titleStyle": "kicker"},
+    "long/sieve": {"type": "num_grid", "mode": "sieve", "n": 100, "title": "Every Prime, No Division", "subtitle": "a 2000-year-old algorithm", "kicker": "algorithms", "titleStyle": "kicker", "layout": "b"},
+    "long/graph": {"type": "graph_walk", "nodes": ["A", "B", "C", "D", "E", "F", "G", "H"], "edges": ["A-B:4", "A-C:2", "B-D:5", "C-D:8", "C-E:10", "D-F:2", "E-F:3", "F-G:1", "G-H:6"], "algo": "dijkstra", "start": "A", "target": "H", "title": "When a Table Gets Crowded", "subtitle": "shortest path, settled one by one", "titleStyle": "rule"},
     "fn_plot/newton": {"type": "fn_plot", "fn": "x^2 - 2", "x": [0, 3], "mode": "newton", "x0": 3},
 }
+SIZES = """() => { const out = [], root = document.querySelector('.ms-root');
+  for (const e of root.querySelectorAll('svg.ms-svg:not(.ms-scratch) text')) { const t = e.textContent.trim(); if (!t || +getComputedStyle(e).opacity === 0) continue;
+    const m = e.getScreenCTM(); out.push(['svg', t.slice(0, 14), parseFloat(getComputedStyle(e).fontSize) * Math.hypot(m.a, m.b)]); }
+  for (const c of ['ms-title', 'ms-sub', 'ms-kick', 'ms-read', 'ms-state', 'ms-note']) { const e = root.querySelector('.' + c); if (e && e.textContent.trim()) out.push([c, e.textContent.trim().slice(0, 14), parseFloat(getComputedStyle(e).fontSize)]); }
+  return out; }"""
+MINPX = {"svg": 30, "ms-title": 84, "ms-sub": 40, "ms-kick": 30, "ms-read": 44, "ms-state": 52, "ms-note": 30}
 HOSTILE = "<img src=x onerror=\"window.__pwned=1\"><script>window.__pwned=1</script>"
 
 def main():
@@ -93,10 +102,20 @@ def main():
             checks += 1
             if pg.evaluate("document.querySelector('.ms-svg').innerHTML + '|' + document.querySelector('.ms-state').textContent") != frames[2.5]: bad(name, "not deterministic")
             # layout: important text out of the bottom 20 % and the right 10 % (vertical)
-            box = pg.evaluate("""() => { const o = {}; for (const c of ['ms-head','ms-read','ms-svg','ms-state','ms-note']) { const e = document.querySelector('.'+c); const r = e.getBoundingClientRect(); o[c] = [r.left, r.top, r.right, r.bottom, e.textContent.trim().length]; } return o; }""")
+            box = pg.evaluate("""() => { const o = {}; for (const c of ['ms-head','ms-read','ms-stage','ms-state','ms-note']) { const e = document.querySelector('.'+c); const r = e.getBoundingClientRect(); o[c] = [r.left, r.top, r.right, r.bottom, e.textContent.trim().length]; } return o; }""")
             checks += 1
             for k, (l, t_, r_, bt, ln) in box.items():
                 if r_ > 1080 * .9 + 1 or bt > 1920 * .8 + 1: bad(name, "safe zone", k, (l, t_, r_, bt))
+            # phone legibility (px at 1080 wide): diagram text ≥ 30, title ≥ 84, subtitle ≥ 40, state ≥ 52, readout ≥ 44, note/kicker ≥ 30
+            for t in (1.5, 5.0):
+                pg.evaluate(f"async()=>{{await window.seek({t})}}")
+                checks += 1
+                for kind, txt, px in pg.evaluate(SIZES):
+                    if px < MINPX.get(kind, 30) - .5: bad(name, "text too small", t, kind, repr(txt), round(px, 1))
+            # the diagram is the hero: its stage spans ≥ 83 % of the width and ≥ 33 % of the height
+            st_w, st_h = pg.evaluate("(() => { const r = document.querySelector('.ms-stage').getBoundingClientRect(); return [r.width, r.height]; })()")
+            checks += 1
+            if st_w < 1080 * .83 or st_h < 1920 * .33: bad(name, "diagram stage too small", round(st_w), round(st_h))
             errs = pg.evaluate("window.__errors")
             checks += 1
             if errs: bad(name, "errors", errs)
