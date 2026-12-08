@@ -353,6 +353,7 @@ function s3LookBlobs(T3, Wd) {
 .s3h-tip b{display:block;font:900 calc(var(--u)*30)/1.2 'Arial Black',sans-serif;color:var(--hc,#ffc83a);letter-spacing:.14em;margin-bottom:calc(var(--u)*16)}
 .s3h-spin{position:absolute;left:7%;bottom:53%;width:calc(var(--u)*56);height:calc(var(--u)*56);background:var(--hc,#ffc83a)}
 .s3h-loc{position:absolute;right:6%;top:57%;text-align:right;max-width:88%}
+.s3h-loc.at-top{top:11%} .s3h-loc.at-bottom{top:auto;bottom:24%} .s3h-loc.at-left{right:auto;left:6%;text-align:left}
 .s3h-lc{font-size:calc(var(--u)*78);line-height:1.02;font-style:italic;color:var(--hc,#fff);text-transform:uppercase;letter-spacing:.02em}
 .s3h-ls{font:800 calc(var(--u)*34)/1.3 'Helvetica Neue',Arial,sans-serif;margin-top:calc(var(--u)*10);letter-spacing:.12em;text-transform:uppercase;color:#ffe9a8}
 .s3h-map{position:absolute;left:6%;top:calc(var(--u)*170);width:calc(var(--u)*260);height:calc(var(--u)*260);border-radius:50%;overflow:hidden;background:#1b1a22;border:calc(var(--u)*6) solid #101018;box-shadow:0 0 0 calc(var(--u)*4) #f1eef8}
@@ -415,7 +416,7 @@ const s3HudHexOk = c => typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c);
 // ---------- game-UI HUD: flat-colour HTML/CSS over the canvas, cued like everything else ----------
 // "hud": [{"kind":"mission","title","sub"}, {"kind":"money","from","to","prefix"}, {"kind":"bar","label","from","to","max"},
 //         {"kind":"dialogue","who","text"}, {"kind":"objective","text","done"}, {"kind":"loading","text","tip","label"},
-//         {"kind":"location","text","sub"}, {"kind":"minimap"}, {"kind":"pause","title","items","select"},
+//         {"kind":"location","text","sub","pos":"top|bottom|left"}, {"kind":"minimap"}, {"kind":"pause","title","items","select"},
 //         {"kind":"pop","text"}, {"kind":"letterbox"}]  — each with "cue" (spoken word/phrase) or "at" (s), "dur", "color"
 function s3HudCue(s, x) {
   if (typeof x === 'number' && Number.isFinite(x)) return x;
@@ -538,6 +539,7 @@ const S3_HUD = {
   location(lay, it, C) {
     if (it.text == null && it.title == null) return null;
     const el = h('div', 's3h-loc', lay), txt = String(it.text ?? it.title).slice(0, 40); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    String(it.pos ?? it.position ?? '').toLowerCase().split(/[\s,-]+/).forEach(w => { if (['top', 'bottom', 'left'].includes(w)) el.classList.add('at-' + w); });   // "pos": "top"|"bottom"|"left" (e.g. "top left") moves the card off faces
     const lc = h('div', 's3h-lc o', el), sb = it.sub != null ? s3HudTx(h('div', 's3h-ls o', el), it.sub, 60) : null;
     return lt => {
       const [, pout, vis] = s3HudEnv(lt, C.t0, C.dur, .05, .3); setOp(el, vis > 0 ? 1 - s3HudStp(pout, 3) : 0);

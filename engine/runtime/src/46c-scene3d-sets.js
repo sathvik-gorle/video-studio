@@ -1840,14 +1840,16 @@ S3SET_BUILD.house_party = (K, set) => {
   for (let x = -12; x <= 12; x += .5) K.box(S, '#e9e4d8', .08, .9, .06, x, .45, 11.5); K.box(S, '#e9e4d8', 24, .06, .06, 0, .8, 11.5);
   s3Bake(K, S);
   Wd.groundY = (x2, z2) => (Math.abs(x2) < 4.7 && z2 < -5.6 && z2 > -8) ? .5 : (x2 > fx0 && x2 < fx0 + NX && z2 > fz0 && z2 < fz0 + NZ) ? .04 : 0;
-  // lights: low cool moonlight, warm porch, a warm face key at the booth, pulsing magenta/cyan washes, a soft front fill
-  Wd.hemi.color.set('#8f86c8'); Wd.hemi.groundColor.set('#3a2a40'); Wd.key.intensity *= .7;
+  // lights: low neutral moonlight, warm porch, a warm face key at the booth, warm/neutral front keys on the floor and the
+  // side lawn so skin stays natural; the magenta/cyan washes sit high and wide so their colour lands on rims, hair and ground
+  Wd.hemi.color.set('#a59fc4'); Wd.hemi.groundColor.set('#3a2a40'); Wd.key.intensity *= .7;
   const L = (col, i, d, x2, y2, z2) => { const l = new T3.PointLight(new T3.Color(col), i, d, 1.6); l.position.set(x2, y2, z2); sc.add(l); return l; };
   L('#ffd6a0', 9, 11, 0, 3.4, -5.2); L('#ffe0c0', 7, 6, .8, 2.4, bz + 1.6);
-  const wm = L('#ff4fb0', 14, 13, -5, 3.4, 1.8), wc = L('#3fd8ff', 14, 13, 5, 3.4, 1.8); L('#fff1e0', 9, 14, 0, 2.8, 6.5);
+  const wm = L('#ff4fb0', 9, 12, -8, 5.2, -2.2), wc = L('#3fd8ff', 7, 12, 8, 5.2, -2.2); L('#fff1e0', 9, 14, 0, 2.8, 6.5);
+  L('#ffe6cc', 5, 7.5, 3.6, 2.5, 5.2); L('#ffe6cc', 4, 7.5, -3.6, 2.5, 5.2); L('#ffe2c4', 3.5, 6, 0, 2.3, -1.2);
   Wd.anims.push(t => {
     const b = s3SetBeatOf(Wd, t), on = s3SetAmb(Wd) > 0 ? b.on : 0, kick = on * Math.pow(1 - b.u, 2.4), bar = Math.floor(b.n / 4);
-    wm.intensity = 10 + 8 * kick; wc.intensity = 10 + 8 * on * Math.pow(1 - frac(b.u + .5), 2.4);
+    wm.intensity = 6 + 7 * kick; wc.intensity = 5 + 6 * on * Math.pow(1 - frac(b.u + .5), 2.4);
     tiles.forEach(T => { const h = s3hash(`${T.i},${T.j},${b.n}`) % 7; T.m.material.color.set(on && h < 2 ? S3SET_BEAM_COLS[(T.i + T.j + bar) % S3SET_BEAM_COLS.length] : (T.i + T.j) % 2 ? '#2a2a36' : '#34303f'); if (on && h < 2) T.m.material.color.multiplyScalar(.45 + .55 * (1 - b.u)); });
   });
   // places

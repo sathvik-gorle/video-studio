@@ -3602,6 +3602,11 @@ function s3Person(K, def) {
     else { K.box(powder, W_, .062, .04, .03, 0, -.07, fac ? .05 : .025, P_); K.box(powder, W_, .045, .016, .01, 0, -.11, fac ? .045 : .03, P_); }
     [[-.055, -.105], [.05, -.1], [.075, -.06], [-.075, -.05], [.02, -.12], [-.02, .005]].forEach(([px, py], i) => K.box(powder, W_, .02, .02, .006, px, py, (ps2 ? .03 : .048) + i * .001, P_)); }
   powder.visible = false;
+  // B-BAG "dust": a whole-face white dusting (after a sneeze cloud) - a pale veil plus flecks over brows, cheeks and chin
+  const dust = K.grp(F, 0, 0, 0); { const W_ = '#fbfbf8', P_ = { basic: true, cast: false, recv: false }, z0 = ps2 ? .034 : .05, r = rng(7349);
+    const vm = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .38, depthWrite: false }); K.mesh(dust, K.G.circ(20), vm, .5, .44, 1, 0, -.01, z0 - .002, { cast: false });
+    for (let i = 0; i < 30; i++) { const a = r() * TAU, d = Math.sqrt(r()), sz = .014 + r() * .024; K.box(dust, W_, sz, sz * (.7 + r() * .6), .006, Math.cos(a) * d * .22, -.02 + Math.sin(a) * d * .19, z0 + i * .0004, P_); } }
+  dust.visible = false;
   const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
   const eW = fac ? .075 : ps2 ? .09 : .105, eH = fac ? .085 : ps2 ? .1 : .135, eX = fac ? .105 : ps2 ? .1 : .14, eZ = fac ? .004 : 0, nC = fac ? 6 : 14;
@@ -3652,7 +3657,7 @@ function s3Person(K, def) {
   if (def.glasses) acc.push('glasses');
   if (def.beard) acc.push(typeof def.beard === 'string' ? s3n(def.beard) + (/beard$/.test(s3n(def.beard)) ? '' : s3n(def.beard) === 'full' ? 'beard' : '') : 'beard');
   const R = { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height: 0, style,
-    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, powder, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
+    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, powder, dust, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
     sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null, fac, fing: fac ? hand.map(h => h.userData.fing) : null };
   acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
   if (typeof s3FaceBuild === 'function') { try { s3FaceBuild(K, R, { skin, hairC, F }); s3FaceCheckHair(K, R); } catch (e) { s3warn('face: ' + (e && e.message || e)); } }   // F-FACE decals
@@ -6125,14 +6130,16 @@ S3SET_BUILD.house_party = (K, set) => {
   for (let x = -12; x <= 12; x += .5) K.box(S, '#e9e4d8', .08, .9, .06, x, .45, 11.5); K.box(S, '#e9e4d8', 24, .06, .06, 0, .8, 11.5);
   s3Bake(K, S);
   Wd.groundY = (x2, z2) => (Math.abs(x2) < 4.7 && z2 < -5.6 && z2 > -8) ? .5 : (x2 > fx0 && x2 < fx0 + NX && z2 > fz0 && z2 < fz0 + NZ) ? .04 : 0;
-  // lights: low cool moonlight, warm porch, a warm face key at the booth, pulsing magenta/cyan washes, a soft front fill
-  Wd.hemi.color.set('#8f86c8'); Wd.hemi.groundColor.set('#3a2a40'); Wd.key.intensity *= .7;
+  // lights: low neutral moonlight, warm porch, a warm face key at the booth, warm/neutral front keys on the floor and the
+  // side lawn so skin stays natural; the magenta/cyan washes sit high and wide so their colour lands on rims, hair and ground
+  Wd.hemi.color.set('#a59fc4'); Wd.hemi.groundColor.set('#3a2a40'); Wd.key.intensity *= .7;
   const L = (col, i, d, x2, y2, z2) => { const l = new T3.PointLight(new T3.Color(col), i, d, 1.6); l.position.set(x2, y2, z2); sc.add(l); return l; };
   L('#ffd6a0', 9, 11, 0, 3.4, -5.2); L('#ffe0c0', 7, 6, .8, 2.4, bz + 1.6);
-  const wm = L('#ff4fb0', 14, 13, -5, 3.4, 1.8), wc = L('#3fd8ff', 14, 13, 5, 3.4, 1.8); L('#fff1e0', 9, 14, 0, 2.8, 6.5);
+  const wm = L('#ff4fb0', 9, 12, -8, 5.2, -2.2), wc = L('#3fd8ff', 7, 12, 8, 5.2, -2.2); L('#fff1e0', 9, 14, 0, 2.8, 6.5);
+  L('#ffe6cc', 5, 7.5, 3.6, 2.5, 5.2); L('#ffe6cc', 4, 7.5, -3.6, 2.5, 5.2); L('#ffe2c4', 3.5, 6, 0, 2.3, -1.2);
   Wd.anims.push(t => {
     const b = s3SetBeatOf(Wd, t), on = s3SetAmb(Wd) > 0 ? b.on : 0, kick = on * Math.pow(1 - b.u, 2.4), bar = Math.floor(b.n / 4);
-    wm.intensity = 10 + 8 * kick; wc.intensity = 10 + 8 * on * Math.pow(1 - frac(b.u + .5), 2.4);
+    wm.intensity = 6 + 7 * kick; wc.intensity = 5 + 6 * on * Math.pow(1 - frac(b.u + .5), 2.4);
     tiles.forEach(T => { const h = s3hash(`${T.i},${T.j},${b.n}`) % 7; T.m.material.color.set(on && h < 2 ? S3SET_BEAM_COLS[(T.i + T.j + bar) % S3SET_BEAM_COLS.length] : (T.i + T.j) % 2 ? '#2a2a36' : '#34303f'); if (on && h < 2) T.m.material.color.multiplyScalar(.45 + .55 * (1 - b.u)); });
   });
   // places
@@ -6260,6 +6267,7 @@ const S3_VERBS = {
   still: 'still freeze freezes halt halts stop stops stopdancing hold_still holdstill',
   sniff: 'sniff sniffs sniffing snort snorts snorting',
   sneeze: 'sneeze sneezes achoo',
+  dust: 'dust dusted dusts powdered whiteface white_face coated',   // a white dusting over the whole face from that moment on
 };
 // verbs a small local model can use without care (catalog.json "robust_verbs" mirrors the shorts ones)
 const S3_ROBUST_SHORTS = ['flex', 'lift', 'laptop', 'present', 'pitch', 'handshake', 'high_five', 'count_money', 'throw_money', 'check_watch', 'take_call', 'selfie', 'slam', 'sprint', 'trip', 'faint', 'facepalm', 'point_at_camera', 'walk_and_talk', 'freeze_frame'];
@@ -6277,7 +6285,7 @@ const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 
   eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
   flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
   take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
-  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
+  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, dust: .1, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -6913,6 +6921,7 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
     case 'sniff': { s3dSniff(c, t0, a.big ? 1 : 0, s3PropKind(a.item || '') === 'bag'); return t0 + .9; }
     case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'dust': { (c.dusts = c.dusts || []).push({ a: t0, b: a.dur != null && Number.isFinite(+a.dur) ? t0 + Math.max(.1, +a.dur) : 1e9 }); return t0; }
     case 'still': { (c.stills = c.stills || []).push({ a: t0, b: t0 + dur }); if (!c.extra || !(Wd.hush || []).some(w => Math.abs(w.a - t0) < .05)) (Wd.hush = Wd.hush || []).push({ a: t0, b: t0 + dur }); return t0 + .1; }
   }
   return null;
@@ -7411,6 +7420,7 @@ function s3ApplyPerson(Wd, c, t, cam) {
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
   c._bagG = held.R === 'bag' && R.held.R ? R.held.R.g : null;   // posed after every limb is set (Wd.anims), so a seek never sees last frame's arm
   if (R.face && R.face.powder) R.face.powder.visible = s3dPowder(c, t);
+  if (R.face && R.face.dust) R.face.dust.visible = (c.dusts || []).some(w => t >= w.a && t < w.b);
   show('both', R.spine, held.both, g => { g.position.set(0, R.B.torH * .45, R.B.torD / 2 + .1); g.rotation.set(0, 0, 0); });
   show('head', R.head, held.head, g => { g.position.set(0, R.B.head[1] / 2 + .02, 0); if (s3PropKind(held.head) === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.z = 0; g.position.x = -.3; } });
   // face
@@ -8179,7 +8189,7 @@ S.scene3d = (root, v, sc, ctx) => {
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
       subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, blocked: sh._guard.occluded, fallback: sh._guard.fallback,
       ok: best.F === 0 && best.Fa === 0 && best.O < 2 };
-    S3.comp.push(rep);
+    S3.comp.push(rep); if (typeof window !== 'undefined') window.__s3comp = S3.comp;   // read-only view for QA harnesses
     if (S3_DEBUG) { console.log('[scene3d] composition', JSON.stringify(rep)); if (!rep.ok) (window.__errors || []).push(`scene3d composition: scene ${s.i + 1} shot ${k + 1} (${rep.type} ${rep.subject}) safe-area misses ${rep.outOfSafeArea}, facing ${rep.facingAway}, occluded ${rep.occluded}`); }
   }
   function camAt(t) {
@@ -8966,6 +8976,7 @@ function s3LookBlobs(T3, Wd) {
 .s3h-tip b{display:block;font:900 calc(var(--u)*30)/1.2 'Arial Black',sans-serif;color:var(--hc,#ffc83a);letter-spacing:.14em;margin-bottom:calc(var(--u)*16)}
 .s3h-spin{position:absolute;left:7%;bottom:53%;width:calc(var(--u)*56);height:calc(var(--u)*56);background:var(--hc,#ffc83a)}
 .s3h-loc{position:absolute;right:6%;top:57%;text-align:right;max-width:88%}
+.s3h-loc.at-top{top:11%} .s3h-loc.at-bottom{top:auto;bottom:24%} .s3h-loc.at-left{right:auto;left:6%;text-align:left}
 .s3h-lc{font-size:calc(var(--u)*78);line-height:1.02;font-style:italic;color:var(--hc,#fff);text-transform:uppercase;letter-spacing:.02em}
 .s3h-ls{font:800 calc(var(--u)*34)/1.3 'Helvetica Neue',Arial,sans-serif;margin-top:calc(var(--u)*10);letter-spacing:.12em;text-transform:uppercase;color:#ffe9a8}
 .s3h-map{position:absolute;left:6%;top:calc(var(--u)*170);width:calc(var(--u)*260);height:calc(var(--u)*260);border-radius:50%;overflow:hidden;background:#1b1a22;border:calc(var(--u)*6) solid #101018;box-shadow:0 0 0 calc(var(--u)*4) #f1eef8}
@@ -9028,7 +9039,7 @@ const s3HudHexOk = c => typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c);
 // ---------- game-UI HUD: flat-colour HTML/CSS over the canvas, cued like everything else ----------
 // "hud": [{"kind":"mission","title","sub"}, {"kind":"money","from","to","prefix"}, {"kind":"bar","label","from","to","max"},
 //         {"kind":"dialogue","who","text"}, {"kind":"objective","text","done"}, {"kind":"loading","text","tip","label"},
-//         {"kind":"location","text","sub"}, {"kind":"minimap"}, {"kind":"pause","title","items","select"},
+//         {"kind":"location","text","sub","pos":"top|bottom|left"}, {"kind":"minimap"}, {"kind":"pause","title","items","select"},
 //         {"kind":"pop","text"}, {"kind":"letterbox"}]  — each with "cue" (spoken word/phrase) or "at" (s), "dur", "color"
 function s3HudCue(s, x) {
   if (typeof x === 'number' && Number.isFinite(x)) return x;
@@ -9151,6 +9162,7 @@ const S3_HUD = {
   location(lay, it, C) {
     if (it.text == null && it.title == null) return null;
     const el = h('div', 's3h-loc', lay), txt = String(it.text ?? it.title).slice(0, 40); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    String(it.pos ?? it.position ?? '').toLowerCase().split(/[\s,-]+/).forEach(w => { if (['top', 'bottom', 'left'].includes(w)) el.classList.add('at-' + w); });   // "pos": "top"|"bottom"|"left" (e.g. "top left") moves the card off faces
     const lc = h('div', 's3h-lc o', el), sb = it.sub != null ? s3HudTx(h('div', 's3h-ls o', el), it.sub, 60) : null;
     return lt => {
       const [, pout, vis] = s3HudEnv(lt, C.t0, C.dur, .05, .3); setOp(el, vis > 0 ? 1 - s3HudStp(pout, 3) : 0);

@@ -107,6 +107,7 @@ const S3_VERBS = {
   still: 'still freeze freezes halt halts stop stops stopdancing hold_still holdstill',
   sniff: 'sniff sniffs sniffing snort snorts snorting',
   sneeze: 'sneeze sneezes achoo',
+  dust: 'dust dusted dusts powdered whiteface white_face coated',   // a white dusting over the whole face from that moment on
 };
 // verbs a small local model can use without care (catalog.json "robust_verbs" mirrors the shorts ones)
 const S3_ROBUST_SHORTS = ['flex', 'lift', 'laptop', 'present', 'pitch', 'handshake', 'high_five', 'count_money', 'throw_money', 'check_watch', 'take_call', 'selfie', 'slam', 'sprint', 'trip', 'faint', 'facepalm', 'point_at_camera', 'walk_and_talk', 'freeze_frame'];
@@ -124,7 +125,7 @@ const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 
   eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
   flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
   take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
-  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
+  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, dust: .1, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -759,7 +760,8 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'dj': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: 'dj', pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (!c.expr.some(e => e.t <= t0 && e.t + e.d > t0)) c.expr.push({ t: t0, name: 'happy', d: Math.min(t1 - t0, 1e6) }); return Math.min(t1, t0 + 1.5); }
     case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
     case 'sniff': { s3dSniff(c, t0, a.big ? 1 : 0, s3PropKind(a.item || '') === 'bag'); return t0 + .9; }
-    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1, life: a.cloud != null && Number.isFinite(+a.cloud) ? clamp(+a.cloud, .8, 6) : undefined });   // "cloud": seconds the sneeze cloud hangs (default ~3.2) c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'dust': { (c.dusts = c.dusts || []).push({ a: t0, b: a.dur != null && Number.isFinite(+a.dur) ? t0 + Math.max(.1, +a.dur) : 1e9 }); return t0; }
     case 'still': { (c.stills = c.stills || []).push({ a: t0, b: t0 + dur }); if (!c.extra || !(Wd.hush || []).some(w => Math.abs(w.a - t0) < .05)) (Wd.hush = Wd.hush || []).push({ a: t0, b: t0 + dur }); return t0 + .1; }
   }
   return null;
@@ -1258,6 +1260,7 @@ function s3ApplyPerson(Wd, c, t, cam) {
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
   c._bagG = held.R === 'bag' && R.held.R ? R.held.R.g : null;   // posed after every limb is set (Wd.anims), so a seek never sees last frame's arm
   if (R.face && R.face.powder) R.face.powder.visible = s3dPowder(c, t);
+  if (R.face && R.face.dust) R.face.dust.visible = (c.dusts || []).some(w => t >= w.a && t < w.b);
   show('both', R.spine, held.both, g => { g.position.set(0, R.B.torH * .45, R.B.torD / 2 + .1); g.rotation.set(0, 0, 0); });
   show('head', R.head, held.head, g => { g.position.set(0, R.B.head[1] / 2 + .02, 0); if (s3PropKind(held.head) === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.z = 0; g.position.x = -.3; } });
   // face
@@ -2026,7 +2029,7 @@ S.scene3d = (root, v, sc, ctx) => {
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
       subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, blocked: sh._guard.occluded, fallback: sh._guard.fallback,
       ok: best.F === 0 && best.Fa === 0 && best.O < 2 };
-    S3.comp.push(rep);
+    S3.comp.push(rep); if (typeof window !== 'undefined') window.__s3comp = S3.comp;   // read-only view for QA harnesses
     if (S3_DEBUG) { console.log('[scene3d] composition', JSON.stringify(rep)); if (!rep.ok) (window.__errors || []).push(`scene3d composition: scene ${s.i + 1} shot ${k + 1} (${rep.type} ${rep.subject}) safe-area misses ${rep.outOfSafeArea}, facing ${rep.facingAway}, occluded ${rep.occluded}`); }
   }
   function camAt(t) {
@@ -2403,10 +2406,10 @@ function s3dPuffInstall(Wd) {
     const sp = []; for (let i = 0; i < N; i++) { const m = s3dSoftQuad(T3, tex, 0); m.visible = false; m.renderOrder = 5; Wd.scene.add(m); sp.push(m); }
     Wd.anims.push(t => {
       const g = c.rig.held && c.rig.held.R && c.rig.held.R.key === 'R:bag' ? c.rig.held.R.g : null;
-      let t0 = null, n = 0, big = 0, head = 0;
-      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + LIFE * (1 + (b.big || 0) * .5) + .1 * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; }
+      let t0 = null, n = 0, big = 0, head = 0, life = null;
+      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + (b.life || LIFE * (1 + (b.big || 0) * .5)) + .1 * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; life = b.life || null; }
       if (t0 == null || !c.rig.root.visible || (!head && !(g && g.visible))) { sp.forEach(m => { m.visible = false; }); return; }
-      const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = LIFE * (1 + big * .5);
+      const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = life || LIFE * (1 + big * .5);
       if (head) { c.rig.head.getWorldPosition(v); v.x += fx * .35; v.z += fz * .35; v.y -= .05; } else g.getWorldPosition(v);
       sp.forEach((m, i) => {
         const te = t0 + i * (head ? .03 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }

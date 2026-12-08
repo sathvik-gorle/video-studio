@@ -375,6 +375,11 @@ function s3Person(K, def) {
     else { K.box(powder, W_, .062, .04, .03, 0, -.07, fac ? .05 : .025, P_); K.box(powder, W_, .045, .016, .01, 0, -.11, fac ? .045 : .03, P_); }
     [[-.055, -.105], [.05, -.1], [.075, -.06], [-.075, -.05], [.02, -.12], [-.02, .005]].forEach(([px, py], i) => K.box(powder, W_, .02, .02, .006, px, py, (ps2 ? .03 : .048) + i * .001, P_)); }
   powder.visible = false;
+  // B-BAG "dust": a whole-face white dusting (after a sneeze cloud) - a pale veil plus flecks over brows, cheeks and chin
+  const dust = K.grp(F, 0, 0, 0); { const W_ = '#fbfbf8', P_ = { basic: true, cast: false, recv: false }, z0 = ps2 ? .034 : .05, r = rng(7349);
+    const vm = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .38, depthWrite: false }); K.mesh(dust, K.G.circ(20), vm, .5, .44, 1, 0, -.01, z0 - .002, { cast: false });
+    for (let i = 0; i < 30; i++) { const a = r() * TAU, d = Math.sqrt(r()), sz = .014 + r() * .024; K.box(dust, W_, sz, sz * (.7 + r() * .6), .006, Math.cos(a) * d * .22, -.02 + Math.sin(a) * d * .19, z0 + i * .0004, P_); } }
+  dust.visible = false;
   const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
   const eW = fac ? .075 : ps2 ? .09 : .105, eH = fac ? .085 : ps2 ? .1 : .135, eX = fac ? .105 : ps2 ? .1 : .14, eZ = fac ? .004 : 0, nC = fac ? 6 : 14;
@@ -425,7 +430,7 @@ function s3Person(K, def) {
   if (def.glasses) acc.push('glasses');
   if (def.beard) acc.push(typeof def.beard === 'string' ? s3n(def.beard) + (/beard$/.test(s3n(def.beard)) ? '' : s3n(def.beard) === 'full' ? 'beard' : '') : 'beard');
   const R = { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height: 0, style,
-    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, powder, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
+    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, powder, dust, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
     sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null, fac, fing: fac ? hand.map(h => h.userData.fing) : null };
   acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
   if (typeof s3FaceBuild === 'function') { try { s3FaceBuild(K, R, { skin, hairC, F }); s3FaceCheckHair(K, R); } catch (e) { s3warn('face: ' + (e && e.message || e)); } }   // F-FACE decals

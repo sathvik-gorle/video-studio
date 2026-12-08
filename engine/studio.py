@@ -2243,8 +2243,43 @@ def cmd_mix(pd, spec=None):
     vkey = (pd / "render" / "video.key").read_text() if (pd / "render" / "video.key").exists() else str(video.stat().st_mtime_ns)
     mkey = (pd / "audio" / "music.key").read_text() if use_music and (pd / "audio" / "music.key").exists() else None
     sfx = sfx_track(pd, spec, tl)
+    # music gain spans: music.duck = [[t0, t1, gain], ...] (seconds on the final timeline) or
+    # [{"scene": id|index, "at": s, "to": s, "gain": g}] (seconds into that scene), plus a scene-level "musicVolume"
+    duck = []
+    if use_music:
+        scs, ssp = tl.get("scenes") or [], spec.get("scenes") or []
+        def _sc(ref):
+            for i, x in enumerate(ssp):
+                if i < len(scs) and (ref == x.get("id") or (isinstance(ref, int) and not isinstance(ref, bool) and ref == i + 1)):
+                    return scs[i]
+            return None
+        def _num(v, d=None):
+            try:
+                v = float(v)
+                return v if math.isfinite(v) else d
+            except (TypeError, ValueError):
+                return d
+        for i, x in enumerate(ssp):
+            g = _num(x.get("musicVolume")) if isinstance(x, dict) and i < len(scs) else None
+            if g is not None:
+                duck.append([scs[i]["start"], scs[i]["start"] + scs[i]["dur"], g])
+        for d in (m.get("duck") or [])[:64] if isinstance(m, dict) and isinstance(m.get("duck"), list) else []:
+            if isinstance(d, (list, tuple)) and len(d) >= 2:
+                t0, t1, g = _num(d[0]), _num(d[1]), _num(d[2] if len(d) > 2 else 0.2)
+            elif isinstance(d, dict):
+                sc = _sc(d.get("scene")) if d.get("scene") is not None else {"start": 0.0, "dur": total}
+                if not sc:
+                    log(f"music.duck: unknown scene {d.get('scene')!r}"); continue
+                a0 = _num(d.get("at", d.get("from")), 0.0)
+                t0, t1, g = sc["start"] + a0, sc["start"] + _num(d.get("to"), sc["dur"]), _num(d.get("gain"), 0.2)
+            else:
+                continue
+            if t0 is not None and t1 is not None and g is not None and t1 > t0:
+                duck.append([t0, t1, g])
+        duck = [[round(max(0.0, a0), 3), round(min(total, b0), 3), round(max(0.0, min(2.0, g)), 4)] for a0, b0, g in duck if b0 > a0]
     key = H("mix-7", tune, vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
             (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None, meta.read_text(), total)
+    key = H(key, "duck", duck) if duck else key
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
         log("final: (cached)", final); progress("mix", 1, "mix cached"); return final
@@ -2260,6 +2295,9 @@ def cmd_mix(pd, spec=None):
             a, b, c, d = pt - 0.6, pt - 0.25, pt + 0.5, pt + 1.2  # ramp down, hold at 0.35x, ramp back
             g = f"if(lt(t,{a:.3f}),1,if(lt(t,{b:.3f}),1-0.65*(t-{a:.3f})/{b - a:.3f},if(lt(t,{c:.3f}),0.35,if(lt(t,{d:.3f}),0.35+0.65*(t-{c:.3f})/{d - c:.3f},1))))"
             dip = f",volume='{g}':eval=frame"
+        if duck:  # per-scene / per-span music gain: each span is a trapezoid (0.25 s ramps) multiplied into the bed
+            g = "*".join(f"(1-{1 - gg:.4f}*clip(min((t-{t0 - .25:.3f})/0.25,({t1 + .25:.3f}-t)/0.25),0,1))" for t0, t1, gg in duck)
+            dip += f",volume='{g}':eval=frame"
         fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
                f"[m][sc]sidechaincompress={'threshold=0.05:ratio=3:attack=30:release=300' if tune else 'threshold=0.03:ratio=6:attack=20:release=800'}[md]")
         beds.append("[md]")
