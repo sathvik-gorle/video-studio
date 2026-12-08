@@ -2565,9 +2565,34 @@ def cmd_music(pd, spec=None):
         log(f"music: sting at {st:.1f}s of {total:.0f}s"); progress("music", 1, "music ready"); return dst
     if mood in ("cutscene-bed", "ps2cutscene"):  # audio profile ps2cutscene: continuous original bed + set ambience + ride
         import music_sting, audio_profiles
-        sets = audio_profiles.scene_sets(spec) if m.get("ambience", True) else None
         ride = float(m.get("ride", 1.5))
         loop = bool(m.get("loop") or spec.get("loop"))
+        if str(m.get("bed", "")).lower() not in ("synth", "off"):  # the produced-music library (engine/music_library.py)
+            try:
+                import music_library
+                lib_key = H("libbed-1", music_library.library_digest(), music_library.mood_for(spec, m), m.get("track"), m.get("generate"),
+                            music_library.H_key(spec), ride, loop,
+                            [[s["start"], s["dur"], [[p["start"], p["end"]] for p in s.get("phrases") or []]] for s in tl["scenes"]],
+                            total, file_digest(Path(music_library.__file__)), file_digest(Path(music_sting.__file__)))
+                if dst.exists() and key_f.exists() and key_f.read_text() == lib_key:
+                    log("music: cached library bed"); progress("music", 1, "music cached"); return dst
+                x, info = music_library.bed_for_timeline(tl, spec, m, ride_db=ride, loop=loop)
+            except Exception as e:  # the library must never break a render
+                x, info = None, f"{type(e).__name__}: {str(e)[:120]}"
+            if x is not None:
+                tmp = ad / "music.part.flac"
+                ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(MSR), "-ac", "2", "-i", "-", "-c:a", "flac", str(tmp)],
+                                      stdin=subprocess.PIPE)
+                ff.stdin.write((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()); ff.stdin.close()
+                if ff.wait() != 0:
+                    die("music encode failed")
+                os.replace(tmp, dst); key_f.write_text(lib_key); safe_rm(pd, ad / "music.wav")
+                write_json(ad / "music.json", info)
+                log(f"music: library bed '{info['track']}' ({info['mood']}, {info['source']}; {info['licence']}), {total:.0f}s, ride {ride:g} dB")
+                progress("music", 1, "music ready"); return dst
+            print(f"music: library bed unavailable ({info}); using the synth bed", flush=True)
+        safe_rm(pd, ad / "music.json")
+        sets = audio_profiles.scene_sets(spec) if m.get("ambience", True) else None
         key = H("bed-1", seed, ride, loop, sets, [[s["start"], s["dur"], [[p["start"], p["end"]] for p in s.get("phrases") or []]] for s in tl["scenes"]],
                 total, file_digest(Path(music_sting.__file__)))
         if dst.exists() and key_f.exists() and key_f.read_text() == key:

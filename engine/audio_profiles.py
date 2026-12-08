@@ -28,8 +28,11 @@ PROFILES = {
         "gapJitter": 0.2,      # + 0..0.2 s per line (a deterministic "pause" per scene): gaps 0.3-0.5 s, like the refs
         "closerBeat": 0.7,     # extra pause before the closing line (added as the second-to-last scene's "pause")
         "endTail": 1.0,        # recommended tail after the last word (the director's endTail/endHold win when set)
-        # music: original continuous bed (music_sting.synth_bed), ambience per set, shallow word-timed ride
-        "music": {"mood": "cutscene-bed", "ride": 1.5},
+        # music: a produced slowed + reverb bed from the music library (engine/music_library.py, ~/VideoStudio/assets/music;
+        # "bed": "auto" = by director style: met-me -> cutscene, ps2-cutscene -> maxim; or a mood name such as
+        # "hustle-slowed", or "synth"), tiled on musical loop points, shallow word-timed ride. Without a library: the
+        # numpy bed (music_sting.synth_bed) with set ambience, and one printed line. docs/research/reference-music.md
+        "music": {"mood": "cutscene-bed", "ride": 1.5, "bed": "auto"},
         "speechOverPauses": 4.0,  # dB, K-weighted level of the speech minus the level in the pauses during the read: the
                                   # bed gain is solved for it from the stems (refs 2.4 / 2.7 / 3.2 / 4.1: bed right
                                   # under the voice; 4 = the clearest reference)
