@@ -1,7 +1,7 @@
 // ---------- mathshort: vertical math / CS shorts in the chalk-on-black tradition (theme "chalk") ----------
 // Eight native types share one layout (msFrame): serif title + italic subtitle on top, a mono live readout, one
 // diagram (an SVG drawn fresh from the state), a one-line state caption and a muted note under it. The engine's spoken
-// captions sit below all of that (make_spec sets captionY ≈ .7625, centred), so they never cover the diagram.
+// captions sit below all of that (make_spec sets captionY ≈ .84, centred: two lines span y 1543–1683 of 1920), so they never cover the diagram.
 // Each type turns compact data into a list of DELTAS (generated from `algo`/`mode`, or the author's own `steps`);
 // deltas are applied in order into SNAPSHOTS, and the frame at scene time lt draws snapshot k blended from k-1.
 // A short is several scenes showing the same visual, each playing a window of the steps:
@@ -9,7 +9,11 @@
 //   "cues": ["phrase", …] one per step in the window (or per-step "cue"/"at" inside explicit "steps").
 // Pure function of time: no Date, no Math.random (seeded rng), every timed value goes through P/step.
 // All spec text is escaped (rich() for HTML lines, esc() for SVG text): it is data, never markup.
-const MS_DW = 960, MS_DH = VERT ? 760 : 600, MS_MAXSTEPS = 400;
+// MS_DH: the diagram's design height. Landscape: 600. Vertical: set per scene by msFrame from the stage's real aspect (the
+// stage takes every pixel the title and the text under it leave, >= 55 % of the frame), so the SVG fills the stage instead
+// of letterboxing a fixed 960 x 760 box; each type lays out against MS_DH at draw time.
+const MS_DW = 960, MS_DH0 = VERT ? 760 : 600, MS_MAXSTEPS = 400;
+let MS_DH = MS_DH0;
 // phone legibility: every stroke is scaled up (≈ 4–6 px main lines at 1080 wide) and no diagram text is set below MS_TMIN units (≈ 31 px)
 const MS_SW = VERT ? 1.5 : 1.25, MS_TMIN = VERT ? 35 : 22;
 let msUid = 0;
@@ -144,7 +148,7 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
   const mo = (v.motion && typeof v.motion === 'object') ? v.motion : {};
   // layout a|b|c (where the readout sits, alignment) × titleStyle classic|kicker|rule: same theme, different faces
   const lay = ['a', 'b', 'c'].includes(v.layout) ? v.layout : 'a', ts = ['classic', 'kicker', 'rule'].includes(v.titleStyle) ? v.titleStyle : 'classic';
-  const box = h('div', `ms-root ${VERT ? 'ms-vert' : 'ms-land'} ms-lay-${lay} ms-ts-${ts}`, root);
+  const box = h('div', `ms-root ${VERT ? 'ms-vert' : 'ms-land'} ms-lay-${lay} ms-ts-${ts}${ext.cls ? ' ' + ext.cls : ''}`, root);
   box.style.setProperty('--k', (Math.min(W, H) / 1080) + 'px');
   const hd = h('div', 'ms-head', box);
   const kick = v.kicker && ts === 'kicker' ? h('div', 'ms-kick', hd, rich(msStr(v.kicker, 40))) : null;
@@ -164,7 +168,7 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     let f = null;
     try {
       const S1 = steps[idx] || steps[0];
-      MS_Z = 1; scratch.innerHTML = draw(S1, S1, 1, 1, uid + 'f', 0, { p: 1, praw: 1, k: -1, t0: 0, t1: 0, d: 0, idle: 0, gt: 0, pay: 0, scratch: 1 });
+      MS_Z = 1; MS_DH = DH; scratch.innerHTML = draw(S1, S1, 1, 1, uid + 'f', 0, { p: 1, praw: 1, k: -1, t0: 0, t1: 0, d: 0, idle: 0, gt: 0, pay: 0, scratch: 1 });
       for (const c of ['--ms-hot', '--ms-v', '--ms-ok', '--ms-a', '--ms-no']) {
         const els = [...scratch.querySelectorAll(`rect[style*="${c})"],circle[style*="${c})"],path[style*="fill:var(${c})"]` + (c === '--ms-no' ? `,line[style*="${c})"]` : ''))].filter(e => !/opacity:0\.0/.test(e.getAttribute('style')));
         if (!els.length) continue;
@@ -182,6 +186,16 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     FC.set(idx, f); return f;
   };
   const st = h('div', 'ms-state', box), nt = h('div', 'ms-note', box);
+  // vertical: a long title / subtitle shrinks to stay on one line (title to 60 px, subtitle to 36 px at most), and the
+  // text under the stage keeps one height for the whole scene (its tallest step), so the stage never resizes mid-scene
+  // and is as tall as the frame allows
+  if (VERT) msFitVert(box, stage, [kick, ttl, sub], [[rd, 'read', 'readout'], [st, 'cap', 'caption'], [nt, 'note', 'note']], steps, v);
+  // the diagram's design height follows the stage's aspect (vertical), so the drawing fills the stage
+  const DH = VERT && stage.offsetWidth > 10 ? clamp(Math.round(MS_DW * stage.offsetHeight / stage.offsetWidth), 560, 1300) : MS_DH0;
+  MS_DH = DH;
+  for (const e of [svg, fx, scratch]) e.setAttribute('viewBox', `0 0 ${MS_DW} ${DH}`);
+  // a thin progress line above the title: how far through the whole short we are (vertical, on unless "progress": false)
+  const prog = VERT && v.progress !== false && TL && TL.total > 0 ? h('div', 'ms-prog', box, '<span></span>') : null;
 
   // frame 0 is the feed thumbnail: the first scene of a vertical short opens on the finished diagram ("where this ends"),
   // which is then UN-drawn and the opening state drawn on (DrawBorderThenFill). "teaser": false opts out.
@@ -201,6 +215,8 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
   const emph = mo.emphasis || 'circumscribe';
   return lt => {
     live(0, Math.max(.5, sc.dur || 4) + .5);   // always in gentle motion: every frame is drawn
+    MS_DH = DH;
+    if (prog) { const q = clamp((gt0 + lt) / TL.total); if (prog.__q !== q) { prog.__q = q; prog.firstChild.style.transform = `scaleX(${q.toFixed(4)})`; } }
     const c = clock(lt), S0 = steps[c.cur] || steps[0], Sp = steps[c.prev] || S0;
     // settle envelope: 1 while a step holds, 0 while one moves (idle motions fade out of the way of real changes)
     const s0 = c.k < 0 ? 0 : c.t0 + c.d, nextT = c.k + 1 < c.times.length ? c.times[c.k + 1] : Infinity;
@@ -235,8 +251,12 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     if (mo.camera === 'off') pull = 0;
     const fo = c.k >= 0 && lt < s0 ? fp : f;
     if (pull > 1e-4 && fo) {
-      const z = 1 + A * pull * (fo.all ? .7 : 1), cx = clamp(fo.x + fo.w / 2, C.x, C.x + C.w), cy = clamp(fo.y + fo.h / 2, C.y, C.y + C.h);
-      C = { x: cx - (cx - C.x) / z, y: cy - (cy - C.y) / z, w: C.w / z, h: C.h / z };
+      const lean = q => { const z = 1 + A * pull * q * (fo.all ? .7 : 1), cx = clamp(fo.x + fo.w / 2, C.x, C.x + C.w), cy = clamp(fo.y + fo.h / 2, C.y, C.y + C.h);
+        return { x: cx - (cx - C.x) / z, y: cy - (cy - C.y) / z, w: C.w / z, h: C.h / z }; };
+      // ext.keep: a box that must stay in frame (e.g. every node of a graph): the lean is cut back until it fits
+      const K = ext.keep ? ext.keep(v, S0) : null, fits = B => !K || (B.x <= K.x + .5 && B.y <= K.y + .5 && B.x + B.w >= K.x + K.w - .5 && B.y + B.h >= K.y + K.h - .5);
+      let q = 1, L = lean(1); while (q > 0 && !fits(L)) { q = Math.max(0, q - .125); L = lean(q); }
+      C = L;
     }
     MS_Z = MS_DW / C.w;
     const vbs = moViewBox(C); if (svg.__vb !== vbs) { svg.__vb = vbs; svg.setAttribute('viewBox', vbs); fx.setAttribute('viewBox', vbs); }
@@ -251,7 +271,7 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
       if (teaser && lt < iUn) ia = 1 - moSmooth(P(lt, iStart, iUn - iStart));
       else ia = P(lt, iUn, iDraw);
     }
-    if (out !== svg.__o || ia < 1 || svg.__ia < 1) { svg.__o = out; svg.innerHTML = out; svg.__ia = ia; if (ia < 1) moCreate(svg, ia, ext.create || {}); }
+    if (out !== svg.__o || ia < 1 || svg.__ia < 1) { svg.__o = out; svg.innerHTML = out; svg.__ia = ia; if (ia < 1) moCreate(svg, ia, (typeof ext.create === 'function' ? ext.create() : ext.create) || {}); }
     // emphasis layer: one Circumscribe after a step settles on something hot; the payoff gets Flash + FocusOn
     let e = '';
     if ((c.k >= 0 || stepless) && f && !f.all && emph !== 'none') {
@@ -282,6 +302,35 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     mNt(S0.note || v.note || '', (c.k < 0 && intro) ? '' : (Sp.note || v.note || ''), c.k < 0 && intro ? P(lt, iUn + .4, .9) : q, c.k >= 0);
     if (wTitle.length) wTitle.forEach((w, i) => w(P(lt, .05 + i * .25, 1.0)));
   };
+}
+// vertical text fitting (build time, deterministic): a long title / subtitle shrinks to stay on one line; the text under
+// the stage keeps one height for the whole scene (its tallest step), so the stage never resizes mid-scene; and if the
+// stage would get less than 56 % of the frame height, every text block steps down together (to fixed floors: title 60,
+// subtitle 34, readout 38, state 46, note 28 px at 1080 wide) until it does.
+const MS_STAGE_MIN = .562;
+function msFitVert(box, stage, head, rows, steps, v) {
+  const k1 = Math.min(W, H) / 1080, fs = e => parseFloat(getComputedStyle(e).fontSize), setF = (e, x) => { e.style.fontSize = x.toFixed(2) + 'px'; };
+  const [kick, ttl, sub] = head;
+  const oneLine = (el, lo) => { if (!el || !el.textContent.trim()) return; let f = fs(el); while (el.offsetHeight >= f * 1.75 && f > lo * k1) { f = Math.max(lo * k1, f - 2 * k1); setF(el, f); } };
+  oneLine(ttl, 60); oneLine(sub, 34);
+  const fixRows = () => {
+    for (const [el, fld, vf] of rows) {
+      let mh = 0; el.style.minHeight = '0px';
+      for (const s of steps) { const t = s[fld] || v[vf] || ''; if (!t) continue; el.innerHTML = rich(msStr(t, 140)); mh = Math.max(mh, el.offsetHeight); }
+      el.innerHTML = ''; el.style.minHeight = '';
+      if (mh > 0) { box.style.setProperty('--ms-h-' + (fld), Math.ceil(mh) + 'px'); box.classList.add('ms-has-' + fld); }
+    }
+  };
+  fixRows();
+  // the text under the stage scales through --ms-ts (CSS: each block has its own floor); the morphs own those elements'
+  // style attributes, so their sizes are never set inline
+  const floor = [[kick, 26], [ttl, 60], [sub, 34]];
+  let ts = 1;
+  for (let n = 0; n < 14 && stage.offsetHeight < MS_STAGE_MIN * H; n++) {
+    for (const [el, lo] of floor) { if (!el) continue; const f = fs(el), g = Math.max(lo * k1, f * .95); if (g < f - .01) setF(el, g); }
+    ts *= .95; box.style.setProperty('--ms-ts', ts.toFixed(4));
+    fixRows();
+  }
 }
 let MS_Z = 1;   // current camera zoom (stroke widths thin a little as the camera moves in, so lines keep their weight)
 const msMk = (type, init, gen, apply, draw, ext) => (root, v, sc, ctx) => {
@@ -520,7 +569,7 @@ function msArrDraw(v, S0, s, sp, p, praw, uid, lt, c) {
   return o;
 }
 // init depends on the visual: wrap
-S.algo_array = (root, v, sc, ctx) => { const I = msArrInit(v); return msMk('algo_array', I, msArrGen, msArrApply, msArrDraw, { create: { ox: 0, oy: MS_DH / 2 } })(root, v, sc, ctx); };
+S.algo_array = (root, v, sc, ctx) => { const I = msArrInit(v); return msMk('algo_array', I, msArrGen, msArrApply, msArrDraw, { create: () => ({ ox: 0, oy: MS_DH / 2 }) })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // num_grid — a grid of numbers with mark / cross / circle / highlight passes (sieve, fizzbuzz, squares, pascal, dice, flips, multiples)
@@ -697,13 +746,13 @@ function msDescApply(s, d) { if (Array.isArray(d.pt)) s.pts.push([msNum(d.pt[0])
 function msDescGen(v, S) {
   const D = [], it = clamp(Math.round(v.iters ?? 12), 1, 80); let [x, y] = S.pts[0], vx = 0, vy = 0, L = msLoss(S, x, y);
   const lr = S.lr, mom = S.mom;
-  D.push({ cap: 'start anywhere on the hill', read: `loss = ${msF(L, 3)}\nstep 0`, note: `learning rate = ${msG(lr)}${mom ? `,  momentum = ${msG(mom)}` : ''}` });
+  D.push({ cap: 'start anywhere on the hill', read: `step 0 · loss = ${msF(L, 3)}`, note: `learning rate = ${msG(lr)}${mom ? `,  momentum = ${msG(mom)}` : ''}` });
   for (let k = 1; k <= it; k++) {
     const [gx, gy] = msGrad(S, x, y);
     vx = mom * vx - lr * gx; vy = mom * vy - lr * gy; x += vx; y += vy;
     const L2 = msLoss(S, x, y);
     const cap = k === 1 ? 'step against the gradient' : !Number.isFinite(L2) || L2 > 1e6 ? 'it blew up' : L2 > L * 1.001 ? `overshoot — loss went up` : L2 < 1e-3 ? 'settled at the bottom' : k === 2 ? 'look again, step again' : `loss ${msF(L, 3)} → ${msF(L2, 3)}`;
-    D.push({ g: k % 3 === 1 ? 1 : 0, pt: [x, y], cap, read: `loss = ${msF(L2, 3)}\nstep ${k}` });
+    D.push({ g: k % 3 === 1 ? 1 : 0, pt: [x, y], cap, read: `step ${k} · loss = ${msF(L2, 3)}` });
     L = L2; if (!Number.isFinite(L) || L > 1e6) break;
   }
   return D;
@@ -755,8 +804,8 @@ function msDescDraw(v, S0, s, sp, p, praw, uid, lt, c) {
   return o;
 }
 // the loss readout runs live while the ball rolls (a DecimalNumber tracking the ball)
-const msDescLive = (v, s, sp, p, c) => { const M = msDescCur(s, sp, c.praw); if (!M.moving) return null; const L = msLoss(s, M.pt[0], M.pt[1]); return `loss = ${msF(L, 3)}\nstep ${M.n - 1}`; };
-S.descent = (root, v, sc, ctx) => { const I = msDescInit(v); return msMk('descent', I, msDescGen, msDescApply, msDescDraw, { live: msDescLive, create: { oy: (VERT ? MS_DH * .35 : MS_DH / 2) } })(root, v, sc, ctx); };
+const msDescLive = (v, s, sp, p, c) => { const M = msDescCur(s, sp, c.praw); if (!M.moving) return null; const L = msLoss(s, M.pt[0], M.pt[1]); return `step ${M.n - 1} · loss = ${msF(L, 3)}`; };
+S.descent = (root, v, sc, ctx) => { const I = msDescInit(v); return msMk('descent', I, msDescGen, msDescApply, msDescDraw, { live: msDescLive, create: () => ({ oy: (VERT ? MS_DH * .35 : MS_DH / 2) }) })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // linmap — the plane's grid and basis vectors moving under a 2×2 matrix
@@ -881,7 +930,7 @@ function msCircDraw(v, S0, s, sp, p, praw, uid, lt, ck) {
   return o;
 }
 // cos θ and sin θ update every frame while the point sweeps
-S.circle_fn = (root, v, sc, ctx) => { const I = msCircInit(v); return msMk('circle_fn', I, msCircGen, msCircApply, msCircDraw, { live: (v_, s, sp, p) => { if (s.th === sp.th) return null; const th = lerp(sp.th, s.th, p); return v_.formula === 'euler' ? `$e^{i\\theta} = \\cos\\theta + i\\sin\\theta$\nθ = ${msF(th, 3)}` : `cos θ = ${msF(Math.cos(th), 3)}   sin θ = ${msF(Math.sin(th), 3)}`; }, create: { oy: MS_DH * .5, ox: v.wave ? 248 : MS_DW / 2 } })(root, v, sc, ctx); };
+S.circle_fn = (root, v, sc, ctx) => { const I = msCircInit(v); return msMk('circle_fn', I, msCircGen, msCircApply, msCircDraw, { live: (v_, s, sp, p) => { if (s.th === sp.th) return null; const th = lerp(sp.th, s.th, p); return v_.formula === 'euler' ? `$e^{i\\theta} = \\cos\\theta + i\\sin\\theta$\nθ = ${msF(th, 3)}` : `cos θ = ${msF(Math.cos(th), 3)}   sin θ = ${msF(Math.sin(th), 3)}`; }, create: () => ({ oy: MS_DH * .5, ox: v.wave ? 248 : MS_DW / 2 }) })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // buckets — a hash table with separate chaining: keys hash, fly to their bucket, collide, chain; lookups walk a chain
@@ -1073,10 +1122,13 @@ function msGraphGen(v) {
   } else D.push({ cap: `unknown algo "${msStr(algo, 16)}"` });
   return D;
 }
+// node centre in diagram units: x across the width, y down the height with room above the top row for distance labels
+const msGraphR = G => G.nodes.length > 10 ? 40 : 48;
+function msGraphXY(G, nd) { const r = msGraphR(G), pad = r + 22, top = pad + 60; return [pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100, top + (MS_DH - top - pad) * clamp(+nd.y, 0, 100) / 100]; }
 function msGraphDraw(v, S0, s, sp, p, praw, uid, lt, c) {
-  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = n > 10 ? 40 : 48, pad = r + 22; let o = '';
+  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = msGraphR(G); let o = '';
   const idle = c.idle || 0, gt = c.gt || 0;
-  const P_ = {}; G.nodes.forEach(nd => P_[nd.id] = [pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100, pad + 10 + (MS_DH - 2 * pad - 10) * clamp(+nd.y, 0, 100) / 100]);
+  const P_ = {}; G.nodes.forEach(nd => P_[nd.id] = msGraphXY(G, nd));
   const ecol = { tree: 'a', try: 'hot', path: 'ok' };
   // edges that change role in this step draw on one after another (the frontier spreads as a wave)
   const fresh = G.edges.map(([a, b]) => G.key(a, b)).filter(k => (s.er[k] || '') && (s.er[k] || '') !== (sp.er[k] || ''));
@@ -1123,14 +1175,15 @@ function msGraphDraw(v, S0, s, sp, p, praw, uid, lt, c) {
   });
   return o;
 }
-// the camera leans toward the walk's active region (current node + its frontier), at most 1.25×
-const msGraphCam = (v, s) => {
-  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = n > 10 ? 40 : 48, pad = r + 22, act = G.nodes.filter(nd => /cur|front/.test(s.nr[nd.id] || ''));
-  if (!act.length || act.length === n) return null;
-  const xs = act.map(nd => pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100), ys = act.map(nd => pad + 10 + (MS_DH - 2 * pad - 10) * clamp(+nd.y, 0, 100) / 100);
-  const x0 = Math.min(...xs) - r * 3, y0 = Math.min(...ys) - r * 3; return { x: x0, y: y0, w: Math.max(...xs) + r * 3 - x0, h: Math.max(...ys) + r * 3 - y0 };
+// the camera never crops the graph: every node, its ring and the distance label above it stay in frame (the whole graph
+// is the focus; the idle lean toward the current node is cut back so nothing leaves the frame)
+const msGraphKeep = v => {
+  const G = v.__g || (v.__g = msGraph(v)), r = msGraphR(G), P = G.nodes.map(nd => msGraphXY(G, nd));
+  if (!P.length) return null;
+  const xs = P.map(q => q[0]), ys = P.map(q => q[1]), x0 = Math.min(...xs) - r - 16, y0 = Math.min(...ys) - r - 64;
+  return { x: x0, y: y0, w: Math.max(...xs) + r + 16 - x0, h: Math.max(...ys) + r + 16 - y0 };
 };
-S.graph_walk = (root, v, sc, ctx) => { const I = msGraphInit(v); return msMk('graph_walk', I, msGraphGen, msGraphApply, msGraphDraw, { cam: msGraphCam, zmax: 1.25 })(root, v, sc, ctx); };
+S.graph_walk = (root, v, sc, ctx) => { const I = msGraphInit(v); return msMk('graph_walk', I, msGraphGen, msGraphApply, msGraphDraw, { keep: msGraphKeep, zmax: 1.25 })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // fn_plot — a function curve with a moving point and tangent / Riemann area / secant → tangent / Newton's method
@@ -1227,7 +1280,7 @@ const msPlotLive = (v, s, sp, p) => {
   const f = v.__f || (v.__f = compileFn(String(v.fn ?? 'x^2'), [])), fx = x => { try { return f(x, {}); } catch (e) { return NaN; } }, x = lerp(sp.x, s.x, p);
   return s.mode === 'tangent' ? `x = ${msF(x, 2)}   slope = ${msF((fx(x + 1e-5) - fx(x - 1e-5)) / 2e-5, 3)}` : `x = ${msF(x, 2)}   f(x) = ${msF(fx(x), 3)}`;
 };
-S.fn_plot = (root, v, sc, ctx) => { const I = msPlotInit(v); return msMk('fn_plot', I, msPlotGen, msPlotApply, msPlotDraw, { live: msPlotLive, create: { ox: 84, oy: MS_DH - 62 }, zmax: 2.2,
+S.fn_plot = (root, v, sc, ctx) => { const I = msPlotInit(v); return msMk('fn_plot', I, msPlotGen, msPlotApply, msPlotDraw, { live: msPlotLive, create: () => ({ ox: 84, oy: MS_DH - 62 }), zmax: 2.2,
   // Newton: the camera closes in on the root as the guesses converge
   cam: (v_, st) => { if (st.mode !== 'newton') return null; const [x0, x1] = st.X, [y0, y1] = st.Y, m = { l: 84, r: 24, t: 64, b: 62 }, X = x => m.l + (MS_DW - m.l - m.r) * (x - x0) / (x1 - x0), Y = y => MS_DH - m.b - (MS_DH - m.t - m.b) * (y - y0) / (y1 - y0);
     const f = v_.__f || (v_.__f = compileFn(String(v_.fn ?? 'x^2'), [])); let y; try { y = f(st.x, {}); } catch (e) { y = 0; } if (!Number.isFinite(y)) return null;

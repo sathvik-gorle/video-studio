@@ -15,11 +15,12 @@ JUNK = {
         {"set": "kitchen", "lines": [{"who": "hero", "say": "Mission start: sell forty cookies before noon."}],
          "actions": ["moonwalk", {"verb": "carry", "who": "hero"}, 7], "shot": "drone shot", "hud": {"kind": "mission", "text": "SELL 40"},
          "sfx": "kaboom", "html": "<script>alert(1)</script>", "allowScripts": True},
-        {"lines": [{"who": "Gertie", "say": "Those are my cookies, dear."}, {"who": "narrator", "say": "She was not consulted."}],
+        {"lines": [{"who": "Gertie", "say": "Those are my cookies, dear."}, {"who": "Gertie", "say": "Those are my cookies, dear."},
+                   {"who": "narrator", "say": "She was not consulted."}],   # a line pasted twice in a row
          "hud": {"kind": "dialogue", "text": "Gertie: Those are my cookies, dear."}},
         {"lines": [{"who": "hero", "say": "Valuation is up forty percent since breakfast, which is huge for a sale this size."}],
          "hud": {"kind": "money", "text": "$40", "value": 40}, "bogus_field": {"a": 1}},
-        {"lines": [{"who": "hero", "say": "Mission start: sell forty cookies before noon."}]},  # verbatim repeat
+        {"lines": [{"who": "hero", "say": "Mission start: sell forty cookies before noon."}]},  # a later callback (kept)
     ],
 }
 
@@ -33,7 +34,8 @@ def main():
         assert "<script" not in blob and "allowScripts" not in blob and "bogus_field" not in blob, pid
         assert "am_fenrir" not in json.dumps(castinfo.get("cast", [])), "voice id leaked as a character name"
         says = [l["say"] for s in scenes for l in s.get("lines", [])]
-        assert len(says) == len(set(says)), "verbatim repeat not dropped"
+        assert says.count("Those are my cookies, dear.") == 1, "a line pasted twice in a row must be dropped"
+        assert says.count("Mission start: sell forty cookies before noon.") == 2, "a deliberate callback line must be kept"
         assert rep["max_same_run"] <= 3 and rep["camera_moving_pct"] >= 80 and rep["max_scene_s"] <= 6.5, (pid, rep)
         assert rep["actions_per_s"] >= 0.6, (pid, rep)
         if get_lowpoly(pid).get("frame") and vocab.has_field("frame"):

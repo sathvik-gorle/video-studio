@@ -837,12 +837,25 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 .ms-ts-rule .ms-sub { font: 400 calc(var(--k)*40) / 1.25 var(--ms-mono); color: var(--ms-a); margin-top: calc(var(--k)*12); }
 .ms-ts-kicker .ms-title { font-size: calc(var(--k)*86); }
 
-/* vertical: one flex column from y 186 to y 1352 (1080×1920 design px). Captions sit centred at y ≈ 1464 (two lines: 1394–1534), so the band
-   between 55 % and 78 % is used, and nothing important goes below 80 % or right of 90 %. */
-.ms-vert { top: calc(var(--k)*186); bottom: calc(var(--k)*568); left: calc(var(--k)*52); right: calc(var(--k)*120);
-  display: flex; flex-direction: column; gap: calc(var(--k)*14); }
+/* vertical (1080×1920 design px): a thin progress line at y 72, then one flex column from y 94 to y 1536: title (fitted
+   to one line), the stage (every pixel left over: ≥ 55 % of the frame height), readout / state / note (each one fixed
+   height for the whole scene). The spoken captions sit under it, centred at y ≈ 1613 (captionY .84, two lines
+   1543–1683), so nothing is in the bottom 12 % (y > 1690, platform UI) and nothing right of 89 %. */
+.ms-vert { top: calc(var(--k)*94); bottom: calc(var(--k)*384); left: calc(var(--k)*52); right: calc(var(--k)*120);
+  display: flex; flex-direction: column; gap: calc(var(--k)*8); }
 .ms-vert > * { position: relative; flex: none; }
+.ms-vert .ms-title { font-size: calc(var(--k)*80); }
+.ms-vert .ms-sub { font-size: calc(var(--k)*40); margin-top: calc(var(--k)*4); }
 .ms-vert .ms-stage { flex: 1 1 0; min-height: 0; }
+.ms-vert > .ms-prog { position: absolute; top: calc(var(--k)*-22); left: 0; right: 0; height: calc(var(--k)*3); background: var(--line); border-radius: calc(var(--k)*2); overflow: hidden; }
+.ms-prog > span { position: absolute; inset: 0; background: var(--ms-a); opacity: .75; transform-origin: 0 50%; transform: scaleX(0); }
+/* text under the stage: msFitVert scales it down together (--ms-ts) when the stage would get < 56 % of the frame; floors */
+.ms-vert .ms-read { font-size: max(calc(var(--k)*38), calc(var(--k)*46*var(--ms-ts, 1))); }
+.ms-vert .ms-state { font-size: max(calc(var(--k)*46), calc(var(--k)*56*var(--ms-ts, 1))); }
+.ms-vert .ms-note { font-size: max(calc(var(--k)*28), calc(var(--k)*34*var(--ms-ts, 1))); }
+.ms-root.ms-vert.ms-has-read .ms-read { display: block; min-height: var(--ms-h-read); }
+.ms-root.ms-vert.ms-has-cap .ms-state { display: block; min-height: var(--ms-h-cap); }
+.ms-root.ms-vert.ms-has-note .ms-note { display: block; min-height: var(--ms-h-note); }
 .ms-vert .ms-head { order: 1; } .ms-vert .ms-read { order: 2; } .ms-vert .ms-stage { order: 3; } .ms-vert .ms-state { order: 4; } .ms-vert .ms-note { order: 5; margin-top: calc(var(--k)*-6); }
 .ms-vert .ms-read:empty, .ms-vert .ms-note:empty { display: none; }
 /* b: diagram right under the title, readout below it */
@@ -872,20 +885,12 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
   -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent), linear-gradient(180deg, transparent, #000 3%, #000 97%, transparent); mask-composite: intersect; }
 .ms-cam > .m3-lab { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .m3-root .m3-err { position: absolute; left: 6%; right: 6%; top: 40%; text-align: center; font: italic 400 calc(var(--k)*36) / 1.2 var(--ms-serif); color: var(--muted); }
-/* vertical: the 3D stage is the hero. A one-line title band on top (y 112), then the stage, then readout / state / note
-   directly under it, ending at y 1386 — just above the spoken captions (1394–1534). The text boxes under the stage get a
-   fixed height for the whole scene (the tallest step's text, measured at build), so the stage never resizes mid-scene. */
-.ms-vert.m3-root { top: calc(var(--k)*112); bottom: calc(var(--k)*534); gap: calc(var(--k)*8); }
-.ms-vert.m3-root .ms-title { font-size: calc(var(--k)*76); }
-.ms-vert.m3-root .ms-sub { font-size: calc(var(--k)*40); margin-top: calc(var(--k)*4); }
-.ms-vert.m3-root .ms-ts-rule .ms-title, .ms-vert.m3-root.ms-ts-rule .ms-title { padding-bottom: calc(var(--k)*8); }
+/* vertical: the shared mathshort column (48-mathshort.css: y 100–1528, title fitted to one line, fixed-height text
+   under the stage); the 3D stage sits right under the title, readout / state / note under it */
 .ms-vert.m3-root .ms-head { order: 1; } .ms-vert.m3-root .ms-stage { order: 2; } .ms-vert.m3-root .ms-read { order: 3; }
 .ms-vert.m3-root .ms-state { order: 4; } .ms-vert.m3-root .ms-note { order: 5; margin-top: calc(var(--k)*-4); }
-.m3-root.m3-has-read .ms-read { display: block; min-height: var(--m3-read); }
-.m3-root.m3-has-cap .ms-state { display: block; min-height: var(--m3-cap); }
-.m3-root.m3-has-note .ms-note { display: block; min-height: var(--m3-note); }
-.ms-vert.m3-root .ms-read { font-size: calc(var(--k)*48); line-height: 1.2; }
-.ms-vert.m3-root .ms-state { font-size: calc(var(--k)*56); line-height: 1.12; }
+.ms-vert.m3-root .ms-read { font-size: max(calc(var(--k)*38), calc(var(--k)*48*var(--ms-ts, 1))); line-height: 1.2; }
+.ms-vert.m3-root .ms-state { font-size: max(calc(var(--k)*46), calc(var(--k)*56*var(--ms-ts, 1))); line-height: 1.12; }
 /* landscape: a wide stage (1300 × 680) under the title band; the readout is a column in the left margin, state + note
    under the stage */
 .ms-land.m3-root .ms-head { top: calc(var(--k)*28); }

@@ -341,6 +341,10 @@ function batchCard(j, refresh, full) {
   const runIt = items.find((x) => x.status === "running");
   const eta = runIt && runIt.batch_eta != null ? fmtEta(runIt.batch_eta) + " left" : "";
   const done = items.filter((x) => x.status === "done").length;
+  const nskip = items.filter((x) => x.status === "skipped").length;
+  // engine batch summary ([[summary]]) and refused items ([[skipped]]) — a skipped short is not a failure
+  const summ = j.summary ? h("p", { class: "small bsum" }, `Summary: ${j.summary.made} made` + (j.summary.skipped ? `, ${j.summary.skipped} skipped` : "") + (j.summary.failed ? `, ${j.summary.failed} failed` : "")) : null;
+  const skipList = single && (j.skipped || []).length ? h("ul", { class: "bskip small" }, j.skipped.map((s) => h("li", null, h("b", null, "Skipped" + (s.topic ? ` — ${s.topic}` : "") + ": "), s.reason || "no reason given"))) : null;
   async function cancel() { if (await confirmDlg({ title: "Cancel this batch?", body: "The short being made stops; the rest don't start. Finished shorts are kept.", ok: "Cancel batch", danger: true })) { await api(`/api/jobs/${j.id}/cancel`, { body: {} }).catch(fail); refresh && refresh(); } }
   async function retry(i) { try { const r = await api(`/api/jobs/${j.id}/items/${i}/retry`, { body: {} }); toast("Retrying — " + r.title); refresh && refresh(); } catch (e) { fail(e); } }
   async function resume() { try { await api(`/api/jobs/${j.id}/resume`, { body: {} }); toast("Queued again — finished shorts are skipped"); refresh && refresh(); } catch (e) { fail(e); } }
@@ -350,7 +354,7 @@ function batchCard(j, refresh, full) {
   return h("div", { class: "bcard" + (single ? " single" : "") },
     h("div", { class: "bhead" },
       h("a", { class: "bt", href: (j.kind === "batch" ? "#/batch/" : "#/job/") + j.id }, j.title),
-      h("span", { class: "badge " + badge }, j.status), single ? (stageTxt ? h("span", { class: "mono small" }, stageTxt) : null) : h("span", { class: "mono small muted" }, `${done}/${items.length} done`), eta ? h("span", { class: "mono small" }, eta) : null,
+      h("span", { class: "badge " + badge }, j.status), single ? (stageTxt ? h("span", { class: "mono small" }, stageTxt) : null) : h("span", { class: "mono small muted" }, `${done}/${items.length} done` + (nskip ? ` · ${nskip} skipped` : "")), eta ? h("span", { class: "mono small" }, eta) : null,
         single && j.status === "done" && j.project ? h("a", { class: "btn ghost", href: "#/p/" + encodeURIComponent(j.project) }, "Open") : null,
         single && j.status === "done" && j.project ? h("a", { class: "btn ghost", href: "#/release/p/" + encodeURIComponent(j.project) }, "Release…") : null,
       h("span", { class: "acts" },
@@ -369,7 +373,8 @@ function batchCard(j, refresh, full) {
         it.status === "done" && it.project ? h("a", { class: "btn ghost", href: "#/release/p/" + encodeURIComponent(it.project) }, "Release") : null,
         retries[it.i] ? h("a", { class: "btn ghost", href: "#/job/" + retries[it.i] }, "Retry job") : null,
         j.kind === "batch" && ["failed", "interrupted", "cancelled", "not run"].includes(it.status) ? h("button", { class: "btn ghost", type: "button", onclick: () => retry(it.i) }, "Retry") : null),
-      it.error && full ? h("pre", { class: "berr" }, it.error.slice(-600)) : null))));
+      it.status === "skipped" && it.reason ? h("div", { class: "bskipr small muted" }, "Skipped: " + it.reason) : null,
+      it.error && full ? h("pre", { class: "berr" }, it.error.slice(-600)) : null))), summ, skipList);
 }
 
 /* ------------------------------------------------------------------ results grid (9:16 tiles) */

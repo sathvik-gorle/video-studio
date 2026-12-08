@@ -399,7 +399,7 @@ def short_projects(limit=200, running=()):
         spec = core.read_json(pd / "video.json", None)
         meta = library.get_meta(pd.name)
         if not isinstance(spec, dict):
-            if meta.get("mode") == "short" and meta.get("batch"):
+            if meta.get("mode") == "short" and meta.get("batch") and pd.name in running:  # empty folders aren't listed
                 out.append({"slug": pd.name, "title": meta.get("premise") or pd.name, "status": "rendering" if pd.name in running else "empty",
                             "mtime": pd.stat().st_mtime, "format": "vertical", "style": meta.get("style"), "series": meta.get("series")})
             continue

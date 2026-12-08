@@ -3604,8 +3604,12 @@ function s3Person(K, def) {
   powder.visible = false;
   // B-BAG "dust": a whole-face white dusting (after a sneeze cloud) - a pale veil plus flecks over brows, cheeks and chin
   const dust = K.grp(F, 0, 0, 0); { const W_ = '#fbfbf8', P_ = { basic: true, cast: false, recv: false }, z0 = ps2 ? .034 : .05, r = rng(7349);
-    const vm = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .38, depthWrite: false }); K.mesh(dust, K.G.circ(20), vm, .5, .44, 1, 0, -.01, z0 - .002, { cast: false });
-    for (let i = 0; i < 30; i++) { const a = r() * TAU, d = Math.sqrt(r()), sz = .014 + r() * .024; K.box(dust, W_, sz, sz * (.7 + r() * .6), .006, Math.cos(a) * d * .22, -.02 + Math.sin(a) * d * .19, z0 + i * .0004, P_); } }
+    // a soft veil (radial falloff, no hard rim) and round flecks of mixed size and strength - powder, not pixels
+    const vt = S3.dustVeil || (S3.dustVeil = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 4, 32, 32, 31);
+      gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(.6, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const tx = new T3.CanvasTexture(cv); if (T3.SRGBColorSpace) tx.colorSpace = T3.SRGBColorSpace; return tx; })());
+    K.mesh(dust, K.G.plane ? K.G.plane() : K.G.circ(20), new T3.MeshBasicMaterial({ map: vt, transparent: true, depthWrite: false }), .56, .5, 1, 0, -.01, z0 - .002, { cast: false });
+    const fm = [.95, .7, .45].map(op => new T3.MeshBasicMaterial({ color: new T3.Color(W_), transparent: true, opacity: op, depthWrite: false }));
+    for (let i = 0; i < 46; i++) { const a = r() * TAU, d = Math.sqrt(r()), sz = .006 + r() * r() * .02; K.mesh(dust, K.G.circ(8), fm[i % 3], sz, sz * (.8 + r() * .4), 1, Math.cos(a) * d * .22, -.02 + Math.sin(a) * d * .19, z0 + i * .0003, { cast: false }); } }
   dust.visible = false;
   const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
@@ -4053,7 +4057,7 @@ function s3CastLive(Wd, R, t) {
     const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
     F.fs.browUp = browUp + flick;
     const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
-    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = .7 + .35 * frac(t / per(.8) + k * .5);
+    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = (F.tears[k].userData.s || 1) * (.7 + .35 * frac(t / per(.8) + k * .5));
     const sw = !!E.sweat || en === 'panic'; F.sweat.visible = sw; if (sw) { const u = frac(t / per(1.4) + ph); F.sweat.position.y = .17 - .16 * u; F.sweat.scale.setScalar(.6 + .5 * Math.min(1, u * 3)); }
     F.vein.visible = !!E.vein; if (E.vein) F.vein.scale.setScalar(1 + .3 * Math.max(0, Math.sin(TAU * t / per(0.4167))));
     F.flush[0].visible = F.flush[1].visible = !!E.flush;
@@ -4065,7 +4069,7 @@ function s3CastLive(Wd, R, t) {
     const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
     F.brow[0].position.y += browUp + flick; F.brow[1].position.y += browUp + flick * .6;
     const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
-    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = .7 + .35 * frac(t / per(.8) + k * .5);
+    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = (F.tears[k].userData.s || 1) * (.7 + .35 * frac(t / per(.8) + k * .5));
     const sw = !!E.sweat || en === 'panic'; F.sweat.visible = sw; if (sw) { const u = frac(t / per(1.4) + ph); F.sweat.position.y = .17 - .16 * u; F.sweat.scale.setScalar(.6 + .5 * Math.min(1, u * 3)); }
     F.vein.visible = !!E.vein; if (E.vein) F.vein.scale.setScalar(1 + .3 * Math.max(0, Math.sin(TAU * t / per(0.4167))));
     F.flush[0].visible = F.flush[1].visible = !!E.flush;
@@ -6005,10 +6009,10 @@ S3SET_BUILD.studio_night = (K, set) => {
   { const fx = Math.sin(cry), fz = Math.cos(cry), hx = cx, hz = cz;
     const fk = new K.T3.PointLight(new K.T3.Color('#ffd9b0'), 3.2, 2.4, 2); fk.position.set(hx + fx * .95 - fz * .25, 1.5, hz + fz * .95 + fx * .25); Wd.scene.add(fk);
     const fr = new K.T3.PointLight(new K.T3.Color('#9fbcff'), 2.4, 2.2, 2); fr.position.set(hx - fx * .7 + fz * .35, 1.85, hz - fz * .7 - fx * .35); Wd.scene.add(fr);
-    const bk = new K.T3.PointLight(new K.T3.Color('#fff0dc'), 1.4, 1.8, 2); bk.position.set(.52 + .15, 1.3, -.92 + .85); Wd.scene.add(bk); }
+    const bk = new K.T3.PointLight(new K.T3.Color('#fff0dc'), 1.4, 1.8, 2); bk.position.set(.9 + .15, 1.3, -.85 + .85); Wd.scene.add(bk); }
   const hp = s3L2W(cx, cz, cry, 0, .55);
   P('host chair', hp, cry, { aliases: ['host', 'desk', 'chair', 'seat', 'left'], view: .25, r: 1.6 });
-  P('bot spot', [.52, -.92], 0, { aliases: ['sidekick', 'robot', 'bot', 'drone', 'hover', 'right', 'float'], view: -.25, r: 1.4 });
+  P('bot spot', [.9, -.85], 0, { aliases: ['sidekick', 'robot', 'bot', 'drone', 'hover', 'right', 'float'], view: -.25, r: 1.4 });
   P('standing spot', [-.3, .75], 0, { aliases: ['stand', 'standing', 'floor', 'center', 'centre', 'middle'], view: 0, r: 2 });
   P('window', [-1.45, B + .7], Math.PI, { aliases: ['skyline', 'view', 'outside'], view: 0 });
   P('shelf', [1.85, B + .9], Math.PI, { aliases: ['books', 'bookshelf', 'shelves'], view: 0 });
@@ -6356,9 +6360,10 @@ function s3World(chain) {
     const g = s3Furn(K, sc, s3n(p.kind || p.type || p.item || 'box'), at.p[0] + s3num(p.dx, 0), at.p[1] + s3num(p.dz, 0), s3num(p.rot ?? p.ry, 0) * D2R, { text: p.text, color: p.color, y: s3num(p.y, at.y || 0) + Wd.groundY(at.p[0], at.p[1]) });
     if (p.scale) g.scale.setScalar(s3num(p.scale, 1));
   }));
-  // cast (definitions persist across chains by name)
+  // cast (definitions persist across chains by name: the look does; where someone stands belongs to its own set, so an
+  // "at": "street" from a town chain never reaches a cafe)
   const defs = new Map();
-  chain.scenes.forEach(s => asArr(s.spec.visual.cast).forEach(d => { if (typeof d === 'string') d = { name: d }; if (!d || typeof d !== 'object') return; const nm = String(d.name || d.id || `Person ${defs.size + 1}`); defs.set(s3n(nm), { ...(S3.cast.get(s3n(nm)) || {}), ...(defs.get(s3n(nm)) || {}), ...d, name: nm }); }));
+  chain.scenes.forEach(s => asArr(s.spec.visual.cast).forEach(d => { if (typeof d === 'string') d = { name: d }; if (!d || typeof d !== 'object') return; const nm = String(d.name || d.id || `Person ${defs.size + 1}`); defs.set(s3n(nm), { ...s3dLookOnly(S3.cast.get(s3n(nm))), ...(defs.get(s3n(nm)) || {}), ...d, name: nm }); }));
   defs.forEach((d, k) => S3.cast.set(k, d));
   let ci = 0;
   defs.forEach(d => { s3AddChar(Wd, d, false, ci++); });
@@ -6371,6 +6376,12 @@ function s3World(chain) {
   chain.W = Wd;
   return Wd;
 }
+// held props read in a vertical close-up: small things in the hand are drawn larger than life (a phone, a banana, a slice
+// stay legible at medium/close framing); big two-handed things only a little
+const S3D_HELD_SMALL = new Set(['phone', 'card', 'key', 'carkeys', 'marker', 'banana', 'apple', 'cup', 'coffee', 'energy', 'icecream', 'cash', 'mic', 'flower', 'shaker']);
+function s3dHeldBoost(item) { const k = typeof s3PropKind === 'function' ? s3PropKind(item) : item; return k === 'fish' ? 1 : S3D_HELD_SMALL.has(k) ? 1.6 : S3_TWO_HANDED.has(k) ? 1.3 : 1.4; }
+const S3D_PLACE_KEYS = ['at', 'place', 'start', 'to', 'facing', 'face', 'x', 'z', 'pos', 'seat', 'sit'];
+function s3dLookOnly(d) { const o = { ...(d || {}) }; S3D_PLACE_KEYS.forEach(k => { delete o[k]; }); return o; }
 function s3AddChar(Wd, d, extra, idx) {
   const K = Wd.K, kd = s3n(d.kind || d.species || d.type || 'person');
   const kind = /^(sidekick|robot|bot|drone|droid|assistant)/.test(kd) ? 'sidekick' : /gull|bird|pigeon|dove|duck|crow|chicken|parrot/.test(kd) ? 'bird' : /^cat|kitten/.test(kd) ? 'cat' : /dog|puppy/.test(kd) ? 'dog' : 'person';
@@ -6603,7 +6614,7 @@ function s3Act(raw, Wd) {
   if (typeof a.at === 'number') a.time = a.at;
   a.time = a.time ?? (typeof a.t === 'number' ? a.t : null) ?? (typeof a.start === 'number' ? a.start : null);
   a.item = a.item ?? a.prop ?? a.with ?? a.object ?? a.what ?? a.holding;
-  a.expr = a.expression ?? a.face ?? a.emotion ?? a.mood ?? a.feel ?? a.feeling;
+  a.expr = a.expr ?? a.expression ?? a.face ?? a.emotion ?? a.mood ?? a.feel ?? a.feeling;
   a.dur = a.dur ?? a.duration ?? a.for ?? a.seconds;
   a.text = a.text ?? a.say ?? a.line ?? a.words ?? a.label;
   return a;
@@ -6675,7 +6686,13 @@ function s3Move(Wd, c, a, t0, verb, tg) {
   asArr(a.path || a.via).forEach(p => { const tp = s3Target(Wd, p, c, t0); if (tp) pts.push(tp.p); });
   if (tg) {
     let p = tg.p.slice();
-    if (tg.c) { const dx = q.x - p[0], dz = q.z - p[1], L = Math.hypot(dx, dz) || 1; p = [p[0] + dx / L * 1.05, p[1] + dz / L * 1.05]; }
+    if (tg.c) {
+      // stop beside the target on the approach side, but never inside someone already standing there (swing round the target)
+      const dx = q.x - p[0], dz = q.z - p[1], L = Math.hypot(dx, dz) || 1, a0 = Math.atan2(dx / L, dz / L), cx = p[0], cz = p[1];
+      const taken = (x, z) => Wd.chars.some(o => o !== c && o !== tg.c && !o.extra && o.kind !== 'sidekick' && (() => { const r = s3PosAt(o, t0); return Math.hypot(r.x - x, r.z - z) < .75; })());
+      p = [cx + Math.sin(a0) * 1.05, cz + Math.cos(a0) * 1.05];
+      if (taken(p[0], p[1])) for (const da of [45, -45, 90, -90, 135, -135]) { const a1 = a0 + da * D2R, x = cx + Math.sin(a1) * 1.05, z = cz + Math.cos(a1) * 1.05; if (!taken(x, z)) { p = [x, z]; break; } }
+    }
     else if (tg.place) { const n = (tg.place.n = (tg.place.n || 0) + 1) - 1; if (n) { const a2 = n * 2.1; p = [p[0] + Math.sin(a2) * .9 * Math.ceil(n / 2), p[1] + Math.cos(a2) * .5]; } }
     pts.push(p);
   } else if (pts.length === 1) { const a2 = q.yaw; pts.push([q.x + Math.sin(a2) * 3, q.z + Math.cos(a2) * 3]); }
@@ -6783,7 +6800,7 @@ function s3dWarp(Wd) {
 }
 // "frame": "4:3" | 1.333 | {"aspect": "4:3"} → width / height of the visible picture
 function s3dAspect(f) {
-  if (f == null || f === false) return null;
+  if (f == null || f === false || VERT) return null;   // vertical output never insets (no letterbox): the picture is the page
   if (typeof f === 'number' && f > .2 && f < 5) return f;
   if (typeof f === 'object') return s3dAspect(f.aspect ?? f.ratio);
   const m = /^\s*(\d+(?:\.\d+)?)\s*[:x\/]\s*(\d+(?:\.\d+)?)\s*$/.exec(String(f)); if (m && +m[2] > 0) return +m[1] / +m[2];
@@ -6920,7 +6937,7 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'dj': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: 'dj', pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (!c.expr.some(e => e.t <= t0 && e.t + e.d > t0)) c.expr.push({ t: t0, name: 'happy', d: Math.min(t1 - t0, 1e6) }); return Math.min(t1, t0 + 1.5); }
     case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
     case 'sniff': { s3dSniff(c, t0, a.big ? 1 : 0, s3PropKind(a.item || '') === 'bag'); return t0 + .9; }
-    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 8, big: 1, head: 1, life: a.cloud != null && Number.isFinite(+a.cloud) ? clamp(+a.cloud, .2, .32) : .3 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }   // "cloud": a brief puff (clamped so the whole burst is gone within 0.4 s; never a whiteout)
     case 'dust': { (c.dusts = c.dusts || []).push({ a: t0, b: a.dur != null && Number.isFinite(+a.dur) ? t0 + Math.max(.1, +a.dur) : 1e9 }); return t0; }
     case 'still': { (c.stills = c.stills || []).push({ a: t0, b: t0 + dur }); if (!c.extra || !(Wd.hush || []).some(w => Math.abs(w.a - t0) < .05)) (Wd.hush = Wd.hush || []).push({ a: t0, b: t0 + dur }); return t0 + .1; }
   }
@@ -7135,6 +7152,105 @@ function s3dMotionReport(opt = {}) {
     avgShot: out.length ? +(tot / out.length).toFixed(2) : 0, total: +tot.toFixed(2) };
 }
 window.__s3MotionReport = opt => { const r = s3dMotionReport(opt); if (S3_DEBUG) r.shots.filter(x => x.static).forEach(x => (window.__errors || []).push(`scene3d motion: scene ${x.scene + 1} shot ${x.shot + 1} (${x.type} ${x.subject}) static for ${x.dead}s of ${x.len}s`)); return r; };
+
+// ---------- frame report (QA): per shot, every named character's head box on screen, facing vs the lens, safe-box fit ----------
+// Boxes are in reference pixels of a 1080-wide picture (1080x1920 vertical). The safe box for faces/heads (vertical): the
+// central 900x1400, minus the bottom 20% (captions) and the right 10% (platform buttons) → x 90..972, y 260..1536.
+// Rules checked per shot (see skills/video-studio/references/spec.md, "scene3d frame report"):
+//   headInSafe   the head of every named subject sits inside the safe box (the near shoulder of an over-the-shoulder is exempt)
+//   facing       a speaking subject faces the lens within 60° (over-the-shoulder / third-person / authored back angles exempt)
+//   fill         dialogue shots (close / medium / address / two-shot with a speaker): the subject spans >= 35% of the height
+//   clipped      no named character's head is cut by the picture edge; subjects' shoulders stay inside the picture
+//   letterbox    no inset bars / letterbox in vertical format
+const S3_SAFE = { x0: 90, x1: 972, y0: 260, y1: 1536 };
+function s3dSafeNdc(aspect) {   // the safe box in NDC of a picture of this aspect (vertical: the box above; otherwise 8% margins)
+  if (aspect >= 1) return { x0: -.84, x1: .84, y0: -.62, y1: .84 };
+  const RW = 1080, RH = RW / aspect; return { x0: S3_SAFE.x0 / RW * 2 - 1, x1: S3_SAFE.x1 / RW * 2 - 1, y1: 1 - S3_SAFE.y0 / RH * 2, y0: 1 - Math.min(S3_SAFE.y1, RH * .8) / RH * 2 };
+}
+// a character's head as an NDC box (8 corners of its head block), its shoulder line and full-body vertical extent
+function s3dHeadBox(Wd, c, tt, cam, V) {
+  const sp = s3dSubjPt(c, tt), R = c.rig, gy = Wd.groundY(sp.head[0], sp.head[2]), hy = gy + sp.head[1];
+  const hw = c.kind === 'person' && R.B ? R.B.head[0] * (R.sc || 1) / 2 : (R.headW || sp.hh) / 2, hh = sp.hh / 2;
+  let x0 = 9, x1 = -9, y0 = 9, y1 = -9, behind = false, nb = 0;
+  for (const dx of [-hw, hw]) for (const dy of [-hh, hh]) for (const dz of [-hw, hw]) { V.set(sp.head[0] + dx, hy + dy, sp.head[2] + dz).project(cam); if (V.z > 1) { behind = true; nb++; } x0 = Math.min(x0, V.x); x1 = Math.max(x1, V.x); y0 = Math.min(y0, V.y); y1 = Math.max(y1, V.y); }
+  // a head right at the lens (some corners behind it): it fills the picture rather than vanishing from the checks
+  if (nb && nb < 8) { x0 = y0 = -2; x1 = y1 = 2; behind = false; }
+  // shoulders: the body's width at chest height, across the lens's right vector
+  const right = new Wd.T3.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), sw = c.kind === 'person' && R.B ? Math.max(R.B.head[0] / 2, (R.B.torTop || .54) / 2 + (R.B.armW || .14)) * (R.sc || 1) : hw * 1.2, by = gy + sp.y + sp.h * .7;
+  let sx0 = 9, sx1 = -9; for (const s of [-1, 1]) { V.set(sp.x + right.x * sw * s, by, sp.z + right.z * sw * s).project(cam); sx0 = Math.min(sx0, V.x); sx1 = Math.max(sx1, V.x); }
+  V.set(sp.x, gy + sp.y, sp.z).project(cam); const feet = V.y;
+  return { x0, x1, y0, y1, behind, sx0, sx1, feet, top: y1 };
+}
+function s3dFrameReport(opt = {}) {
+  const shots = [], RW = 1080;
+  const out = { canvas: { w: W, h: H }, ref: { w: RW, h: Math.round(RW * H / W) }, safe: { ...S3_SAFE }, vertical: VERT, letterbox: false, shots };
+  if (S3.err || !window.THREE) return { ...out, note: 'scene3d unavailable' };
+  const T3 = window.THREE, V = new T3.Vector3(), cam = new T3.PerspectiveCamera(45, 1, .1, 400);
+  // scenes are built lazily: build any scene3d scene not built yet (its shot solver and camera live in the scene's closure)
+  SCN.forEach(s => { const v = s.spec.visual; if (v && v.type === 'scene3d' && !(S3.camAtScene && S3.camAtScene[s.i]) && !s.built && typeof build === 'function') { try { build(s); } catch (e) { } } });
+  if (typeof evict === 'function' && typeof sceneAt === 'function' && typeof lastT === 'number') evict(sceneAt(lastT));
+  s3Chains().forEach(chain => {
+    let Wd; try { Wd = s3World(chain); } catch (e) { return; }
+    const camAt = S3.camAt && S3.camAt.get(chain);
+    chain.scenes.forEach(s => (s.s3shots || []).forEach((sh, k) => {
+      const a = Math.max(sh.t0, s.a), b = Math.min(sh.t1, s.b); if (b - a < .15) return;
+      const fi = (S3.frameInfo || {})[s.i] || { aspect: W / H, fr: null, bars: false }, aspect = fi.aspect, RH = RW / aspect;
+      if (VERT && (fi.fr || fi.bars)) out.letterbox = true;
+      const sn = s3dSafeNdc(aspect), toPx = (x, y) => [Math.round((x + 1) / 2 * RW), Math.round((1 - y) / 2 * RH)];
+      const subj = sh.subs.filter(x => x.c).map(x => x.c), near = sh.type === 'over_shoulder' && subj.length > 1 ? subj[0] : null;
+      const backOk = /^(over_shoulder|third_person|top_down|iso|insert)$/.test(sh.type) || (sh.ang != null && Math.abs(sh.ang) > 100);
+      const fillReq = /^(close|medium|address|over_shoulder)$/.test(sh.type);
+      const named = Wd.chars.filter(c => !c.extra && !c.crosser && (c.kind === 'person' || c.kind === 'sidekick' || subj.includes(c)));
+      const rec = new Map(), us = opt.samples || [.15, .5, .85];
+      us.forEach(u => {
+        const t = a + (b - a) * u, tw = Wd.warp ? Wd.warp(t) : t, cp = (camAt && camAt(t)) || s3CamPose(Wd, sh, t, aspect);
+        cam.fov = cp.fov; cam.aspect = aspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+        const seen = [];
+        named.forEach(c => {
+          if (s3dGone(c, tw)) return;
+          const hb = s3dHeadBox(Wd, c, tw, cam, V), isSub = subj.includes(c), q0 = s3PosAt(c, tw); hb.d = Math.hypot(q0.x - cp.pos.x, q0.z - cp.pos.z); seen.push([c, hb]);
+          const inFrame = !hb.behind && hb.x1 > -1 && hb.x0 < 1 && hb.y1 > -1 && hb.y0 < 1;
+          if (!isSub && !inFrame) return;
+          const r = rec.get(c) || { name: c.name, subject: isSub, nearShoulder: c === near, speaking: false, samples: 0, inSafe: true, clipped: false, shoulderCut: false, covered: 0, facing: 0, speakFacing: null, fill: 1, head: null };
+          r.samples++;
+          const inSafe = !hb.behind && hb.x0 >= sn.x0 && hb.x1 <= sn.x1 && hb.y0 >= sn.y0 && hb.y1 <= sn.y1;
+          if (!inSafe) r.inSafe = false;
+          if (inFrame && (hb.x0 < -1 || hb.x1 > 1 || hb.y0 < -1 || hb.y1 > 1)) r.clipped = true;
+          if (isSub && inFrame && (hb.sx0 < -.985 || hb.sx1 > .985)) r.shoulderCut = true;
+          const q = s3PosAt(c, tw), body = c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tw) : q.yaw;
+          let fa = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - body)) / D2R;
+          const sy = s3dSpeakFace(Wd, c, t, cp.pos), speaking = sy != null; if (speaking) fa = sy;
+          if (c._look && c._look.lk && c._look.lk.camera) fa = Math.min(fa, 20);
+          r.facing = Math.max(r.facing, Math.round(fa));
+          if (speaking) { r.speaking = true; r.speakFacing = Math.max(r.speakFacing || 0, Math.round(fa)); }
+          // vertical span of the body inside the picture (head top to feet, clipped to the frame)
+          const span = c.kind === 'sidekick' ? (Math.min(1, hb.y1) - Math.max(-1, hb.y0)) : (Math.min(1, hb.top) - Math.max(-1, hb.feet)) / 2; r.fill = Math.min(r.fill, +Math.max(0, span).toFixed(3));   // a floating sidekick is all face: its screen counts twice
+          if (Math.abs(u - .5) < 1e-6 || !r.head) { const p0 = toPx(hb.x0, hb.y1), p1 = toPx(hb.x1, hb.y0); r.head = { x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1] }; }
+          rec.set(c, r);
+        });
+        // a face covered by someone nearer the lens (head block or torso): the covered fraction of the head box
+        seen.forEach(([c, hb]) => { const r = rec.get(c); if (!r || hb.behind) return; const A = Math.max(1e-6, (hb.x1 - hb.x0) * (hb.y1 - hb.y0));
+          let cov = 0; seen.forEach(([o, ob]) => { if (o === c || ob.behind || ob.d > hb.d - .05) return; for (const bx of [[ob.x0, ob.x1, ob.y0, ob.y1], [ob.sx0, ob.sx1, ob.feet, ob.y0]]) { const w = Math.min(hb.x1, bx[1]) - Math.max(hb.x0, bx[0]), h2 = Math.min(hb.y1, bx[3]) - Math.max(hb.y0, bx[2]); if (w > 0 && h2 > 0) cov = Math.max(cov, w * h2 / A); } });
+          r.covered = Math.max(r.covered, +cov.toFixed(2)); });
+      });
+      const chars = [...rec.values()], problems = [];
+      chars.forEach(r => {
+        if (r.subject && !r.nearShoulder && !r.inSafe && !/^(wide|iso|top_down|aftermath|insert)$/.test(sh.type)) problems.push(`head of ${r.name} outside the safe box`);
+        if (r.clipped && !r.nearShoulder) problems.push(`head of ${r.name} cut by the frame edge`);
+        if (r.subject && !r.nearShoulder && r.covered > .4) problems.push(`face of ${r.name} ${Math.round(r.covered * 100)}% covered by someone nearer the lens`);
+        if (r.shoulderCut && !r.nearShoulder && /^(medium|full|address)$/.test(sh.type) && subj.length > 1) problems.push(`shoulder of ${r.name} at the frame edge`);
+        if (r.speaking && r.subject && !r.nearShoulder && !backOk && r.speakFacing > 60) problems.push(`${r.name} speaks ${r.speakFacing}° away from the lens`);
+        if (r.speaking && !r.subject && !backOk && !/^(wide|aftermath)$/.test(sh.type) && r.speakFacing > 100) problems.push(`the back of ${r.name}'s head while ${r.name} speaks`);
+      });
+      const spkSub = chars.filter(r => r.subject && !r.nearShoulder && r.speaking);
+      if (fillReq && spkSub.length && Math.max(...spkSub.map(r => r.fill)) < .35) problems.push(`speaker fills ${Math.round(Math.max(...spkSub.map(r => r.fill)) * 100)}% of the height`);
+      shots.push({ scene: s.i, shot: k, t0: +a.toFixed(2), t1: +b.toFixed(2), type: sh.type, move: sh.move, subjects: subj.map(c => c.name), fallback: !!sh._fb, solve: { zoom: +(sh.zoom || 1).toFixed(2), wider: sh._wideK ?? 1, higher: sh._elAdd ?? 0, az: sh._azOff == null ? null : Math.round(sh._azOff / D2R), fit: sh._fit ? { k: +sh._fit.k.toFixed(2), x: +sh._fit.x.toFixed(2), y: +sh._fit.y.toFixed(2), with: sh._fitInc } : null }, chars, ok: !problems.length, problems });
+    }));
+  });
+  out.bad = shots.filter(x => !x.ok).length;
+  return out;
+}
+window.__s3FrameReport = opt => s3dFrameReport(opt || {});
 
 // ---------- cutaway gags: spray streams, growing piles, group photos ----------
 const S3D_STUFF = {
@@ -7415,7 +7531,7 @@ function s3ApplyPerson(Wd, c, t, cam) {
     const key = slot + ':' + (item || ''); let cur = R.held[slot];
     if (cur && cur.key !== key) { cur.g.visible = false; cur = null; }
     if (!item) { R.held[slot] = null; return; }
-    if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1 }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
+    if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: (item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1) * (slot === 'head' || c.extra ? 1 : s3dHeldBoost(item)) }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
   };
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
   c._bagG = held.R === 'bag' && R.held.R ? R.held.R.g : null;   // posed after every limb is set (Wd.anims), so a seek never sees last frame's arm
@@ -7941,9 +8057,24 @@ function s3CamPose(Wd, sh, t, aspect) {
     const fy = Bp ? Math.atan2(Bp.x - A.x, Bp.z - A.z) : s3PosAt(A.c, tw).yaw, rgt = [Math.cos(fy), -Math.sin(fy)];
     const sd = sh.line ? -(sh.line.s) * (A.c === sh.line.A ? 1 : -1) : sh.side;
     const drift = mv === 'static' ? 0 : lerp(-.12, .12, e);
-    const lat = Math.max(.78, (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * 1.5);
-    pos.set(A.x - Math.sin(fy) * (1.6 + drift) + rgt[0] * lat * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * (1.6 + drift) + rgt[1] * lat * sd * -1);
+    // sideways offset: far enough that the near head (seen from behind) never covers the far face — angular separation of
+    // the two heads > both half-widths + 3° (big chunky heads need more; capped where the separation peaks)
+    const hwA = (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * .6, hwB = Bp && Bp.c && Bp.c.rig.B ? Bp.c.rig.B.head[0] * Bp.c.rig.sc * .6 : .3;
+    const Dp = 1.6 + drift, dAB = Bp ? Math.max(.8, Math.hypot(Bp.x - A.x, Bp.z - A.z)) : 3, latMax = Math.sqrt(Dp * (Dp + dAB));
+    let lat = Math.max(.78, (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * 1.5);
+    for (let i = 0; i < 40 && lat < latMax; i++) { const sep = Math.atan(lat / Dp) - Math.atan(lat / (Dp + dAB)), aA = Math.atan(hwA / Math.hypot(Dp, lat)), aB = Math.atan(hwB / Math.hypot(Dp + dAB, lat)); if (sep >= aA + aB + 3 * D2R) break; lat = Math.min(latMax, lat + .06); }
+    pos.set(A.x - Math.sin(fy) * Dp + rgt[0] * lat * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * Dp + rgt[1] * lat * sd * -1);
     tgt.set(Bp ? Bp.x : A.x + Math.sin(fy) * 3, (Bp ? Bp.y + Bp.h * .82 : A.h * .8), Bp ? Bp.z : A.z + Math.cos(fy) * 3);
+  }
+  // framing fit (solved once per shot by the scene's pickAz): distance scale + a sideways/vertical shift in picture units, so
+  // every named subject's head sits in the safe box at a readable size for the whole shot
+  if (sh._fit) {
+    const f = sh._fit, d = pos.clone().sub(tgt); if (f.k !== 1) { d.multiplyScalar(f.k); pos.copy(tgt).add(d); }
+    if (f.x || f.y) {
+      const D = d.length() || 1, th = Math.tan(fov * D2R / 2), fw = d.clone().multiplyScalar(-1 / D), rt = new T3.Vector3(fw.z, 0, -fw.x); if (rt.lengthSq() < 1e-8) rt.set(1, 0, 0); rt.normalize().multiplyScalar(-1);
+      const upv = new T3.Vector3().crossVectors(rt, fw).normalize(), sx = -f.x * D * th * aspect, sy = -f.y * D * th;
+      pos.addScaledVector(rt, sx).addScaledVector(upv, sy); tgt.addScaledVector(rt, sx).addScaledVector(upv, sy);
+    }
   }
   // closed interiors: the lens stays inside the walls (pull in along the view line, widen the lens to keep the framing)
   if (Wd.room && !Wd.room.dio && sh.type !== 'iso' && sh.type !== 'top_down') {
@@ -8076,7 +8207,9 @@ function s3Comp(Wd, sh, tt, aspect, tcam, rays) {
     for (const b of Wd.solids) { if (b.max.y < Math.min(.9, hp.y + .05) || s3dEncl(b, hp) || b.containsPoint(hp)) continue; const tq = s3SegBox(cp.pos, hp, b); if (tq != null && tq < .94) { los++; break; } }
     // over-the-shoulder: the near shoulder must not cover the far subject's face
     if (sh.type === 'over_shoulder' && persons[0] && persons[0] !== c) { const a = s3dSubjPt(persons[0], tt), d = hp.clone().sub(cp.pos); for (let u = .1; u < .9; u += .05) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - a.head[0], pz - a.head[2]) < Math.max(.2, (persons[0].rig.B ? persons[0].rig.B.head[0] * persons[0].rig.sc : .4) * .55) && py < a.y + a.h + .05) { los++; break; } } }
-    if (c.kind === 'person' || c.kind === 'sidekick') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - (c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tt) : q.yaw))) * 180 / Math.PI; faceA = Math.max(faceA, dy); if (!noFace && dy > 100) face += 1 + (dy - 100) / 30; if (!noFace && dy > 55) soft += (dy - 55) / 60; }
+    if (c.kind === 'person' || c.kind === 'sidekick') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - (c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tt) : q.yaw))) * 180 / Math.PI; faceA = Math.max(faceA, dy); if (!noFace && dy > 100) face += 1 + (dy - 100) / 30; if (!noFace && dy > 55) soft += (dy - 55) / 60;
+      // a speaking character faces the lens within ~60° (after the face module's head turn) in every shot but an over-the-shoulder / third-person / authored back angle
+      if (!(sh.type === 'over_shoulder' || sh.type === 'third_person' || (sh.ang != null && Math.abs(sh.ang) > 100))) { const sy = s3dSpeakFace(Wd, c, tt, cp.pos); if (sy != null && sy > 60) face += 1 + (sy - 60) / 30; } }
     const fp = new V(q.x, gy + h * .82, q.z), d = fp.clone().sub(cp.pos), L2 = d.lengthSq() || 1;
     for (const o of Wd.chars) {
       if (o === c || persons.includes(o) || o.walker) continue;   // walkers in the way are hidden at render
@@ -8084,13 +8217,24 @@ function s3Comp(Wd, sh, tt, aspect, tcam, rays) {
       if (u > .02 && u < .95) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - p.x, pz - p.z) < .45 && py < oy + o.rig.height + .05) occ += o.extra ? .5 : 2; }
     }
   }
+  // a named non-subject whose head is cut by the picture edge (half a face at the border reads as a framing mistake)
+  let clip = 0; const V2 = new V();
+  if (!/^(iso|top_down|insert|wide|aftermath)$/.test(sh.type)) for (const o of Wd.chars) { if (o.extra || o.crosser || persons.includes(o) || (o.kind !== 'person' && o.kind !== 'sidekick') || s3dGone(o, tt)) continue; const hb = s3dHeadBox(Wd, o, tt, tcam, V2); if (hb.behind) continue; const inF = hb.x1 > -1 && hb.x0 < 1 && hb.y1 > -1 && hb.y0 < 1; if (inF && (hb.x0 < -1 || hb.x1 > 1 || hb.y1 > 1 || hb.y0 < -1)) clip++;
+    // a speaking non-subject in the picture shows its face, not the back of its head (a reaction shot is not an over-the-shoulder)
+    if (inF && !/^(over_shoulder|third_person)$/.test(sh.type) && !(sh.ang != null && Math.abs(sh.ang) > 100)) { const sy = s3dSpeakFace(Wd, o, tt, cp.pos); if (sy != null && sy > 100) face += 1 + (sy - 100) / 30; }
+    // a named neighbour nearer the lens covering a subject's face (head or torso over the head box), as the frame report measures it
+    if (inF) { const qo = s3PosAt(o, tt), dO = Math.hypot(qo.x - cp.pos.x, qo.z - cp.pos.z);
+      for (const c of (sh.type === 'over_shoulder' ? persons.slice(1) : persons)) { if (s3dGone(c, tt) || (c.kind !== 'person' && c.kind !== 'sidekick')) continue; const qc = s3PosAt(c, tt); if (dO > Math.hypot(qc.x - cp.pos.x, qc.z - cp.pos.z) - .05) continue;
+        const h = s3dHeadBox(Wd, c, tt, tcam, new V()); if (h.behind) continue; const A = Math.max(1e-6, (h.x1 - h.x0) * (h.y1 - h.y0)); let cv = 0;
+        for (const bx of [[hb.x0, hb.x1, hb.y0, hb.y1], [hb.sx0, hb.sx1, hb.feet, hb.y0]]) { const w = Math.min(h.x1, bx[1]) - Math.max(h.x0, bx[0]), h2 = Math.min(h.y1, bx[3]) - Math.max(h.y0, bx[2]); if (w > 0 && h2 > 0) cv += w * h2 / A; }
+        if (cv > .25) occ += 2 * Math.min(1, cv); } } }
   // a named character right in front of the lens fills the frame (extras that close are hidden at render)
   for (const o of Wd.chars) { if (o.extra || persons.includes(o)) continue; const p = s3PosAt(o, tt); if (Math.hypot(p.x - cp.pos.x, p.z - cp.pos.z) < 1.8) { v.set(p.x, p.y + o.rig.height * .6, p.z).project(tcam); if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) occ += 2; } }
   // the lens itself inside a wall / van / tall prop
   for (const b of Wd.solids) { const m = .15; if (b.max.y < .9 || s3dEncl(b, cp.tgt)) continue; if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y && cp.pos.y > b.min.y - m) { los++; break; } }
   // a wall / panel right in front of the lens covering most of the picture
   if (rays && sh.type !== 'over_shoulder') { let hit = 0; for (const gx of [-.6, 0, .6]) for (const gy of [-.6, 0, .6]) { v.set(gx, gy, .5).unproject(tcam); if (s3dRayHit(Wd, cp.pos, v.clone(), .6)) hit++; } if (hit >= 5) wall++; }
-  return { frame, face, occ, vis, size, los, faceA, n, soft, small, ctr, ray, wall, hf: hf === 9 ? null : hf };
+  return { frame, face, occ, vis, size, los, faceA, n, soft, small, ctr, ray, wall, clip, hf: hf === 9 ? null : hf };
 }
 
 // segment a→b vs box: entry parameter in [0,1] or null (slab method)
@@ -8103,6 +8247,12 @@ function s3SegBox(a, b, box) {
     t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); if (t0 > t1) return null;
   }
   return t0;
+}
+// a character's face angle to the lens (degrees, after the face module's speaker head turn) while it speaks; null when silent
+function s3dSpeakFace(Wd, c, t, camPos) {
+  if (typeof s3FaceSpeech !== 'function' || (c.kind !== 'person' && c.kind !== 'sidekick')) return null;
+  const tk = c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1); if (!s3FaceSpeech(Wd, c, t, tk).spk) return null;
+  const y = typeof s3FaceSpeakerYaw === 'function' ? s3FaceSpeakerYaw(c.name, t, camPos) : null; return y == null ? null : y;
 }
 // ---------- the visual ----------
 S.scene3d = (root, v, sc, ctx) => {
@@ -8130,6 +8280,7 @@ S.scene3d = (root, v, sc, ctx) => {
   const fr = s.__frame || (() => { try { return typeof s3FrameRect === 'function' ? s3FrameRect(v, W, H) : typeof s3LookFrameOf === 'function' ? s3LookFrameOf(v) : null; } catch (e) { return null; } })();
   const aspect = fr && fr.w > 0 && fr.h > 0 ? fr.w / fr.h : (s3dAspect(v.frame ?? SPEC.frame) || W / H), vtmp = new T3.Vector3();
   if (Math.abs(aspect - W / H) > .05) Wd.inset = true;   // a small inset picture: people are framed tighter
+  S3.frameInfo = S3.frameInfo || {}; S3.frameInfo[s.i] = { aspect, fr: fr || null, bars: false };
   const rAspect = typeof S3.renderAspect === 'function' ? (S3.renderAspect(v, W, H) || aspect) : aspect;
   // per shot (once, so the camera never jumps mid-shot): swing the azimuth until the lens is outside buildings with a clear view
   // per shot (once, so the camera never jumps mid-shot): solve azimuth / height / width so the lens is outside buildings with
@@ -8137,6 +8288,7 @@ S.scene3d = (root, v, sc, ctx) => {
   const tcam = new T3.PerspectiveCamera(45, aspect, .1, 400);
   function pickAz(sh, k) {
     if (sh._azOff != null) return;
+    sh._fit = null; sh._reaim = false;
     const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
     const tight = sh.line || sh.type === 'address' || sh.type === 'third_person' || sh.move === 'lead' || sh.photoAz != null;
     const cands = (sh._fb && !sh._noFb ? [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180] : tight ? [0, 15, -15, 30, -30] : person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
@@ -8144,7 +8296,7 @@ S.scene3d = (root, v, sc, ctx) => {
     const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35], [-4, .85], [24, 1.15], [4, .72], [10, .6], [40, 1.05]];
     const evalC = (off, vi, rays) => {
       sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
-      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, HF = 9;
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, Cl = 0, HF = 9;
       for (const u of [.04, .27, .5, .73, .96]) {   // start to end: lens and subject both move
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         if (cp.squeeze != null && cp.squeeze < .6) { sc += (.6 - cp.squeeze) * 12; Sq++; }   // an interior wall right behind the lens: turn instead
@@ -8154,10 +8306,10 @@ S.scene3d = (root, v, sc, ctx) => {
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
         const cm = s3Comp(Wd, sh, tt, aspect, tcam, rays); F += cm.frame; Fa += cm.face; O += cm.occ; Vi += cm.vis; Sz += cm.size; Lo += cm.los; FA = Math.max(FA, cm.faceA); Nn += cm.n; sc += cm.soft * .8;
-        Sm += cm.small; Ct += cm.ctr; Ray += cm.ray; Wall += cm.wall; if (cm.hf != null) HF = Math.min(HF, cm.hf);
+        Sm += cm.small; Ct += cm.ctr; Ray += cm.ray; Wall += cm.wall; Cl += cm.clip; if (cm.hf != null) HF = Math.min(HF, cm.hf);
       }
-      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4 + Sm * 2.5 + Ct * 2 + Ray * 5 + Wall * 6;
-      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, HF: HF === 9 ? null : HF, rays };
+      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4 + Sm * 2.5 + Ct * 2 + Ray * 5 + Wall * 6 + Cl * 1.5;
+      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, Cl, HF: HF === 9 ? null : HF, rays };
     };
     const search = early => { const L = []; for (let vi = 0; vi < vars.length; vi++) for (const off of cands) { const c = evalC(off, vi, false); L.push(c); if (early && c.sc < .7 + vi * .35 && !(c.Sm || c.Ct || c.O >= 2)) return L; } return L; };
     // cheap pass (projections only), then real-geometry rays on the best few; widen to the full search if none is clear
@@ -8184,6 +8336,7 @@ S.scene3d = (root, v, sc, ctx) => {
       return;
     }
     sh._azOff = best.off; sh._elAdd = vars[best.vi][0]; sh._wideK = vars[best.vi][1];
+    try { fitShot(sh); } catch (e) { (window.__errors || []).push("fit: " + e.message + " " + (e.stack || "").slice(0, 300)); }
     sh._guard = { subjectVisible: best.Nn === 0 ? null : best.Vi === 0 && !best.Ray && !best.Wall && !best.Sm && !best.Ct && best.O < 2, faceAngle: Math.round(best.FA), occluded: best.Lo > 0 || best.Ray > 0 || best.Wall > 0 || best.O >= 2, fallback: !!sh._fb && !sh._noFb, headSize: +(best.Sz).toFixed(2), headFrac: best.HF == null ? null : +best.HF.toFixed(3), tooSmall: best.Sm > 0, offCentre: best.Ct > 0, wallOnLens: best.Wall > 0, _vi: best.Vi, _bad: badN(best) };
     const rep = { scene: s.i, shot: k, type: sh.type, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'), t0: +sh.t0.toFixed(2),
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
@@ -8191,6 +8344,106 @@ S.scene3d = (root, v, sc, ctx) => {
       ok: best.F === 0 && best.Fa === 0 && best.O < 2 };
     S3.comp.push(rep); if (typeof window !== 'undefined') window.__s3comp = S3.comp;   // read-only view for QA harnesses
     if (S3_DEBUG) { console.log('[scene3d] composition', JSON.stringify(rep)); if (!rep.ok) (window.__errors || []).push(`scene3d composition: scene ${s.i + 1} shot ${k + 1} (${rep.type} ${rep.subject}) safe-area misses ${rep.outOfSafeArea}, facing ${rep.facingAway}, occluded ${rep.occluded}`); }
+  }
+  // framing fit (after the azimuth / height solve): scale the lens distance and shift the picture so every named subject's
+  // head box stays inside the safe box (vertical: x 90..972, y 260..1536 of 1080x1920) for the whole shot, at a readable size
+  // for the shot type; a named neighbour cut by the picture edge is pushed out of frame or taken into the shot. Once per shot.
+  // sizes (vertical): close by the head box (fraction of the picture height); the rest by the whole body (head top to feet),
+  // so chunky big-headed casts and slim ps2 casts get the same cut (full: feet in, medium: cut near the hips)
+  const S3D_FIT = { close: ['h', .22, .3, .3], medium: ['b', .95, 1.25, .2], address: ['b', .95, 1.25, .2], full: ['b', .5, .64, .13], tracking: ['b', .45, .6, .12] };   // [by, lo, hi, head cap]
+  function fitShot(sh) {
+    sh._fit = null;
+    if (/^(iso|top_down|insert)$/.test(sh.type) || (sh.photoAz != null && !sh.duo) || sh.mont) return;
+    let subj = sh.subs.filter(x => x.c).map(x => x.c); if (sh.type === 'over_shoulder' && subj.length > 1) subj = subj.slice(1);
+    subj = subj.filter(c => c.kind === 'person' || c.kind === 'sidekick'); if (!subj.length) return;
+    const V2 = new T3.Vector3(), sn = s3dSafeNdc(aspect), m = .02, vert = aspect < 1, wideT = /^(wide|aftermath|third_person)$/.test(sh.type);
+    const botOnly = subj.every(c => c.kind === 'sidekick'), dlg0 = /^(close|medium|address)$/.test(sh.type);
+    // (a lone floating bot is all head: size it by that box, a little larger than a person's close-up head)
+    const rng0 = vert && subj.length <= 2 ? (botOnly && dlg0 ? ['h', .36, .44, .5] : S3D_FIT[sh.type]) : null, dlg = /^(close|medium|address)$/.test(sh.type), ots = sh.type === 'over_shoulder', feetT = /^(full|tracking)$/.test(sh.type) && vert;
+    const named = Wd.chars.filter(c => !c.extra && !c.crosser && !subj.includes(c) && (c.kind === 'person' || c.kind === 'sidekick') && !(sh.type === 'over_shoulder' && sh.subs[0] && sh.subs[0].c === c));
+    const us = [.06, .35, .65, .94];
+    // a speaking non-subject showing the back of its head to the lens (a reaction shot must not read as the speaker's back)
+    const s3dBackSpk = (c, tt, cpos) => { const y = s3dSpeakFace(Wd, c, tt, cpos); return y != null && y > 100; };
+    const measure = (f, inc) => {
+      sh._fit = f; let U = null, hf = 0, bf = 0, F = 9, cover = 0; const others = [];
+      for (const u of us) {
+        const tt = sh.t0 + (sh.t1 - sh.t0) * u, tw = Wd.warp ? Wd.warp(tt) : tt, cp = s3CamPose(Wd, sh, tt, aspect); s3Collide(Wd, cp.pos, cp.tgt);
+        tcam.fov = cp.fov; tcam.aspect = aspect; tcam.position.copy(cp.pos); tcam.up.set(0, 1, 0); tcam.lookAt(cp.tgt); tcam.updateProjectionMatrix(); tcam.updateMatrixWorld();
+        for (const c of subj.concat(inc)) { if (s3dGone(c, tw)) continue; const b = s3dHeadBox(Wd, c, tw, tcam, V2); if (b.behind) continue; U = U ? { x0: Math.min(U.x0, b.x0), x1: Math.max(U.x1, b.x1), y0: Math.min(U.y0, b.y0), y1: Math.max(U.y1, b.y1) } : { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 }; if (subj.includes(c)) { hf = Math.max(hf, (b.y1 - b.y0) / 2); bf = Math.max(bf, (b.top - b.feet) / 2); F = Math.min(F, b.feet); } }
+        const sb = subj.filter(c => !s3dGone(c, tw)).map(c => { const b = s3dHeadBox(Wd, c, tw, tcam, V2), q = s3PosAt(c, tw); b.d = Math.hypot(q.x - tcam.position.x, q.z - tcam.position.z); return b; });
+        for (const c of named) {
+          if (s3dGone(c, tw)) continue; const b = s3dHeadBox(Wd, c, tw, tcam, V2); if (b.behind || !(b.x1 > -1.02 && b.x0 < 1.02 && b.y1 > -1.02 && b.y0 < 1.02)) continue;
+          if (!inc.includes(c)) others.push({ c, b, back: dlg && s3dBackSpk(c, tt, tcam.position) });
+          // a subject's face covered by this neighbour's head or torso (when it stands nearer the lens), as the frame report measures it
+          const q = s3PosAt(c, tw), d = Math.hypot(q.x - tcam.position.x, q.z - tcam.position.z);
+          sb.forEach(h => { if (d > h.d - .05) return; const A = Math.max(1e-6, (h.x1 - h.x0) * (h.y1 - h.y0)); let cv = 0;
+            for (const bx of [[b.x0, b.x1, b.y0, b.y1], [b.sx0, b.sx1, b.feet, b.y0]]) { const w = Math.min(h.x1, bx[1]) - Math.max(h.x0, bx[0]), hh = Math.min(h.y1, bx[3]) - Math.max(h.y0, bx[2]); if (w > 0 && hh > 0) cv += w * hh / A; }
+            cover = Math.max(cover, Math.min(1, cv)); });
+        }
+      }
+      return { U, hf, bf, F, others, cover };
+    };
+    const solve = (inc, forceH) => {
+      let f = { k: 1, x: 0, y: 0 }; const rng = forceH ? ['h', forceH, forceH * 1.04, .42] : rng0;
+      for (let it = 0; it < 5; it++) {
+        const M = measure(f, inc); if (!M.U) { sh._fit = null; return null; }
+        const U = M.U, Uw = U.x1 - U.x0, Uh = U.y1 - U.y0, Sw = sn.x1 - sn.x0 - 2 * m, Sh = sn.y1 - sn.y0 - 2 * m;
+        let s = Math.min(1, Sw / Uw, Sh / Uh);
+        const sz = rng ? (rng[0] === 'h' ? M.hf : M.bf) : 0;
+        if (rng && sz > 0) { if (sz * s > rng[2]) s = rng[2] / sz; else if (sz < rng[1] && s >= 1) s = Math.min(rng[1] / sz, Sw / Uw, Sh / Uh); if (M.hf * s > rng[3]) s = rng[3] / M.hf; }
+        if (wideT || !vert) s = Math.min(s, 1);
+        if (ots) s = 1;   // over-the-shoulder: the lens rides the near shoulder; its distance is the shot
+        const k2 = clamp(f.k / s, .4, 2.4);
+        // where the union lands after the scale (about the picture centre, roughly): then shift into the safe box
+        const sc_ = f.k / k2, X0 = U.x0 * sc_, X1 = U.x1 * sc_, Y0 = U.y0 * sc_, Y1 = U.y1 * sc_;
+        let dx = 0, dy = 0;
+        if (dlg && vert) { dy = .34 - (Y0 + Y1) / 2; if (Y1 + dy > sn.y1 - .06) dy = sn.y1 - .06 - Y1; if (subj.length + inc.length > 1 || sh.type !== 'address') { const cx = (X0 + X1) / 2, sc0 = (sn.x0 + sn.x1) / 2; if (Math.abs(cx - sc0) > .12 || X0 < sn.x0 + m || X1 > sn.x1 - m) dx = sc0 - cx; } }
+        if (!dx) { if (X0 + dx < sn.x0 + m) dx = sn.x0 + m - X0; else if (X1 + dx > sn.x1 - m) dx = sn.x1 - m - X1; }
+        if (feetT && M.F < 9) { dy = -.56 - M.F * sc_; if (Y1 + dy > sn.y1 - m) dy = sn.y1 - m - Y1; }   // full: feet near the bottom of the safe box, not floating mid-frame
+        if (!(dlg && vert) && !feetT) { if (Y1 > sn.y1 - m) dy = sn.y1 - m - Y1; else if (Y0 < sn.y0 + m) dy = sn.y0 + m - Y0; }
+        const nf = { k: k2, x: clamp(f.x + dx, -1.2, 1.2), y: clamp(f.y + dy, -1.2, 1.2) };
+        const done = Math.abs(nf.k - f.k) < .01 && Math.abs(nf.x - f.x) < .01 && Math.abs(nf.y - f.y) < .01; f = nf; if (done) break;
+      }
+      sh._fit = f; return f;
+    };
+    let inc = [], f = solve(inc); if (!f) return;
+    // a named neighbour cut by the edge: slide it out of the picture if the subjects still fit, else take it into the shot
+    const cutOf = M => M.others.filter(o => o.back || o.b.x0 < -1 || o.b.x1 > 1 || o.b.y0 < -1 || o.b.y1 > 1);
+    for (let pass = 0; pass < 3; pass++) {
+      // (also: a subject's face mostly covered by a named neighbour nearer the lens → try the re-aim below)
+      const M = measure(f, inc), cut = cutOf(M), cov = M.cover > .4; if ((!cut.length && !cov) || !M.U) break;
+      const c0 = cut.length ? cut[0].c : null; let need = 0, dir = 0;
+      if (c0) cut.filter(o => o.c === c0).forEach(o => { if (o.b.x1 > 1 && o.b.x0 > -1 && dir >= 0) { dir = 1; need = Math.max(need, 1.03 - o.b.x0); } else if (o.b.x0 < -1 && o.b.x1 < 1 && dir <= 0) { dir = -1; need = Math.min(need, -1.03 - o.b.x1); } });
+      if (c0 && need && (dir > 0 ? M.U.x1 + need <= sn.x1 : M.U.x0 + need >= sn.x0)) {
+        const f2 = { ...f, x: clamp(f.x + need, -1.4, 1.4) }, M2 = measure(f2, inc);
+        if (M2.U && !cutOf(M2).some(o => o.c === c0) && M2.U.x0 >= sn.x0 - .02 && M2.U.x1 <= sn.x1 + .02) { f = f2; continue; }
+      }
+      // a single: tighten on the subject until the neighbour leaves the picture (a head no bigger than a close-up's)
+      if (c0 && !inc.length && subj.length === 1 && dlg && M.hf > 0) {
+        // (after the zoom the subject is re-centred: half its width plus the gap must reach past the picture edge)
+        const w = (M.U.x1 - M.U.x0) / 2; let z = 1;
+        cut.filter(o => o.c === c0).forEach(o => { const g = o.b.x0 >= M.U.x1 ? o.b.x0 - M.U.x1 : o.b.x1 <= M.U.x0 ? M.U.x0 - o.b.x1 : -1; z = g > 0 ? Math.max(z, 1.05 / (w + g)) : 9; });
+        // (the duo's bot floats at the host's shoulder: its singles go tighter)
+        if (z > 1 && M.hf * z <= (sh.duo ? .4 : .34)) { const f4 = solve(inc, Math.max(M.hf * z * 1.06, rng0 && rng0[0] === 'h' ? rng0[1] : 0)); if (f4) { const M4 = measure(f4, inc); if (!cutOf(M4).some(o => o.c === c0)) { f = f4; continue; } } }
+      }
+      // a single: swing the lens (up to 45°) until the neighbour leaves the picture, keeping the subject's face to the lens
+      if ((!inc.length || cov) && subj.length === 1 && dlg && sh._azOff != null && !sh._reaim) {
+        const az0 = sh._azOff, c = subj[0], tm = (sh.t0 + sh.t1) / 2; let hit = null;
+        for (const d of [15, -15, 25, -25, 45, -45]) {
+          sh._azOff = az0 + d * D2R; const f5 = solve(inc); if (!f5) continue; const M5 = measure(f5, inc); if (!M5.U || cutOf(M5).length || M5.cover > .25) continue;
+          const cp = s3CamPose(Wd, sh, tm, aspect), q = s3PosAt(c, tm), body = c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tm) : q.yaw, fa = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - body)) / D2R;
+          if (fa > (c.kind === 'sidekick' ? 70 : 55)) continue;
+          hit = f5; break;
+        }
+        if (hit) { sh._reaim = true; f = hit; continue; }
+        sh._azOff = az0; f = solve(inc) || f;
+      }
+      if (c0 && inc.length < 2) { const inc2 = inc.concat([c0]), f3 = solve(inc2); if (f3) { const M3 = measure(f3, inc2); if (!cutOf(M3).some(o => o.c === c0)) { inc = inc2; f = f3; continue; } } }
+      break;
+    }
+    // the subjects themselves come first: if the neighbour handling left a subject's head cut by the edge, frame the subjects alone
+    { const Ms = measure(f, []); if (Ms.U && (Ms.U.x0 < -1 || Ms.U.x1 > 1 || Ms.U.y1 > 1)) { const f0 = solve([]); if (f0) { f = f0; inc = []; } } }
+    sh._fit = f; sh._fitInc = inc.map(c => c.name);
   }
   function camAt(t) {
     let k = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].t0 - 1e-6) k = i;
@@ -8243,8 +8496,8 @@ S.scene3d = (root, v, sc, ctx) => {
   const stkMemo = new Map();
   function overlays(t, lt) {
     if (top) { const p = E.outCubic(P(lt, .15, .45)); setOp(top, p); }
-    // cutscene letterbox (bars slide in/out), camera flash, freeze-frame grade
-    let lb = 0; for (const w of Wd.boxes) lb = Math.max(lb, Math.min(E.outCubic(clamp((t - w.a) / .35)), 1 - Math.pow(clamp((t - w.b + .35) / .35), 3)));
+    // cutscene letterbox (bars slide in/out; never in vertical: bars waste the phone screen), camera flash, freeze-frame grade
+    let lb = 0; if (!VERT) for (const w of Wd.boxes) lb = Math.max(lb, Math.min(E.outCubic(clamp((t - w.a) / .35)), 1 - Math.pow(clamp((t - w.b + .35) / .35), 3)));
     const bh = (fr ? fr.h : H) * .11 * lb; lbT.style.height = bh.toFixed(1) + 'px'; lbB.style.height = bh.toFixed(1) + 'px'; setOp(lbT, lb > 0 ? 1 : 0); setOp(lbB, lb > 0 ? 1 : 0);
     if (fr) { lbT.style.top = fr.y + 'px'; lbB.style.top = (fr.y + fr.h - bh).toFixed(1) + 'px'; lbT.style.left = lbB.style.left = fr.x + 'px'; lbT.style.width = lbB.style.width = fr.w + 'px'; }
     let fl = 0, frz = 0; for (const x of Wd.vfx) { if (x.kind === 'flash') fl = Math.max(fl, t >= x.a ? Math.max(0, 1 - (t - x.a) / .35) : 0); if (x.kind === 'freeze' && t >= x.a && t < x.b) frz = 1; }
@@ -8555,7 +8808,7 @@ function s3dSoftQuad(T3, tex, op) {
   const geo = S3.puffGeo || (S3.puffGeo = new T3.PlaneGeometry(1, 1));
   const m = new T3.Mesh(geo, new T3.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: op, color: new T3.Color('#ffffff'), fog: false }));
   m.castShadow = false; m.receiveShadow = false; m.userData.live = 1; m.userData.soft = 1;
-  m.onBeforeRender = (r, sc, cam) => { m.matrixWorld.compose(m.position, cam.quaternion, m.scale); };
+  m.onBeforeRender = (r, sc, cam) => { m.matrixWorld.compose(m.position, cam.quaternion, m.scale); if (m.userData.nearFade) { const d = m.position.distanceTo(cam.position); m.material.opacity = (m.userData.op || 0) * clamp((d - m.scale.x * .6 - .25) / .9, 0, 1); } };
   return m;
 }
 function s3dPuffInstall(Wd) {
@@ -8566,19 +8819,23 @@ function s3dPuffInstall(Wd) {
     const sp = []; for (let i = 0; i < N; i++) { const m = s3dSoftQuad(T3, tex, 0); m.visible = false; m.renderOrder = 5; Wd.scene.add(m); sp.push(m); }
     Wd.anims.push(t => {
       const g = c.rig.held && c.rig.held.R && c.rig.held.R.key === 'R:bag' ? c.rig.held.R.g : null;
-      let t0 = null, n = 0, big = 0, head = 0;
-      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + LIFE * (1 + (b.big || 0) * .5) + .1 * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; }
+      let t0 = null, n = 0, big = 0, head = 0, life = null;
+      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + (b.life || LIFE * (1 + (b.big || 0) * .5)) + (b.head ? .01 : .1) * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; life = b.life || null; }
       if (t0 == null || !c.rig.root.visible || (!head && !(g && g.visible))) { sp.forEach(m => { m.visible = false; }); return; }
-      const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = LIFE * (1 + big * .5);
+      const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = life || LIFE * (1 + big * .5);
       if (head) { c.rig.head.getWorldPosition(v); v.x += fx * .35; v.z += fz * .35; v.y -= .05; } else g.getWorldPosition(v);
       sp.forEach((m, i) => {
-        const te = t0 + i * (head ? .03 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }
+        const te = t0 + i * (head ? .01 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }
         const hsh = s3hash(c.name + ':' + i + ':' + t0.toFixed(2)), jx = ((hsh % 101) / 100 - .5), jz = (((hsh >> 7) % 101) / 100 - .5), k = u / LF;
         m.visible = true;
-        if (head) { const out = (.4 + 1.5 * E.outCubic(Math.min(1, k * 2.2))) * (.6 + .5 * ((hsh >> 9) % 10) / 10), sp2 = jx * 2.6; m.position.set(v.x + fx * out - fz * sp2 * E.outCubic(Math.min(1, k * 2)), v.y + (((hsh >> 3) % 100) / 100 - .3) * 1.1 * E.outCubic(Math.min(1, k * 2)) + .7 * k, v.z + fz * out + fx * sp2 * E.outCubic(Math.min(1, k * 2))); const s2 = (.55 + 2.3 * E.outCubic(Math.min(1, k * 2.4))) * (.8 + .4 * ((hsh >> 5) % 10) / 10); m.scale.set(s2, s2, s2); m.material.opacity = .95 * sst(u / .05) * Math.pow(1 - k, .75); return; }
+        if (head) {   // a sneeze: a short burst in front of the face (whole burst <= 0.4 s), soft and see-through; fades as it nears the lens
+          const out = (.25 + .55 * E.outCubic(Math.min(1, k * 1.8))) * (.7 + .4 * ((hsh >> 9) % 10) / 10), sp2 = jx * .9, ek = E.outCubic(Math.min(1, k * 2));
+          m.position.set(v.x + fx * out - fz * sp2 * ek, v.y + (((hsh >> 3) % 100) / 100 - .4) * .35 * ek + .1 * k, v.z + fz * out + fx * sp2 * ek);
+          const s2 = (.14 + .42 * E.outCubic(Math.min(1, k * 2))) * (.8 + .4 * ((hsh >> 5) % 10) / 10); m.scale.set(s2, s2, s2);
+          m.userData.op = .5 * sst(u / .04) * Math.pow(1 - k, 1.2); m.material.opacity = m.userData.op; m.userData.nearFade = 1; return; }   // (the lens fade runs at draw time; a culled quad keeps this value, so a seek is order-free)
         m.position.set(v.x + fx * (.05 + .16 * k) + jx * .22 * k - fz * jx * .05, v.y + .02 + .34 * E.outCubic(k) * sc, v.z + fz * (.05 + .16 * k) + jz * .22 * k + fx * jx * .05);
         const s2 = (.07 + .26 * E.outCubic(Math.min(1, k * 1.6))) * sc * (.85 + .3 * ((hsh >> 3) % 10) / 10); m.scale.set(s2, s2, s2);
-        m.material.opacity = .82 * sst(u / .07) * Math.pow(1 - k, 1.4);
+        m.userData.nearFade = 0; m.material.opacity = .82 * sst(u / .07) * Math.pow(1 - k, 1.4);
       });
     });
   });
@@ -8680,8 +8937,11 @@ function s3LookScene(s, Wd) {
   s.__look = { W: Wd, L }; return L;
 }
 // inset frame ("frame": "4:3" | "1:1" | "16:9" | {"aspect":"4:3","title":…,"sub":…}): the 3D sits centred, black bars around
+// (landscape / square output only: a vertical video ignores "frame" and fills the screen)
 function s3LookFrameOf(v) {
+  if (typeof s3CutFrame === 'function') { const cf = s3CutFrame(v); if (cf) return cf; }   // [cutscene hook] 46h-cutscene.js: "letterbox" band in a vertical video
   let f = v && v.frame != null ? v.frame : SPEC.frame; if (f == null || f === false) return null;
+  if (VERT) return null;   // vertical: no inset / letterbox — the picture always fills the phone screen
   const o = typeof f === 'object' && !Array.isArray(f) ? f : { aspect: f };
   const m = String(o.aspect ?? '').match(/^\s*(\d{1,2}(?:\.\d+)?)\s*[:x/]\s*(\d{1,2}(?:\.\d+)?)\s*$/);
   const a = m ? clamp(+m[1] / Math.max(.01, +m[2]), .4, 2.5) : clamp(s3num(o.aspect, 0), 0, 2.5);
@@ -8948,9 +9208,10 @@ function s3LookBlobs(T3, Wd) {
 .s3h{position:absolute;inset:0;pointer-events:none;overflow:hidden;--hs:calc(var(--u)*4);font-family:'Arial Black','Helvetica Neue',Arial,sans-serif;font-weight:900;color:#fff}
 .s3h .o{text-shadow:var(--hs) 0 0 #111,calc(var(--hs)*-1) 0 0 #111,0 var(--hs) 0 #111,0 calc(var(--hs)*-1) 0 #111,var(--hs) var(--hs) 0 #111,calc(var(--hs)*-1) var(--hs) 0 #111,var(--hs) calc(var(--hs)*-1) 0 #111,calc(var(--hs)*-1) calc(var(--hs)*-1) 0 #111}
 .s3h>div{opacity:0}
-.s3h-mission{position:absolute;left:0;right:0;top:31%;text-align:center}
+/* vertical: the card sits below the faces (dialogue framing keeps heads in 20-45% of the height) */
+.s3h-mission{position:absolute;left:0;right:0;top:47%;text-align:center}
 .s3h-mband{background:#15131c;border-top:calc(var(--u)*6) solid var(--hc,#ffc83a);border-bottom:calc(var(--u)*6) solid var(--hc,#ffc83a);padding:calc(var(--u)*26) calc(var(--u)*40);transform-origin:50% 50%}
-.s3h-mt{font-size:calc(var(--u)*84);line-height:1;color:var(--hc,#ffc83a);text-transform:uppercase;letter-spacing:.04em;font-style:italic}
+.s3h-mt{font-size:calc(var(--u)*72);line-height:1;color:var(--hc,#ffc83a);text-transform:uppercase;letter-spacing:.04em;font-style:italic}
 .s3h-ms{font:700 calc(var(--u)*36)/1.25 'Helvetica Neue',Arial,sans-serif;margin-top:calc(var(--u)*14);letter-spacing:.14em;text-transform:uppercase;font-variant:small-caps}
 .s3h-money{position:absolute;right:6%;top:calc(var(--u)*170);font-size:calc(var(--u)*78);line-height:1;color:var(--hc,#6fe36a);letter-spacing:.02em;font-variant-numeric:tabular-nums}
 .s3h-delta{position:absolute;right:6%;top:calc(var(--u)*262);font-size:calc(var(--u)*44);color:var(--hc,#6fe36a)}
@@ -9208,6 +9469,7 @@ const S3_HUD = {
     return lt => { const p = P(lt, C.t0, C.dur); setOp(el, p > 0 && p < 1 ? 1 - s3HudStp(P(lt, C.t0 + C.dur * .65, C.dur * .35), 3) : 0); setTf(el, `translateY(${(-s3HudStp(p, 8) * 60 * UNIT).toFixed(1)}px)`); };
   },
   letterbox(lay, it, C) {
+    if (VERT) return null;   // no bars in vertical
     const f = s3HudCl(it.size, .04, .25, .12), a = h('div', 's3h-box', lay), b = h('div', 's3h-box', lay);
     a.style.top = '0'; b.style.bottom = '0'; a.style.height = b.style.height = (f * 100) + '%';
     return lt => { const [pin, pout] = s3HudEnv(lt, C.t0, C.dur, .27, .27); const k = s3HudStp(pin, 8) * (1 - s3HudStp(pout, 8)); setTf(a, `translateY(${(-(1 - k) * 100).toFixed(1)}%)`); setTf(b, `translateY(${((1 - k) * 100).toFixed(1)}%)`); setOp(a, k > 0 ? 1 : 0); setOp(b, k > 0 ? 1 : 0); };
@@ -10450,6 +10712,21 @@ function s3FaceBuild(K, R, o) {
   R.face.dec = { eyes, mouth, C, st };
   // legacy painted group (nose, blush, tears, sweat…) sits on the surface at eye level
   if (o.F) { const c = surf(0, st.ey * hh, z0); if (c) o.F.position.z = Math.min(o.F.position.z, c.z + hd * .01); }
+  // tears and the "dust" veil live in that group but must sit ON the painted face (a curved head hid them behind the decals):
+  // each piece is seated on the skin surface just above the decals and drawn after them
+  if (o.F) {
+    const Fm = o.F; Fm.updateMatrix(); const FM = Fm.matrix.clone(), inv = FM.clone().invert(), V = new T3.Vector3(), lift = hd * .035;
+    const zAt = (x, y) => { V.set(x, y, 0).applyMatrix4(FM); const c = surf(V.x, V.y, z0); if (!c) return null; c.z += lift; return c.applyMatrix4(inv).z; };
+    const over = m => m.traverse(x => { if (!x.isMesh) return; x.material = x.material.clone(); x.material.transparent = true; x.material.depthWrite = false; if (x.material.opacity >= 1) x.material.opacity = .96; x.renderOrder = 3; });
+    const eh = ew * 1.25, fsc = Fm.scale.x || 1;
+    (R.face.tears || []).forEach((g, k) => {
+      const sd = k ? -1 : 1; V.set(sd * st.ex * hw, st.ey * hh + eh * .14 - eh * .46, 0).applyMatrix4(inv); g.position.x = V.x; g.position.y = V.y;
+      let z = g.position.z; for (const dy of [0, -.1, -.2]) { const zz = zAt(g.position.x, g.position.y + dy); if (zz != null) z = Math.max(z, zz); }
+      g.position.z = z; g.scale.setScalar(clamp(ew / (.105 * 1.6 * fsc), .7, 1.6)); g.userData.s = g.scale.y; over(g);
+    });
+    const du = R.face.dust;
+    if (du) { du.children.forEach(m => { const zz = zAt(m.position.x, m.position.y); if (zz != null) m.position.z = Math.max(m.position.z, zz); }); over(du); }
+  }
   s3FaceDraw(R, true);
 }
 // hair never hangs over the eyes or brows: front vertices of the hair meshes (built by 46b) are lifted to a fringe line
@@ -10628,6 +10905,486 @@ function s3FaceSpeakerAt(Wd, t) {
       r.speakerAway = (r.shots || []).filter(x => x.speakerFacing === false).length;
     } catch (e) { r.faceErr = String(e && e.message || e); }
     return r;
+  };
+}
+
+// ---------- cutscene: realistic "cinematic" cast, the "cinematic" look, a letterboxed picture inside a vertical video, captions ----------
+// Cast: "castStyle": "cinematic" (or a character's "style": "cinematic"; every character in a "look": "cinematic" world by default)
+// keeps the 46b skeleton (so every verb, gait, prop and the face system work) but replaces its meshes with a ~7.6-heads-tall
+// figure: lofted torso/limbs with smooth normals, knees and elbows skinned on the CPU (two bones per vertex, blended around the
+// joint), finger hands (the duo hand poses), a sculpted head with nose and ears, hair shells with a real hairline, and clothing
+// painted into small canvas textures (lapels, shirt and tie, zips, quilting, plackets, stripes). Original designs only.
+// Look: "cinematic" = the retro family tuned for an early-2000s game cutscene (soft 480p-ish picture, muted grade, fog, soft
+// shadows, faint grain, optional vertex jitter). Picture: "letterbox": "6:5" | "16:9" | "4:5" | {"aspect","y"} puts the 3D into
+// a centred band of a vertical video (46e draws the bars). Captions: "captionLook": "cutscene" (clean white sans, soft shadow)
+// or "cutscene-serif" (white serif italic). Every number is clamped; spec text only ever reaches the page through textContent.
+
+// ---------------- look ----------------
+if (typeof S3_LOOK_PRESETS === 'object') {
+  S3_LOOK_PRESETS.cinematic = { family: 'retro', pixel: 1.9, jitter: 0, affine: 0, levels: 128, dither: .08, sat: .8, gamma: .96, lift: .035, grade: [1.01, 1, .97], tex: .3,
+    texFilter: 'linear', fog: .8, shadow: 1024, blob: .22, soft: .5, smooth: true, grain: .012, ambient: .95, scanlines: false, scanAlpha: .08, cine: 1 };
+  Object.assign(S3_LOOK_ALIAS, { cinematic: 'cinematic', cine: 'cinematic', film: 'cinematic', metme: 'cinematic', cutscenehd: 'cinematic', gamecutscene: 'cinematic', cutscene2: 'cinematic' });
+}
+
+// ---------------- letterbox: the picture as a band inside the frame ----------------
+// pure: aspect a (w/h), canvas W×H, optional centre y (fraction of H) → rect; vertical canvases only (landscape uses 46e "frame")
+function s3CutFrameRect(a, w0, h0, cy) {
+  a = clamp(+a || 1.2, .5, 2.5);
+  let w = w0, hh = Math.round(w0 / a); if (hh > h0) { hh = h0; w = Math.round(h0 * a); }
+  const c = cy == null || !Number.isFinite(+cy) ? .5 : clamp(+cy, .2, .8);
+  const y = clamp(Math.round(h0 * c - hh / 2), 0, h0 - hh);
+  return { a: w / hh, x: Math.round((w0 - w) / 2), y, w, h: hh };
+}
+function s3CutAspect(x) {
+  if (x === true) return 1.2;
+  if (typeof x === 'number') return clamp(x, .5, 2.5);
+  const m = String(x ?? '').match(/^\s*(\d{1,2}(?:\.\d+)?)\s*[:x/]\s*(\d{1,2}(?:\.\d+)?)\s*$/);
+  if (m) return +m[1] / Math.max(.01, +m[2]);
+  const k = s3n(x); return { wide: 16 / 9, cinema: 16 / 9, tv: 4 / 3, classic: 4 / 3, tall: .8, portrait: .8, square: 1, cutscene: 1.2, metme: 1.2 }[k] || 0;
+}
+// 46e hook: s3LookFrameOf asks this first; null = no letterbox (then "frame" works as before)
+function s3CutFrame(v) {
+  const lb = v && v.letterbox != null ? v.letterbox : SPEC.letterbox;
+  if (lb == null || lb === false || !VERT) return null;
+  const o = typeof lb === 'object' && !Array.isArray(lb) ? lb : { aspect: lb };
+  const a = s3CutAspect(o.aspect ?? true); if (!a) return null;
+  const r = s3CutFrameRect(a, W, H, o.y);
+  return { ...r, title: o.title, sub: o.sub, color: o.color };
+}
+
+// ---------------- captions ----------------
+(function s3CutCaps() {
+  const k = s3n(SPEC.captionLook || ''); if (!/^cutscene/.test(k) || typeof stage === 'undefined' || !stage) return;
+  stage.classList.add('cut-caps'); if (/serif/.test(k)) stage.classList.add('cut-serif');
+  const st = document.createElement('style');
+  st.textContent = `.cut-caps .captions .cap-in{font:700 calc(var(--u)*60)/1.16 'Helvetica Neue','Avenir Next',Arial,sans-serif;color:#fff;-webkit-text-stroke:0;letter-spacing:.01em;text-transform:none;
+text-shadow:0 0 calc(var(--u)*5) rgba(0,0,0,.85),0 calc(var(--u)*3) calc(var(--u)*6) rgba(0,0,0,.7);max-width:86%;background:none}
+.cut-caps .captions.cap-word .cap-in{font-size:calc(var(--u)*72)}
+.cut-caps .captions .cw,.cut-caps .captions .cw.now{color:#fff}
+.cut-serif .captions .cap-in{font:italic 500 calc(var(--u)*56)/1.2 Georgia,'Times New Roman',serif;letter-spacing:0}`;
+  document.head.appendChild(st);
+})();
+
+// ---------------- cast: geometry helpers ----------------
+// loft: rings bottom→top [y, rx, rz, cz, cx, p] (p = superellipse power, 2 = ellipse); u = 0.5 at the front (+z), seam at the back
+function s3CutLoft(T3, rings, n, o = {}) {
+  const pos = [], uv = [], idx = [], m = rings.length, L = [0];
+  for (let i = 1; i < m; i++) L[i] = L[i - 1] + Math.hypot(rings[i][0] - rings[i - 1][0], (rings[i][1] - rings[i - 1][1]) * .7, (rings[i][2] - rings[i - 1][2]) * .7) + 1e-6;
+  for (let i = 0; i < m; i++) {
+    const [y, rx, rz, cz = 0, cx = 0, pe = 2] = rings[i];
+    for (let j = 0; j <= n; j++) {
+      const u = j / n, th = (u - .5) * TAU, s = Math.sin(th), c = Math.cos(th), e = 2 / pe;
+      pos.push(cx + rx * Math.sign(s) * Math.abs(s) ** e, y, cz + rz * Math.sign(c) * Math.abs(c) ** e); uv.push(u, L[i] / L[m - 1]);
+    }
+  }
+  for (let i = 0; i < m - 1; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j, b = a + 1, c = a + n + 1, d = c + 1; idx.push(a, b, c, b, d, c); }
+  const cap = (i, up) => { const [y, , , cz = 0, cx = 0] = rings[i], ci = pos.length / 3; pos.push(cx, y, cz); uv.push(.5, up ? 1 : 0); for (let j = 0; j < n; j++) { const a = i * (n + 1) + j; if (up) idx.push(ci, a, a + 1); else idx.push(ci, a + 1, a); } };
+  if (o.capBot) cap(0, false); if (o.capTop) cap(m - 1, true);
+  const g = new T3.BufferGeometry();
+  g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  g.computeVertexNormals();
+  const nm = g.attributes.normal;   // weld the seam normals
+  for (let i = 0; i < m; i++) { const a = i * (n + 1), b = a + n; const x = nm.getX(a) + nm.getX(b), y = nm.getY(a) + nm.getY(b), z = nm.getZ(a) + nm.getZ(b), l = Math.hypot(x, y, z) || 1; nm.setXYZ(a, x / l, y / l, z / l); nm.setXYZ(b, x / l, y / l, z / l); }
+  g.computeBoundingSphere(); return g;
+}
+// CPU two-bone skinning: a mesh in the parent joint's space; vertices blend toward the child joint's transform by weight
+function s3CutSkin(T3, mesh, child, wFn) {
+  const g = mesh.geometry, pa = g.attributes.position, na = g.attributes.normal, n = pa.count;
+  const P0 = pa.array.slice(), N0 = na.array.slice(), Wt = new Float32Array(n);
+  for (let i = 0; i < n; i++) Wt[i] = clamp(wFn(P0[i * 3], P0[i * 3 + 1], P0[i * 3 + 2]));
+  child.updateMatrix(); mesh.frustumCulled = false;
+  return { mesh, child, P0, N0, Wt, inv: child.matrix.clone().invert(), S: new T3.Matrix4(), key: '' };
+}
+function s3CutSkinUpdate(sk) {
+  sk.child.updateMatrix(); sk.S.multiplyMatrices(sk.child.matrix, sk.inv);
+  const e = sk.S.elements, key = e.map(v => v.toFixed(5)).join(','); if (key === sk.key) return; sk.key = key;
+  const pa = sk.mesh.geometry.attributes.position, na = sk.mesh.geometry.attributes.normal, P = pa.array, N = na.array, P0 = sk.P0, N0 = sk.N0, Wt = sk.Wt;
+  for (let i = 0; i < Wt.length; i++) {
+    const w = Wt[i], j = i * 3; if (w <= 0) continue;
+    const x = P0[j], y = P0[j + 1], z = P0[j + 2], nx = N0[j], ny = N0[j + 1], nz = N0[j + 2];
+    const X = e[0] * x + e[4] * y + e[8] * z + e[12], Y = e[1] * x + e[5] * y + e[9] * z + e[13], Z = e[2] * x + e[6] * y + e[10] * z + e[14];
+    const NX = e[0] * nx + e[4] * ny + e[8] * nz, NY = e[1] * nx + e[5] * ny + e[9] * nz, NZ = e[2] * nx + e[6] * ny + e[10] * nz;
+    P[j] = x + (X - x) * w; P[j + 1] = y + (Y - y) * w; P[j + 2] = z + (Z - z) * w;
+    let a = nx + (NX - nx) * w, b = ny + (NY - ny) * w, c = nz + (NZ - nz) * w; const l = Math.hypot(a, b, c) || 1; N[j] = a / l; N[j + 1] = b / l; N[j + 2] = c / l;
+  }
+  pa.needsUpdate = true; na.needsUpdate = true;
+}
+// head: a sphere sculpted into a skull, cheekbones, a narrower jaw and a chin (shared by hair so shells follow the skull)
+function s3CutHeadDeform(x, y, z) {
+  if (y < 0) { const k = Math.min(1, -y / .5); x *= 1 - .3 * k * k; if (z < 0) z *= 1 - .25 * k; else z *= 1 - .06 * k; if (y < -.36 && z > 0) z += .035 * (-y - .36) / .14; }
+  if (z > .2 && Math.abs(y) < .3) z -= .035 * (z - .2) / .3;   // flatter face
+  if (z < 0 && y > -.15) z *= 1.06;                             // fuller back of the skull
+  if (z > .25 && y > .02 && y < .14 && Math.abs(x) > .07 && Math.abs(x) < .3) z -= .012;   // eye sockets
+  if (z > .2 && y > .12 && y < .2) z += .008;                   // brow
+  return [x, y, z];
+}
+function s3CutHeadGeo(T3) {
+  return s3CastSmoothGeo(T3, 'cuthead', () => {
+    const g = new T3.SphereGeometry(.5, 26, 20), p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const [x, y, z] = s3CutHeadDeform(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, x, y, z); }
+    return g;
+  });
+}
+// hair shell over the skull, cut at a hairline (front/side/back polar angles), optional hang (long hair), volume and noise
+function s3CutHairGeo(T3, o) {
+  const nA = 28, nS = o.hang ? 16 : 11, pos = [], uv = [], idx = [], r = rng(o.seed || 7);
+  const thMax = c => (c > 0 ? lerp(o.ts, o.tf, c ** 1.4) : lerp(o.ts, o.tb, (-c) ** .9)) - (o.temple ?? .12) * Math.exp(-(((c - .55) / .16) ** 2));
+  for (let i = 0; i <= nS; i++) for (let j = 0; j <= nA; j++) {
+    const u = j / nA, ph = (u - .5) * TAU, c = Math.cos(ph), s = i / nS, tm = thMax(c), tEdge = Math.min(tm, o.hang ? 1.95 : tm);
+    let th = s * tm, x, y, z;
+    const edge = sst((1 - s) / .28), k = 1 + ((o.k || 1.07) - 1) * (.35 + .65 * edge) + (o.vol || 0) * Math.max(0, Math.cos(th * 1.3)) * (c > -.2 ? 1 : .6) + (o.lift || 0) * Math.max(0, c) * Math.max(0, Math.cos(th * 1.8)) + (o.noise ? (r() - .5) * o.noise : 0);
+    const t2 = Math.min(th, tEdge);
+    [x, y, z] = s3CutHeadDeform(Math.sin(t2) * Math.sin(ph) * .5, Math.cos(t2) * .5, Math.sin(t2) * c * .5);
+    x *= k; y = y * (1 + (k - 1) * .8); z *= k;
+    if (th > tEdge) { y -= (th - tEdge) * 1.3; x *= 1 + (th - tEdge) * .08; z = z * (1 + (th - tEdge) * .05) - (c > 0 ? (th - tEdge) * .02 : 0); }
+    if (i === nS) { x *= .96; z *= .96; }   // tuck the edge in
+    pos.push(x, y, z); uv.push(u, 1 - s);
+  }
+  for (let i = 0; i < nS; i++) for (let j = 0; j < nA; j++) { const a = i * (nA + 1) + j, b = a + 1, c = a + nA + 1, d = c + 1; idx.push(a, c, b, b, c, d); }
+  const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+  return g;
+}
+
+// ---------------- cast: canvas textures (small, nearest-filtered, deterministic) ----------------
+function s3CutCanvasTex(T3, key, w, h, draw) {
+  const C = S3.cutTex || (S3.cutTex = new Map()); if (C.has(key)) return C.get(key);
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d');
+  draw(g, w, h);
+  const t = new T3.CanvasTexture(cv); t.colorSpace = T3.SRGBColorSpace; t.magFilter = T3.NearestFilter; t.minFilter = 1008; t.generateMipmaps = true; t.anisotropy = 2;
+  C.set(key, t); return t;
+}
+function s3CutNoise(g, w, h, amt, seed) {
+  const d = g.getImageData(0, 0, w, h), a = d.data, r = rng(seed);
+  for (let i = 0; i < a.length; i += 4) { const k = 1 + (r() - .5) * amt; a[i] = clamp(a[i] * k, 0, 255); a[i + 1] = clamp(a[i + 1] * k, 0, 255); a[i + 2] = clamp(a[i + 2] * k, 0, 255); }
+  g.putImageData(d, 0, 0);
+}
+function s3CutMat(T3, map, hex) {
+  const m = new T3.MeshLambertMaterial({ color: new T3.Color(map ? '#ffffff' : hex), map: map || null });
+  m.userData.hex = map ? '#ffffff' : String(hex); m.userData.rxTex = 'none'; return m;
+}
+// wardrobe: original designs, no logos or marks
+const S3_CUT_OUTFIT = {
+  suit: { top: ['#262a33', '#2f3440', '#3a3631', '#22252c', '#3b4150'], shirt: ['#eef0f2', '#dfe8f2'], tie: ['#7a2633', '#2a3d66', '#4a4f58', '#5a4a2a'], bottom: 'top', shoes: '#1b1716', lapel: 1, bulk: .014, hip: 1 },
+  blazer: { top: ['#2e3a55', '#3f3a33', '#4a4f5a'], shirt: ['#eef0f2', '#dfe8f2'], open: 1, bottom: ['#c8b892', '#2f3440', '#8a8a82'], shoes: '#3a2a22', lapel: 1, bulk: .012, hip: 1 },
+  quarterzip: { top: ['#2c3442', '#4a5566', '#6b6f63', '#3d4a3f', '#7b8796', '#1f2430'], zip: .3, collar: 'up', bottom: ['#c8b892', '#2f3a4d', '#8a8a82'], shoes: '#5a4030', bulk: .01, belt: 0 },
+  vest: { top: ['#1f2430', '#2c3442', '#4a5566'], arms: ['#dfe8f2', '#eef0f2', '#c9d6e6'], zip: 1, collar: 'shirt', bottom: ['#c8b892', '#2f3a4d'], shoes: '#5a4030', bulk: .012 },
+  track: { top: ['#1f3f8a', '#7a1f2a', '#1f1f24', '#2f5a46', '#4a2f6a'], stripes: '#f2f2ee', zip: 1, collar: 'up', bottom: 'top', shoes: '#f0efe8', bulk: .012 },
+  ski: { top: ['#c0392b', '#2a6fb0', '#e0a020', '#2f2f36', '#1f7a6a'], quilt: 1, zip: 1, collar: 'high', bottom: ['#24262c', '#3a3f4a', '#2f3a4d'], shoes: '#2a2a30', bulk: .034, legBulk: .02, boots: 1, gloves: '#1f1f24' },
+  polo: { top: ['#f2f0ea', '#2a4a7a', '#9cc0d8', '#d9e0c8', '#e9c9c9', '#1f2a3a'], collar: 'polo', placket: 1, sleeves: 'short', bottom: ['#c8b892', '#e8e4d8', '#2f3a4d'], shoes: '#f0efe8', bulk: .004, belt: 1 },
+  oxford: { top: ['#dfe8f2', '#f2f0ea', '#c9d6e6'], collar: 'shirt', placket: 1, bottom: ['#c8b892', '#2f3a4d', '#4a4f58'], shoes: '#5a4030', bulk: .003, belt: 1 },
+  sweater: { top: ['#4a5a7a', '#6a3a3a', '#5a6a4a', '#8a7a5a', '#3a4a5a'], collar: 'shirt', shirt: ['#eef0f2', '#dfe8f2'], rib: 1, bottom: ['#c8b892', '#2f3a4d'], shoes: '#3a2a22', bulk: .01 },
+  hoodie: { top: ['#5a5f66', '#2f3440', '#7a2f3a', '#3f5a4a', '#c9c3b6'], hood: 1, pocket: 1, rib: 1, bottom: ['#2f3a4d', '#3a3a40'], shoes: '#f0efe8', bulk: .016 },
+  tee: { top: ['#f2f0ea', '#2f3440', '#7a8a9a', '#a85a4a', '#4a6a5a'], sleeves: 'short', collar: 'crew', bottom: ['#3b4a6e', '#2f3a4d', '#4a4038'], jeans: 1, shoes: '#f0efe8', bulk: .004 },
+  dress: { top: ['#2f3440', '#6a3a4a', '#3a5a6a'], skirt: 1, collar: 'crew', bottom: 'top', shoes: '#1b1716', bulk: .004 },
+};
+const S3_CUT_OUTFIT_ALIAS = { business: 'suit', formal: 'suit', suitandtie: 'suit', jacket: 'blazer', sportcoat: 'blazer', qz: 'quarterzip', halfzip: 'quarterzip', quarter: 'quarterzip', zip: 'quarterzip',
+  fleece: 'vest', financevest: 'vest', puffervest: 'vest', tracksuit: 'track', trackjacket: 'track', windbreaker: 'track', skijacket: 'ski', skigear: 'ski', parka: 'ski', puffer: 'ski', snow: 'ski',
+  golf: 'polo', poloshirt: 'polo', shirt: 'oxford', buttondown: 'oxford', dressshirt: 'oxford', knit: 'sweater', jumper: 'sweater', pullover: 'sweater', sweatshirt: 'hoodie', hood: 'hoodie',
+  tshirt: 'tee', casual: 'tee', plain: 'tee', gown: 'dress' };
+const s3CutOutfitKey = x => { const k = s3n(x); if (!k) return null; return S3_CUT_OUTFIT[k] ? k : S3_CUT_OUTFIT_ALIAS[k] || (typeof s3CastOutfitKey === 'function' && { finance: 'vest', tracksuit: 'track', casual: 'tee', streetwear: 'tee', gym: 'tee', cardigan: 'sweater', turtleneck: 'sweater', longcoat: 'suit', trench: 'suit', labcoat: 'oxford', tweed: 'blazer' }[s3CastOutfitKey(x)]) || null; };
+const S3_CUT_HAIRS = { short: { tf: .84, ts: 1.5, tb: 1.95, k: 1.06, vol: .035, part: 1 }, side: { tf: .84, ts: 1.5, tb: 1.95, k: 1.06, vol: .04, lift: .035, part: 1 },
+  slick: { tf: .8, ts: 1.48, tb: 1.92, k: 1.05, vol: .03, lift: .045, comb: 1 }, messy: { tf: .88, ts: 1.5, tb: 1.95, k: 1.075, vol: .05, noise: .04 },
+  buzz: { tf: .8, ts: 1.55, tb: 1.95, k: 1.022, vol: 0 }, curly: { tf: .9, ts: 1.55, tb: 1.98, k: 1.12, vol: .06, noise: .07, curly: 1 },
+  long: { tf: .9, ts: 2.5, tb: 2.95, k: 1.07, vol: .03, hang: 1, part: 1, temple: .5 }, bob: { tf: .9, ts: 2.2, tb: 2.3, k: 1.08, vol: .03, hang: 1, part: 1, temple: .45 },
+  ponytail: { tf: .85, ts: 1.5, tb: 1.9, k: 1.05, vol: .02, tail: 1 }, bun: { tf: .85, ts: 1.5, tb: 1.9, k: 1.05, vol: .02, bun: 1 }, bald: null };
+const S3_CUT_HAIR_ALIAS = { sidepart: 'side', parted: 'side', classic: 'side', slicked: 'slick', slickback: 'slick', swept: 'slick', sweptback: 'slick', textured: 'messy', tousled: 'messy', shaggy: 'messy',
+  crew: 'buzz', crewcut: 'buzz', fade: 'buzz', buzzcut: 'buzz', shaved: 'bald', none: 'bald', afro: 'curly', curls: 'curly', spiky: 'messy', pompadour: 'slick', manbun: 'bun', longhair: 'long' };
+
+function s3CutTorsoTex(T3, O, C, key) {
+  return s3CutCanvasTex(T3, 'tor|' + key, 128, 128, (g, w, h) => {
+    const X = u => u * w, Y = v => (1 - v) * h;
+    g.fillStyle = C.top; g.fillRect(0, 0, w, h);
+    if (O.rib) { g.fillStyle = s3dark(C.top, .12); g.fillRect(0, Y(.07), w, Y(0) - Y(.07)); }
+    if (O.quilt) { g.strokeStyle = s3dark(C.top, .2); g.lineWidth = 1.5; for (let v = .1; v < .9; v += .11) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); } }
+    if (O.lapel) {   // jacket: shirt V, tie, lapels, buttons, pockets, back seam
+      const vb = O.open ? .18 : .5;
+      g.fillStyle = C.shirt; g.beginPath(); g.moveTo(X(.43), Y(1)); g.lineTo(X(.57), Y(1)); g.lineTo(X(.5), Y(vb)); g.closePath(); g.fill();
+      if (C.tie && !O.open) { g.fillStyle = C.tie; g.fillRect(X(.49), Y(.93), X(.02) + 1, Y(.5) - Y(.93)); g.fillStyle = s3dark(C.tie, .15); g.fillRect(X(.487), Y(.95), X(.026) + 1, 3); }
+      g.strokeStyle = s3dark(C.top, .38); g.lineWidth = 2.2;
+      [-1, 1].forEach(sd => { g.beginPath(); g.moveTo(X(.5 + sd * .07), Y(1)); g.lineTo(X(.5 + sd * .115), Y(.72)); g.lineTo(X(.5 + sd * .04), Y(vb + .02)); g.stroke(); });
+      g.fillStyle = s3dark(C.top, .1); [-1, 1].forEach(sd => { g.beginPath(); g.moveTo(X(.5 + sd * .07), Y(1)); g.lineTo(X(.5 + sd * .115), Y(.72)); g.lineTo(X(.5 + sd * .04), Y(vb + .02)); g.lineTo(X(.5), Y(vb)); g.closePath(); g.fill(); });
+      g.fillStyle = '#16161a'; if (!O.open) [.38, .26].forEach(v => g.fillRect(X(.5) - 1.5, Y(v) - 1.5, 3, 3));
+      g.fillStyle = s3dark(C.top, .3); [-1, 1].forEach(sd => g.fillRect(X(.5 + sd * .14) - 6, Y(.17), 12, 1.5)); g.fillRect(X(.5 - .13) - 4, Y(.66), 8, 1.2);
+      g.fillStyle = s3dark(C.top, .22); g.fillRect(0, 0, 1, h); g.fillRect(w - 1, 0, 1, h);
+    }
+    if (O.zip) { const v0 = O.zip === 1 ? 0 : 1 - O.zip; g.fillStyle = s3dark(C.top, .3); g.fillRect(X(.5) - 1.5, Y(1), 3, Y(v0) - Y(1)); g.fillStyle = '#a8acb4'; g.fillRect(X(.5) - .5, Y(1), 1, Y(v0) - Y(1)); g.fillRect(X(.5) - 1.5, Y(v0 + .03), 3, 4); }
+    if (O.stripes) { g.fillStyle = O.stripes; g.fillRect(X(.44), Y(1), 1.5, Y(0) - Y(1)); g.fillRect(X(.56), Y(1), 1.5, Y(0) - Y(1)); }
+    if (O.placket) { g.fillStyle = s3dark(C.top, .08); g.fillRect(X(.5) - 3, Y(1), 6, Y(O.collar === 'polo' ? .78 : 0) - Y(1)); g.fillStyle = '#f4f2ee'; (O.collar === 'polo' ? [.88, .82] : [.9, .74, .58, .42, .26, .1]).forEach(v => g.fillRect(X(.5) - 1, Y(v) - 1, 2, 2)); }
+    if (O.pocket) { g.fillStyle = s3dark(C.top, .1); g.fillRect(X(.38), Y(.36), X(.24), Y(.08) - Y(.36)); }
+    if (O.hood) { g.fillStyle = s3dark(C.top, .18); g.fillRect(0, Y(1), w, Y(.93) - Y(1)); g.fillStyle = '#f4f1ea'; [-1, 1].forEach(sd => g.fillRect(X(.5 + sd * .03) - 1, Y(.95), 2, Y(.72) - Y(.95))); }
+    if (O.vest !== undefined || C.arms) { g.fillStyle = C.arms || C.shirt; if (C.arms) { g.fillRect(X(.44), Y(1), X(.12), Y(.95) - Y(1)); } }
+    if (O.collar === 'shirt' || O.collar === 'polo') { const cc = O.collar === 'polo' ? s3mix(C.top, '#ffffff', .15) : C.shirt || C.arms || '#eef0f2'; g.fillStyle = cc; [-1, 1].forEach(sd => { g.beginPath(); g.moveTo(X(.5), Y(.9)); g.lineTo(X(.5 + sd * .1), Y(.985)); g.lineTo(X(.5 + sd * .13), Y(.88)); g.closePath(); g.fill(); }); g.fillRect(0, Y(1), w, Y(.975) - Y(1)); }
+    if (O.collar === 'up' || O.collar === 'high') { g.fillStyle = s3dark(C.top, .12); g.fillRect(0, Y(1), w, Y(O.collar === 'high' ? .9 : .94) - Y(1)); }
+    if (O.collar === 'crew') { g.fillStyle = s3dark(C.top, .15); g.fillRect(0, Y(1), w, 3); }
+    if (O.bottomBelt) { g.fillStyle = '#2a2220'; g.fillRect(0, Y(.05), w, 4); }
+    g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, Y(.03), w, Y(0) - Y(.03));
+    s3CutNoise(g, w, h, .07, s3hash(key));
+  });
+}
+function s3CutArmTex(T3, O, C, key, sd) {
+  return s3CutCanvasTex(T3, 'arm|' + key + sd, 64, 128, (g, w, h) => {
+    const X = u => u * w, Y = v => (1 - v) * h, sleeve = C.arms || C.top;
+    g.fillStyle = sleeve; g.fillRect(0, 0, w, h);
+    if (O.sleeves === 'short') { g.fillStyle = C.skin; g.fillRect(0, Y(.66), w, h); g.fillStyle = s3dark(sleeve, .12); g.fillRect(0, Y(.68), w, 3); }
+    else {
+      if (O.lapel) { g.fillStyle = C.shirt; g.fillRect(0, Y(.05), w, Y(0) - Y(.05)); g.fillStyle = s3dark(sleeve, .3); g.fillRect(0, Y(.07), w, 1.5); [.48, .52].forEach(u => g.fillRect(X(u), Y(.1), 2, 2)); }
+      else if (O.rib || O.quilt || O.zip) { g.fillStyle = s3dark(sleeve, .15); g.fillRect(0, Y(.05), w, Y(0) - Y(.05)); }
+      else { g.fillStyle = s3dark(sleeve, .06); g.fillRect(0, Y(.05), w, 1.2); }
+      if (O.quilt) { g.strokeStyle = s3dark(sleeve, .2); g.lineWidth = 1.2; for (let v = .15; v < .95; v += .12) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); } }
+      if (O.stripes) { g.fillStyle = O.stripes; const u0 = sd > 0 ? .75 : .25; [-.035, .035].forEach(du => g.fillRect(X(u0 + du) - 1, 0, 2.5, h)); }
+    }
+    s3CutNoise(g, w, h, .07, s3hash(key + 'a' + sd));
+  });
+}
+function s3CutLegTex(T3, O, C, key) {
+  return s3CutCanvasTex(T3, 'leg|' + key, 64, 128, (g, w, h) => {
+    const X = u => u * w, Y = v => (1 - v) * h;
+    g.fillStyle = C.bottom; g.fillRect(0, 0, w, h);
+    if (O.skirt) { g.fillStyle = C.skin; g.fillRect(0, Y(.55), w, h); }
+    if (O.shorts) { g.fillStyle = C.skin; g.fillRect(0, Y(.62), w, h); g.fillStyle = s3dark(C.bottom, .15); g.fillRect(0, Y(.64), w, 2); }
+    if (O.jeans) { g.strokeStyle = s3mix(C.bottom, '#d8b070', .4); g.lineWidth = 1; [.25, .75].forEach(u => { g.beginPath(); g.moveTo(X(u), 0); g.lineTo(X(u), h); g.stroke(); }); }
+    else if (!O.quilt && !O.skirt) { g.fillStyle = s3dark(C.bottom, .1); g.fillRect(X(.5) - .5, 0, 1, Y(.04)); }
+    if (O.quilt || O.legBulk) { g.fillStyle = s3dark(C.bottom, .2); g.fillRect(0, Y(.55), w, 1.5); }
+    g.fillStyle = s3dark(C.bottom, .18); g.fillRect(0, Y(.03), w, Y(0) - Y(.03));
+    s3CutNoise(g, w, h, .06, s3hash(key + 'l'));
+  });
+}
+function s3CutPelvisTex(T3, O, C, key) {
+  return s3CutCanvasTex(T3, 'pel|' + key, 64, 64, (g, w, h) => {
+    g.fillStyle = C.bottom; g.fillRect(0, 0, w, h);
+    if (O.belt !== 0 && !O.hip && !O.ski && !O.skirt) { g.fillStyle = '#2a2220'; g.fillRect(0, 2, w, 6); g.fillStyle = '#b8b0a0'; g.fillRect(w / 2 - 3, 2, 6, 6); }
+    g.fillStyle = s3dark(C.bottom, .12); g.fillRect(w / 2 - .5, 10, 1, h);
+    s3CutNoise(g, w, h, .06, s3hash(key + 'p'));
+  });
+}
+function s3CutHairTex(T3, hairC, st, key) {
+  return s3CutCanvasTex(T3, 'hair|' + key, 64, 64, (g, w, h) => {
+    const r = rng(s3hash(key));
+    g.fillStyle = hairC; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) { const x = r() * w, y = r() * h, l = 4 + r() * (st.curly ? 4 : 14); g.strokeStyle = r() < .5 ? s3dark(hairC, .12 + r() * .12) : s3mix(hairC, '#ffffff', .04 + r() * .06); g.lineWidth = st.curly ? 1.6 : .9; g.beginPath(); g.moveTo(x, y); if (st.curly) g.arc(x, y, 1.5 + r() * 2, 0, TAU); else g.lineTo(x + (r() - .5) * (st.comb ? 1 : 3), y + l); g.stroke(); }
+    if (st.part) { g.fillStyle = s3dark(hairC, .45); g.fillRect(Math.round(w * .62), 0, 1, h * .45); }
+    // darker towards the hairline edge
+    const gr = g.createLinearGradient(0, h * .7, 0, h); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.18)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  });
+}
+function s3CutSkinTex(T3, skin, o, key) {   // head UV (sphere): u .25 = front; stubble, cheek warmth, brow shading, lips
+  return s3CutCanvasTex(T3, 'skin|' + key, 128, 64, (g, w, h) => {
+    g.fillStyle = skin; g.fillRect(0, 0, w, h);
+    const U = u => u * w, V = v => (1 - v) * h;
+    const blob = (u, v, rx, ry, col, a) => { const gr = g.createRadialGradient(U(u), V(v), 0, U(u), V(v), rx); gr.addColorStop(0, col.replace(')', `,${a})`).replace('rgb', 'rgba')); gr.addColorStop(1, col.replace(')', ',0)').replace('rgb', 'rgba')); g.save(); g.translate(U(u), V(v)); g.scale(1, ry / rx); g.translate(-U(u), -V(v)); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.restore(); };
+    blob(.25 - .07, .44, 10, 6, 'rgb(200,90,80)', .14); blob(.25 + .07, .44, 10, 6, 'rgb(200,90,80)', .14);
+    blob(.25, .56, 22, 6, 'rgb(40,20,10)', .08);
+    if (o.stubble) { const r = rng(s3hash(key + 's')); g.fillStyle = `rgba(30,22,18,${o.stubble === 'beard' ? .5 : .16})`; for (let i = 0; i < (o.stubble === 'beard' ? 700 : 500); i++) { const a = (r() - .5) * 1.9, d = r(); const u = .25 + Math.sin(a) * .16 * (.5 + d * .5), v = .12 + d * .2 + Math.abs(a) * .05; if (v > .33 && Math.abs(u - .25) < .05) continue; g.fillRect(U(u), V(v), 1, 1); } }
+  });
+}
+
+// ---------------- cast: the cinematic person ----------------
+function s3CutWants(K, def) {
+  const Wd = K.Wd; if (!Wd) return false;
+  const ck = typeof s3CastCreatureKind === 'function' ? s3CastCreatureKind(def.kind ?? def.species ?? def.type) : null; if (ck) return false;
+  const cfg = typeof s3CastCfg === 'function' ? s3CastCfg(Wd) : {};
+  const isExtra = /^x/.test(String(def.look_seed ?? '')) && /^extra/.test(String(def.name ?? ''));
+  const st = def.style ?? def.bodyStyle ?? def.body_style ?? (isExtra ? (cfg.crowdStyle ?? cfg.style) : cfg.style);
+  if (st != null && s3n(st)) return /^(cinematic|cine|cutscenehd|metme|film|realistic2|hd)$/.test(s3n(st));
+  return !!(Wd.look && Wd.look.cine);
+}
+if (typeof s3Person === 'function') {
+  const base = s3Person;
+  s3Person = function (K, def) { return s3CutWants(K, def) ? s3CutPerson(K, def, base) : base(K, def); };
+}
+function s3CutPerson(K, def, base) {
+  const T3 = K.T3, Wd = K.Wd, pal = K.pal;
+  if (def.preset != null && typeof s3CastPresetKey === 'function') { const pk = s3CastPresetKey(def.preset); if (pk) s3CastApplyPreset(def, pk); }
+  const R = base(K, { ...def, preset: null, outfit: 'casual', style: 'ps2', hair: 'bald', hat: '', accessory: [], accessories: [], glasses: false, beard: false, holds: def.holds });
+  const D = def; R.def = def;
+  const r = rng(s3hash('cut:' + (D.look_seed ?? D.name ?? '') + ':' + (D.seed || 0)));
+  const pick = a => Array.isArray(a) ? a[Math.floor(r() * a.length) % a.length] : a;
+  // ---- strip the base meshes (keep joints, the legacy face group and the idle phone) ----
+  const F = R.face && R.face.powder ? R.face.powder.parent : null;
+  const J = new Set([R.pelvis, ...R.hip, ...R.kn, ...R.an, R.spine, ...R.sh, ...R.el, ...R.hand, R.neck, R.head]);
+  J.forEach(g => [...g.children].forEach(ch => { if (J.has(ch) || ch === F || ch === R.iphone) return; g.remove(ch); }));
+  if (Array.isArray(R.sway)) R.sway.length = 0;
+  R.glint = null; R.tie = false; R.watch = false; R.parts = [];
+  // ---- look ----
+  const bk = s3n(D.body || D.build || D.shape), role = s3n(D.role);
+  const fem = /^(f|female|woman|girl|she|her)$/.test(s3n(D.sex ?? D.gender ?? D.figure ?? ''));
+  const wide = /round|boss|chubby|heavy|portly|big|stocky/.test(bk) ? 1.16 : /slim|lanky|thin|skinny/.test(bk) ? .92 : 1;
+  const shK = /broad|jacked|strong|muscular|athletic/.test(bk) ? 1.1 : fem ? .9 : 1;
+  const tall = /tall|lanky/.test(bk) ? 1.05 : /short|small/.test(bk) ? .95 : fem ? .95 : 1;
+  const elder = /elder|old|grand/.test(bk + role);
+  let ok = s3CutOutfitKey(D.outfit || D.wear || D.clothes);
+  if (!ok && (D.outfit || D.clothes)) s3warn(`unknown cinematic outfit "${String(D.outfit || D.clothes).slice(0, 24)}" (${Object.keys(S3_CUT_OUTFIT).join(' ')})`);
+  if (!ok) ok = pick(['tee', 'oxford', 'quarterzip', 'hoodie', 'polo', 'sweater']);
+  const O = { ...S3_CUT_OUTFIT[ok], shorts: !!D.shorts, ski: ok === 'ski' };
+  const skinT = typeof D.skin === 'number' ? S3_SKIN[clamp(D.skin | 0, 0, 5)] : s3color(D.skin, pal, pick(S3_SKIN));
+  const top = s3color(D.top ?? D.color ?? D.colour, pal, pick(O.top));
+  const C = { skin: skinT, top, shirt: s3color(D.shirt ?? D.shirtColor, pal, O.shirt ? pick(O.shirt) : null), tie: O.lapel ? s3color(D.tie, pal, pick(O.tie || ['#7a2633'])) : null,
+    arms: O.arms ? s3color(D.shirt ?? D.arms, pal, pick(O.arms)) : null,
+    bottom: s3color(D.bottom ?? D.pants ?? D.trousers, pal, O.bottom === 'top' ? top : pick(O.bottom)), shoes: s3color(D.shoes, pal, O.shoes) };
+  if (O.collar === 'shirt' && !C.shirt && !C.arms) C.shirt = '#eef0f2';
+  const hairC = s3color(D.hairColor ?? D.hair_color, pal, elder ? pick(['#c9c9cf', '#a8a8b0', '#e0ddd6']) : pick(['#2a1f1a', '#3a2a20', '#4a3426', '#6a4a2e', '#8a6a40', '#1f1a18', '#b89a6a']));
+  const key = [ok, top, C.bottom, C.shirt, C.tie, C.arms, skinT, O.shorts ? 's' : ''].join('|');
+  const mT = s3CutMat(T3, s3CutTorsoTex(T3, O, C, key)), mP = s3CutMat(T3, s3CutPelvisTex(T3, O, C, key)), mL = s3CutMat(T3, s3CutLegTex(T3, O, C, key));
+  const mA = [1, -1].map(sd => s3CutMat(T3, s3CutArmTex(T3, O, C, key, sd)));
+  const mSkin = s3CutMat(T3, null, skinT), mShoe = s3CutMat(T3, null, C.shoes), mHand = O.gloves && !D.bare_hands ? s3CutMat(T3, null, O.gloves) : mSkin;
+  // ---- proportions (~7.6 heads: head 0.235 of a 1.80 m figure) ----
+  const B = R.B, hh = .245 * (fem ? .97 : 1), hw = .163 * (fem ? .95 : 1), hd = .205 * (fem ? .97 : 1);
+  Object.assign(B, { legT: .44 * tall, legS: .42 * tall, legW: .12 * wide, pelW: (fem ? .36 : .33) * wide, torH: .52 * tall, torTop: .38 * shK * wide, torBot: .31 * wide, torD: .22 * wide, armU: .29 * tall, armL: .26 * tall, armW: .1, head: [hw, hh, hd], neck: .055, hunch: elder ? 8 : 0 });
+  const bulk = O.bulk || 0, lb = O.legBulk || 0;
+  R.ankleH = .07; R.hipY = B.legT + B.legS + R.ankleH;
+  R.pelvis.position.set(0, R.hipY, 0);
+  const hx = .088 * wide * (fem ? 1.04 : 1);
+  R.hip.forEach((g, k) => g.position.set((k ? -1 : 1) * hx, -.02, 0)); R.kn.forEach(g => g.position.set(0, -B.legT, 0)); R.an.forEach(g => g.position.set(0, -B.legS, 0));
+  R.spine.position.set(0, .06, 0);
+  const shX = .176 * shK * wide, shY = B.torH - .075;
+  R.sh.forEach((g, k) => g.position.set((k ? -1 : 1) * shX, shY, 0)); R.shB = R.sh.map(g => g.position.y);
+  R.el.forEach(g => g.position.set(0, -B.armU, 0)); R.hand.forEach(g => g.position.set(0, -B.armL, 0));
+  R.neck.position.set(0, B.torH + .005, 0); R.head.position.set(0, B.neck + hh / 2, 0);
+  R.height = (R.hipY + .06 + B.torH + B.neck + hh) * R.sc;
+  R.style = 'cinematic';
+  const M = (p, geo, mat, o = {}) => { const m = new T3.Mesh(geo, mat); m.castShadow = o.cast !== false; m.receiveShadow = true; if (o.p) m.position.set(...o.p); if (o.s) m.scale.set(...o.s); if (o.r) m.rotation.set(...o.r); p.add(m); R.parts.push(m); return m; };
+  const skins = [];
+  // ---- pelvis (trouser seat) and legs (skinned at the knee) ----
+  const pw = .165 * wide * (fem ? 1.08 : 1) + lb, pd = .11 * wide + lb * .8;
+  M(R.pelvis, s3CutLoft(T3, [[-.13, pw * .72, pd * .82, 0, 0, 2.2], [-.07, pw * .96, pd, 0, 0, 2.3], [0, pw, pd, 0, 0, 2.4], [.06, pw * .97, pd * .97, 0, 0, 2.4], [.1, pw * .97, pd * .97, 0, 0, 2.4]], 16, { capBot: true }), mP);
+  if (O.skirt) M(R.pelvis, s3CutLoft(T3, [[-.5, pw * 1.35, pd * 1.5], [-.25, pw * 1.18, pd * 1.3], [0, pw * 1.02, pd * 1.04], [.1, pw * .92, pd * .94]], 18), mT);
+  [1, -1].forEach((sd, k) => {
+    const L = B.legT, S = B.legS, r0 = .082 * wide + lb, trou = O.jeans ? .0 : .006;
+    const rings = [[.06, r0 * .95, r0 * .9, 0, -sd * .01], [-.04, r0, r0 * .96], [-.16, r0 * .9, r0 * .88], [-.3, r0 * .74 + trou, r0 * .76 + trou], [-L + .04, .056 + trou + lb, .058 + trou + lb], [-L, .054 + trou + lb, .057 + trou + lb], [-L - .05, .054 + trou + lb, .058 + trou + lb, -.004],
+      [-L - .14, .056 + trou * 1.5 + lb, .062 + trou + lb, -.01], [-L - .26, .048 + trou * 2 + lb, .052 + trou + lb], [-L - S + .06, .042 + trou * 2.4 + lb, .046 + trou * 2 + lb], [-L - S + .01, .044 + trou * 2.6 + lb, .05 + trou * 2.2 + lb]];
+    const leg = M(R.hip[k], s3CutLoft(T3, rings, 12), mL);
+    skins.push(s3CutSkin(T3, leg, R.kn[k], (x, y) => sst((-L + .045 - y) / .09)));
+    // shoe: a lofted last along z, on the ankle
+    const boot = O.boots, sw = boot ? .062 : .05, sh = boot ? .11 : .07;
+    const shoe = new T3.Group(); R.an[k].add(shoe); shoe.position.set(0, -R.ankleH, .03); shoe.rotation.x = -Math.PI / 2;
+    M(shoe, s3CutLoft(T3, [[-.11, sw * .8, sh * .5, sh * .42, 0, 2.6], [-.08, sw, sh * .7, sh * .55, 0, 2.6], [.02, sw * 1.05, sh * .8, sh * .55, 0, 2.6], [.1, sw * .95, sh * .5, sh * .45, 0, 2.4], [.15, sw * .6, sh * .3, sh * .32, 0, 2.2]], 10, { capBot: true, capTop: true }), mShoe);
+    if (!boot) M(shoe, s3CutLoft(T3, [[-.105, sw * .82, .012, .006, 0, 3], [.15, sw * .66, .012, .006, 0, 3]], 10, { capBot: true, capTop: true }), s3CutMat(T3, null, C.shoes === '#f0efe8' ? '#dedbd2' : '#1a1412'));
+  });
+  // ---- torso (rigid, in the spine) ----
+  const tw = B.torTop / 2 * 1.03 + bulk, tb = B.torBot / 2 + bulk, td = B.torD / 2 + bulk * .9, H = B.torH;
+  // tucked shirts go inside the trousers (the belt line shows); jackets and untucked tops hang over them
+  const tuck = !!O.belt && !O.hip, hipW = Math.max(O.hip ? tb * 1.08 : tb * 1.02, pw + .012 + bulk * .5), hipD = Math.max(td * 1.02, pd + .01 + bulk * .5);
+  const low = tuck ? [[-.04, pw * .86, pd * .86, 0, 0, 2.4]] : [[-.12, hipW, hipD + (O.hip ? .006 : 0), 0, 0, 2.4], [-.02, Math.max(tb, pw + .008), Math.max(td * .96, pd + .008), 0, 0, 2.4]];
+  const torso = [...low, [.1, tb * .97, td * .97, .004, 0, 2.4], [.24, tb * 1.04 + (tw - tb) * .35, td * 1.06, .01, 0, 2.5], [.34, tw * .98, td * 1.05, .01, 0, 2.6],
+    [H - .1, tw, td * 1.02, .006, 0, 2.7], [H - .055, tw * .98, td * .94, 0, 0, 2.7], [H - .025, tw * .86, td * .8, -.004, 0, 2.5], [H + .005, tw * .55, td * .6, -.008, 0, 2.2], [H + .03, .07 + bulk * .5, .062 + bulk * .5, -.006]];
+  if (O.collar === 'up' || O.collar === 'high' || O.hood) torso.push([H + (O.collar === 'high' ? .1 : .07), .062 + bulk * .4, .058 + bulk * .4, -.006]);
+  else torso.push([H + .045, .058, .054, -.006]);
+  M(R.spine, s3CutLoft(T3, torso, 20, { capBot: true }), mT);
+  if (O.hood) M(R.spine, s3CutLoft(T3, [[H - .01, .1, .05, -.11], [H + .06, .12, .07, -.12], [H + .12, .09, .05, -.11]], 12, { capTop: true }), s3CutMat(T3, null, s3dark(top, .1)));
+  // shirt collar points over a jacket / sweater, tie knot
+  if (O.lapel && C.shirt) { [1, -1].forEach(sd => M(R.spine, s3CastSmoothGeo(T3, 'cutcol', () => new T3.BoxGeometry(1, 1, 1)), s3CutMat(T3, null, C.shirt), { p: [sd * .03, H + .02, td * .55 + .012], s: [.045, .028, .006], r: [-.5, 0, sd * .5], cast: false })); }
+  // ---- arms (skinned at the elbow), deltoid caps, hands with fingers ----
+  [1, -1].forEach((sd, k) => {
+    const U = B.armU, Lw = B.armL, a0 = .052 + bulk * .7, sl = O.sleeves === 'short' ? 0 : bulk * .6;
+    const rings = [[.068, a0 * .3, a0 * .3, 0, -sd * .012], [.055, a0 * .72, a0 * .74, 0, -sd * .006], [.03, a0 * .94, a0 * .95], [-.03, a0, a0 * .98], [-.14, a0 * .93, a0 * .9], [-U + .05, .041 + sl, .043 + sl], [-U, .04 + sl, .042 + sl], [-U - .05, .042 + sl, .043 + sl, .003], [-U - .12, .04 + sl * .9, .04 + sl * .9], [-U - Lw + .04, .029 + sl * .8, .032 + sl * .8], [-U - Lw + .006, .03 + sl * .7, .033 + sl * .7]];
+    const arm = M(R.sh[k], s3CutLoft(T3, rings, 12, { capBot: true, capTop: true }), mA[k]);
+    skins.push(s3CutSkin(T3, arm, R.el[k], (x, y) => sst((-U + .04 - y) / .08)));
+    s3CutHand(K, R.hand[k], mHand, sd, R);
+  });
+  R.fing = R.hand.map(h => h.userData.fing);
+  // ---- neck, head, face ----
+  M(R.neck, s3CutLoft(T3, [[-.03, .056, .054], [.03, .052, .05, .004], [B.neck + .03, .05, .052, .01]], 12), mSkin);
+  const stub = D.beard ? (/stubble/.test(s3n(D.beard)) ? 'stubble' : 'beard') : asArr(D.accessory ?? D.accessories).map(s3n).find(a => /beard|stubble|goatee/.test(a)) ? 'stubble' : (!fem && r() < .3 ? 'stubble' : null);
+  const mHead = s3CutMat(T3, s3CutSkinTex(T3, skinT, { stubble: stub }, skinT + '|' + stub), skinT);
+  mHead.color.set('#ffffff'); mHead.userData.hex = skinT;
+  const headM = M(R.head, s3CutHeadGeo(T3), mHead, { s: [hw, hh, hd] }); headM.userData.s3skin = 1;
+  M(R.head, s3CastSmoothGeo(T3, 'cutnose', () => { const g = new T3.ConeGeometry(.5, 1, 4, 1); g.rotateY(Math.PI / 4); g.scale(1, 1, .7); return g; }), s3CutMat(T3, null, s3dark(skinT, .04)), { p: [0, -hh * .1, hd * .455], s: [.022, .05, .026], r: [-.3, 0, 0], cast: false });
+  [1, -1].forEach(sd => M(R.head, s3CastSmoothGeo(T3, 'cutear', () => new T3.SphereGeometry(.5, 8, 6)), s3CutMat(T3, null, s3dark(skinT, .06)), { p: [sd * hw * .49, -hh * .04, -hd * .04], s: [.018, .058, .036], r: [0, sd * -.3, 0], cast: false }));
+  if (F) { F.scale.setScalar(hw / .52 * 1.0); F.position.set(0, hh * .02, hd / 2 - .005); }
+  // no cartoon blush discs on a realistic face: the live layer toggles stand-ins
+  if (R.face && Array.isArray(R.face.blush)) R.face.blush = R.face.blush.map(m => { if (m && m.parent) m.parent.remove(m); return new T3.Object3D(); });
+  // hair, hats, glasses (accessories never cover the eyes' decals: glasses sit in front, hair is lifted off the brows)
+  let hk = s3n(D.hair || (elder ? pick(['short', 'bald']) : fem ? pick(['long', 'ponytail', 'bob', 'bun']) : pick(['short', 'side', 'slick', 'messy', 'buzz', 'curly'])));
+  hk = S3_CUT_HAIR_ALIAS[hk] || hk; if (!(hk in S3_CUT_HAIRS)) { s3warn(`unknown hair "${String(D.hair).slice(0, 20)}" (${Object.keys(S3_CUT_HAIRS).join(' ')})`); hk = 'short'; }
+  const hat = s3n(D.hat || (O.ski && D.hat !== false && D.hat !== '' ? 'beanie' : ''));
+  const st = S3_CUT_HAIRS[hk];
+  const hairMeshes = [];
+  if (st && !/beanie|helmet/.test(hat)) {
+    const mH = s3CutMat(T3, s3CutHairTex(T3, hairC, st, hk + hairC), hairC); mH.side = T3.DoubleSide;
+    const g = s3CutHairGeo(T3, { ...st, seed: s3hash(D.name || 'h') });
+    const hm = M(R.head, g, mH, { s: [hw, hh, hd] }); hairMeshes.push(hm);
+    if (st.tail) { const tg = s3CutLoft(T3, [[-.22, .015, .015, -.06], [-.12, .032, .03, -.035], [-.02, .028, .028, -.02], [.03, .022, .022, -.01]], 8, { capBot: true }); hairMeshes.push(M(R.head, tg, mH, { p: [0, -hh * .05, -hd * .52], r: [.3, 0, 0] })); }
+    if (st.bun) hairMeshes.push(M(R.head, s3CastSmoothGeo(T3, 'cutbun', () => new T3.SphereGeometry(.5, 10, 8)), mH, { p: [0, hh * .3, -hd * .45], s: [.07, .06, .06] }));
+  }
+  if (typeof s3FaceFringeLift === 'function' && hairMeshes.length) s3FaceFringeLift(K, { B: { head: [hw, hh, hd] }, style: 'cinematic' }, hairMeshes);
+  if (hat === 'beanie' || hat === 'helmet' || hat === 'cap' || hat === 'golfcap' || hat === 'visor') s3CutHat(K, R, hat, s3color(D.hatColor ?? D.hat_color, pal, pick(['#2f2f36', '#7a1f2a', '#2a4a7a', '#d8d4c8', '#3f5a4a'])), hw, hh, hd, M);
+  const acc = asArr(D.accessory ?? D.accessories).map(s3n);
+  const gl = D.glasses === true || acc.includes('glasses') ? 'glasses' : s3n(D.glasses) === 'sun' || acc.includes('sunglasses') || acc.includes('shades') ? 'sun' : acc.includes('goggles') ? 'goggles' : s3n(D.glasses) || null;
+  if (gl) s3CutGlasses(K, R, gl, hw, hh, hd, M);
+  if (acc.includes('watch') || /suit|quarterzip|vest/.test(ok)) M(R.el[0], s3CastSmoothGeo(T3, 'cutwatch', () => new T3.BoxGeometry(1, 1, 1)), s3CutMat(T3, null, acc.includes('watch') ? '#c9c4b8' : '#2a2a2e'), { p: [0, -B.armL + .045, 0], s: [.072, .016, .072], cast: false });
+  // ---- face decals over the new head ----
+  if (typeof s3FaceBuild === 'function') {
+    try { s3FaceBuild(K, R, { skin: skinT, hairC, F }); if (typeof s3FaceCheckHair === 'function') s3FaceCheckHair(K, R); } catch (e) { s3warn('cinematic face: ' + (e && e.message || e)); }
+  }
+  // ---- per frame: skin the knees and elbows after the director and the live layer have posed the joints ----
+  R.cutSkins = skins;
+  if (Array.isArray(Wd.anims)) Wd.anims.push(() => { for (const s of skins) s3CutSkinUpdate(s); s3CutPropScale(R); });
+  R.gests = (R.gests || []).filter(x => x !== 'tie' && x !== 'cuffs'); if (O.lapel) R.gests.push('cuffs');
+  R.cut = { outfit: ok, hair: hk, glasses: gl, hat };
+  return R;
+}
+// hand props are modelled for the chunky cast: shrink them to real size in a cinematic hand (once per prop group)
+const S3_CUT_PROP_K = { phone: .42, iphone: .42, coffee: .55, cup: .55, mug: .55, laptop: .62, book: .6, briefcase: .7, suitcase: .8, clipboard: .6, card: .5, cash: .55, mic: .55, marker: .5, newspaper: .6, carkeys: .5, shaker: .55, energy: .55 };
+function s3CutPropScale(R) {
+  const pg = R.propG; if (!pg) return;
+  for (const k in pg) { const e = pg[k]; if (!e || !e.g || e.g.userData.cutK) continue; const item = s3n(k.split(':')[1] || ''); const f = S3_CUT_PROP_K[item] ?? .6; e.g.scale.multiplyScalar(f); e.g.userData.cutK = f; }
+}
+// a hand with a palm, four two-segment fingers and a thumb in the duo layout (so s3DuoHandPose drives it)
+function s3CutHand(K, hg, mat, sd, R) {
+  const T3 = K.T3, cy = s3CastSmoothGeo(T3, 'cutfing', () => { const g = new T3.CylinderGeometry(.5, .45, 1, 6, 1); g.translate(0, -.5, 0); return g; });
+  const palm = s3CastSmoothGeo(T3, 'cutpalm', () => { const g = new T3.SphereGeometry(.5, 10, 8); const p = g.attributes.position; for (let i = 0; i < p.count; i++) { const y = p.getY(i); p.setY(i, y * (y > 0 ? .8 : 1)); } return g; });
+  const add = (p, geo, s, pos, cast = true) => { const m = new T3.Mesh(geo, mat); m.scale.set(...s); m.position.set(...pos); m.castShadow = cast; p.add(m); R.parts.push(m); return m; };
+  add(hg, palm, [.03, .085, .078], [0, -.04, .002]);
+  const f = [], tip = [];
+  [.026, .009, -.008, -.024].forEach((z, i) => {
+    const L = (i === 0 ? .042 : i === 1 ? .047 : i === 2 ? .044 : .034);
+    const g = new T3.Group(); g.position.set(0, -.076, z); g.rotation.order = 'ZXY'; hg.add(g);
+    add(g, cy, [.019, L, .017], [0, 0, 0], false);
+    const g2 = new T3.Group(); g2.position.set(0, -L, 0); g.add(g2); add(g2, cy, [.017, L * .78, .015], [0, 0, 0], false);
+    f.push(g); tip.push(g2);
+  });
+  const th = new T3.Group(); th.position.set(-sd * .01, -.026, .036); th.rotation.order = 'ZXY'; hg.add(th);
+  add(th, cy, [.021, .04, .019], [0, 0, 0], false);
+  const th2 = new T3.Group(); th2.position.set(0, -.04, 0); th.add(th2); add(th2, cy, [.019, .032, .017], [0, 0, 0], false);
+  hg.userData.fing = { f, tip, th, th2, sd, cur: [.35, .4, .45, .5, .3], tw: 0 };
+}
+function s3CutHat(K, R, kind, col, hw, hh, hd, M) {
+  const T3 = K.T3, m = s3CutMat(T3, null, col);
+  if (kind === 'beanie' || kind === 'helmet') {
+    const g = s3CutHairGeo(T3, { tf: kind === 'helmet' ? 1.15 : 1.02, ts: 1.45, tb: 1.75, k: kind === 'helmet' ? 1.2 : 1.12, vol: .03 });
+    M(R.head, g, m, { s: [hw, hh, hd] });
+    M(R.head, s3CutLoft(T3, [[0, .5, .5], [.12, .5, .5]], 20), s3CutMat(T3, null, s3dark(col, .15)), { s: [hw * (kind === 'helmet' ? 1.2 : 1.14), hh, hd * 1.14], p: [0, hh * .1, -hd * .02] });
+  } else {
+    const g = s3CutHairGeo(T3, { tf: 1.05, ts: 1.4, tb: 1.6, k: 1.1, vol: .02 });
+    M(R.head, g, m, { s: [hw, hh, hd] });
+    M(R.head, s3CastSmoothGeo(T3, 'cutbill', () => { const g2 = new T3.CylinderGeometry(.5, .5, 1, 14, 1, false, -Math.PI / 2, Math.PI); g2.rotateY(Math.PI / 2); return g2; }), m, { s: [hw * .9, .008, hd * .55], p: [0, hh * .24, hd * .5], r: [-.12, 0, 0] });
+  }
+}
+function s3CutGlasses(K, R, kind, hw, hh, hd, M) {
+  const T3 = K.T3, st = S3F_STYLE.cinematic || { ex: .2, ey: .03 }, y = st.ey * hh + hh * .035, z = hd * .5 + .008, ex = st.ex * hw * 1.05, dark = s3CutMat(T3, null, '#1c1a1c');
+  const G = new T3.Group(); G.position.set(0, y, z); R.head.add(G);
+  if (kind === 'goggles') { M(G, s3CastSmoothGeo(T3, 'cutgog', () => new T3.SphereGeometry(.5, 14, 8, 0, TAU, 0, Math.PI / 2)), s3CutMat(T3, null, '#e0a040'), { p: [0, .045, -.012], s: [hw * 1.05, .05, .06], r: [Math.PI / 2, 0, 0] }); return; }
+  const lens = kind === 'sun' ? new T3.MeshBasicMaterial({ color: new T3.Color('#141418'), transparent: true, opacity: .92 }) : new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .08, depthWrite: false });
+  [1, -1].forEach(sd => {
+    M(G, K.G.ring(.4, 16), dark, { p: [sd * ex, 0, .002], s: [.056, .042, 1], cast: false });
+    M(G, K.G.circ(16), lens, { p: [sd * ex, 0, 0], s: [.05, .037, 1], cast: false });
+    M(G, s3CastSmoothGeo(T3, 'cutbar', () => new T3.BoxGeometry(1, 1, 1)), dark, { p: [sd * hw * .49, .005, -hd * .25], s: [.004, .005, hd * .52], cast: false });
+  });
+  M(G, s3CastSmoothGeo(T3, 'cutbar', () => new T3.BoxGeometry(1, 1, 1)), dark, { p: [0, .006, .002], s: [ex * .9, .004, .004], cast: false });
+}
+// the 46g face layout for this head (eyes a little above the head's middle, mouth a third of the way to the chin)
+if (typeof S3F_STYLE === 'object') S3F_STYLE.cinematic = { ex: .21, ey: .035, my: -.3, ew: .31, mw: .42, bean: 0 };
+
+// ---------------- gestures: hands in pockets (others come from 46d: point, shrug, palms, look, phone, carry, walk) ----------------
+if (typeof S3_VMAP !== 'undefined') { ['pockets', 'handsinpockets', 'pocket', 'pocketed', 'handsinpocket'].forEach(w => S3_VMAP.set(w, 'pockets')); if (typeof S3_DUR === 'object') S3_DUR.pockets = 3; }
+if (typeof s3GestPose === 'function') {
+  const baseG = s3GestPose;
+  s3GestPose = function (q, c, l, u, t, Wd, look) {
+    if (l.kind !== 'pockets') return baseG(q, c, l, u, t, Wd, look);
+    const e = sst(u / .35);
+    [1, -1].forEach(sd => armP(q, sd, lerp(0, -10, e), lerp(7, 13, e), lerp(10, 38, e), lerp(0, -12, e)));
+    q[Q.spx] -= 2 * e; q[Q.nkx] += 2 * e;
+    if (c.rig && c.rig.fing) { s3DuoFingers(c.rig, 0, 'fist', e * .7, 0); s3DuoFingers(c.rig, 1, 'fist', e * .7, 0); }
   };
 }
 
@@ -10970,7 +11727,7 @@ const moSpeed = (dx, fps = FPS) => Math.abs(dx) / MS_DW / fps;
 // ---------- mathshort: vertical math / CS shorts in the chalk-on-black tradition (theme "chalk") ----------
 // Eight native types share one layout (msFrame): serif title + italic subtitle on top, a mono live readout, one
 // diagram (an SVG drawn fresh from the state), a one-line state caption and a muted note under it. The engine's spoken
-// captions sit below all of that (make_spec sets captionY ≈ .7625, centred), so they never cover the diagram.
+// captions sit below all of that (make_spec sets captionY ≈ .84, centred: two lines span y 1543–1683 of 1920), so they never cover the diagram.
 // Each type turns compact data into a list of DELTAS (generated from `algo`/`mode`, or the author's own `steps`);
 // deltas are applied in order into SNAPSHOTS, and the frame at scene time lt draws snapshot k blended from k-1.
 // A short is several scenes showing the same visual, each playing a window of the steps:
@@ -10978,7 +11735,11 @@ const moSpeed = (dx, fps = FPS) => Math.abs(dx) / MS_DW / fps;
 //   "cues": ["phrase", …] one per step in the window (or per-step "cue"/"at" inside explicit "steps").
 // Pure function of time: no Date, no Math.random (seeded rng), every timed value goes through P/step.
 // All spec text is escaped (rich() for HTML lines, esc() for SVG text): it is data, never markup.
-const MS_DW = 960, MS_DH = VERT ? 760 : 600, MS_MAXSTEPS = 400;
+// MS_DH: the diagram's design height. Landscape: 600. Vertical: set per scene by msFrame from the stage's real aspect (the
+// stage takes every pixel the title and the text under it leave, >= 55 % of the frame), so the SVG fills the stage instead
+// of letterboxing a fixed 960 x 760 box; each type lays out against MS_DH at draw time.
+const MS_DW = 960, MS_DH0 = VERT ? 760 : 600, MS_MAXSTEPS = 400;
+let MS_DH = MS_DH0;
 // phone legibility: every stroke is scaled up (≈ 4–6 px main lines at 1080 wide) and no diagram text is set below MS_TMIN units (≈ 31 px)
 const MS_SW = VERT ? 1.5 : 1.25, MS_TMIN = VERT ? 35 : 22;
 let msUid = 0;
@@ -11113,7 +11874,7 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
   const mo = (v.motion && typeof v.motion === 'object') ? v.motion : {};
   // layout a|b|c (where the readout sits, alignment) × titleStyle classic|kicker|rule: same theme, different faces
   const lay = ['a', 'b', 'c'].includes(v.layout) ? v.layout : 'a', ts = ['classic', 'kicker', 'rule'].includes(v.titleStyle) ? v.titleStyle : 'classic';
-  const box = h('div', `ms-root ${VERT ? 'ms-vert' : 'ms-land'} ms-lay-${lay} ms-ts-${ts}`, root);
+  const box = h('div', `ms-root ${VERT ? 'ms-vert' : 'ms-land'} ms-lay-${lay} ms-ts-${ts}${ext.cls ? ' ' + ext.cls : ''}`, root);
   box.style.setProperty('--k', (Math.min(W, H) / 1080) + 'px');
   const hd = h('div', 'ms-head', box);
   const kick = v.kicker && ts === 'kicker' ? h('div', 'ms-kick', hd, rich(msStr(v.kicker, 40))) : null;
@@ -11133,7 +11894,7 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     let f = null;
     try {
       const S1 = steps[idx] || steps[0];
-      MS_Z = 1; scratch.innerHTML = draw(S1, S1, 1, 1, uid + 'f', 0, { p: 1, praw: 1, k: -1, t0: 0, t1: 0, d: 0, idle: 0, gt: 0, pay: 0, scratch: 1 });
+      MS_Z = 1; MS_DH = DH; scratch.innerHTML = draw(S1, S1, 1, 1, uid + 'f', 0, { p: 1, praw: 1, k: -1, t0: 0, t1: 0, d: 0, idle: 0, gt: 0, pay: 0, scratch: 1 });
       for (const c of ['--ms-hot', '--ms-v', '--ms-ok', '--ms-a', '--ms-no']) {
         const els = [...scratch.querySelectorAll(`rect[style*="${c})"],circle[style*="${c})"],path[style*="fill:var(${c})"]` + (c === '--ms-no' ? `,line[style*="${c})"]` : ''))].filter(e => !/opacity:0\.0/.test(e.getAttribute('style')));
         if (!els.length) continue;
@@ -11151,6 +11912,16 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     FC.set(idx, f); return f;
   };
   const st = h('div', 'ms-state', box), nt = h('div', 'ms-note', box);
+  // vertical: a long title / subtitle shrinks to stay on one line (title to 60 px, subtitle to 36 px at most), and the
+  // text under the stage keeps one height for the whole scene (its tallest step), so the stage never resizes mid-scene
+  // and is as tall as the frame allows
+  if (VERT) msFitVert(box, stage, [kick, ttl, sub], [[rd, 'read', 'readout'], [st, 'cap', 'caption'], [nt, 'note', 'note']], steps, v);
+  // the diagram's design height follows the stage's aspect (vertical), so the drawing fills the stage
+  const DH = VERT && stage.offsetWidth > 10 ? clamp(Math.round(MS_DW * stage.offsetHeight / stage.offsetWidth), 560, 1300) : MS_DH0;
+  MS_DH = DH;
+  for (const e of [svg, fx, scratch]) e.setAttribute('viewBox', `0 0 ${MS_DW} ${DH}`);
+  // a thin progress line above the title: how far through the whole short we are (vertical, on unless "progress": false)
+  const prog = VERT && v.progress !== false && TL && TL.total > 0 ? h('div', 'ms-prog', box, '<span></span>') : null;
 
   // frame 0 is the feed thumbnail: the first scene of a vertical short opens on the finished diagram ("where this ends"),
   // which is then UN-drawn and the opening state drawn on (DrawBorderThenFill). "teaser": false opts out.
@@ -11170,6 +11941,8 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
   const emph = mo.emphasis || 'circumscribe';
   return lt => {
     live(0, Math.max(.5, sc.dur || 4) + .5);   // always in gentle motion: every frame is drawn
+    MS_DH = DH;
+    if (prog) { const q = clamp((gt0 + lt) / TL.total); if (prog.__q !== q) { prog.__q = q; prog.firstChild.style.transform = `scaleX(${q.toFixed(4)})`; } }
     const c = clock(lt), S0 = steps[c.cur] || steps[0], Sp = steps[c.prev] || S0;
     // settle envelope: 1 while a step holds, 0 while one moves (idle motions fade out of the way of real changes)
     const s0 = c.k < 0 ? 0 : c.t0 + c.d, nextT = c.k + 1 < c.times.length ? c.times[c.k + 1] : Infinity;
@@ -11204,8 +11977,12 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     if (mo.camera === 'off') pull = 0;
     const fo = c.k >= 0 && lt < s0 ? fp : f;
     if (pull > 1e-4 && fo) {
-      const z = 1 + A * pull * (fo.all ? .7 : 1), cx = clamp(fo.x + fo.w / 2, C.x, C.x + C.w), cy = clamp(fo.y + fo.h / 2, C.y, C.y + C.h);
-      C = { x: cx - (cx - C.x) / z, y: cy - (cy - C.y) / z, w: C.w / z, h: C.h / z };
+      const lean = q => { const z = 1 + A * pull * q * (fo.all ? .7 : 1), cx = clamp(fo.x + fo.w / 2, C.x, C.x + C.w), cy = clamp(fo.y + fo.h / 2, C.y, C.y + C.h);
+        return { x: cx - (cx - C.x) / z, y: cy - (cy - C.y) / z, w: C.w / z, h: C.h / z }; };
+      // ext.keep: a box that must stay in frame (e.g. every node of a graph): the lean is cut back until it fits
+      const K = ext.keep ? ext.keep(v, S0) : null, fits = B => !K || (B.x <= K.x + .5 && B.y <= K.y + .5 && B.x + B.w >= K.x + K.w - .5 && B.y + B.h >= K.y + K.h - .5);
+      let q = 1, L = lean(1); while (q > 0 && !fits(L)) { q = Math.max(0, q - .125); L = lean(q); }
+      C = L;
     }
     MS_Z = MS_DW / C.w;
     const vbs = moViewBox(C); if (svg.__vb !== vbs) { svg.__vb = vbs; svg.setAttribute('viewBox', vbs); fx.setAttribute('viewBox', vbs); }
@@ -11220,7 +11997,7 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
       if (teaser && lt < iUn) ia = 1 - moSmooth(P(lt, iStart, iUn - iStart));
       else ia = P(lt, iUn, iDraw);
     }
-    if (out !== svg.__o || ia < 1 || svg.__ia < 1) { svg.__o = out; svg.innerHTML = out; svg.__ia = ia; if (ia < 1) moCreate(svg, ia, ext.create || {}); }
+    if (out !== svg.__o || ia < 1 || svg.__ia < 1) { svg.__o = out; svg.innerHTML = out; svg.__ia = ia; if (ia < 1) moCreate(svg, ia, (typeof ext.create === 'function' ? ext.create() : ext.create) || {}); }
     // emphasis layer: one Circumscribe after a step settles on something hot; the payoff gets Flash + FocusOn
     let e = '';
     if ((c.k >= 0 || stepless) && f && !f.all && emph !== 'none') {
@@ -11251,6 +12028,35 @@ function msFrame(root, v, sc, ctx, steps, draw, ext = {}) {
     mNt(S0.note || v.note || '', (c.k < 0 && intro) ? '' : (Sp.note || v.note || ''), c.k < 0 && intro ? P(lt, iUn + .4, .9) : q, c.k >= 0);
     if (wTitle.length) wTitle.forEach((w, i) => w(P(lt, .05 + i * .25, 1.0)));
   };
+}
+// vertical text fitting (build time, deterministic): a long title / subtitle shrinks to stay on one line; the text under
+// the stage keeps one height for the whole scene (its tallest step), so the stage never resizes mid-scene; and if the
+// stage would get less than 56 % of the frame height, every text block steps down together (to fixed floors: title 60,
+// subtitle 34, readout 38, state 46, note 28 px at 1080 wide) until it does.
+const MS_STAGE_MIN = .562;
+function msFitVert(box, stage, head, rows, steps, v) {
+  const k1 = Math.min(W, H) / 1080, fs = e => parseFloat(getComputedStyle(e).fontSize), setF = (e, x) => { e.style.fontSize = x.toFixed(2) + 'px'; };
+  const [kick, ttl, sub] = head;
+  const oneLine = (el, lo) => { if (!el || !el.textContent.trim()) return; let f = fs(el); while (el.offsetHeight >= f * 1.75 && f > lo * k1) { f = Math.max(lo * k1, f - 2 * k1); setF(el, f); } };
+  oneLine(ttl, 60); oneLine(sub, 34);
+  const fixRows = () => {
+    for (const [el, fld, vf] of rows) {
+      let mh = 0; el.style.minHeight = '0px';
+      for (const s of steps) { const t = s[fld] || v[vf] || ''; if (!t) continue; el.innerHTML = rich(msStr(t, 140)); mh = Math.max(mh, el.offsetHeight); }
+      el.innerHTML = ''; el.style.minHeight = '';
+      if (mh > 0) { box.style.setProperty('--ms-h-' + (fld), Math.ceil(mh) + 'px'); box.classList.add('ms-has-' + fld); }
+    }
+  };
+  fixRows();
+  // the text under the stage scales through --ms-ts (CSS: each block has its own floor); the morphs own those elements'
+  // style attributes, so their sizes are never set inline
+  const floor = [[kick, 26], [ttl, 60], [sub, 34]];
+  let ts = 1;
+  for (let n = 0; n < 14 && stage.offsetHeight < MS_STAGE_MIN * H; n++) {
+    for (const [el, lo] of floor) { if (!el) continue; const f = fs(el), g = Math.max(lo * k1, f * .95); if (g < f - .01) setF(el, g); }
+    ts *= .95; box.style.setProperty('--ms-ts', ts.toFixed(4));
+    fixRows();
+  }
 }
 let MS_Z = 1;   // current camera zoom (stroke widths thin a little as the camera moves in, so lines keep their weight)
 const msMk = (type, init, gen, apply, draw, ext) => (root, v, sc, ctx) => {
@@ -11489,7 +12295,7 @@ function msArrDraw(v, S0, s, sp, p, praw, uid, lt, c) {
   return o;
 }
 // init depends on the visual: wrap
-S.algo_array = (root, v, sc, ctx) => { const I = msArrInit(v); return msMk('algo_array', I, msArrGen, msArrApply, msArrDraw, { create: { ox: 0, oy: MS_DH / 2 } })(root, v, sc, ctx); };
+S.algo_array = (root, v, sc, ctx) => { const I = msArrInit(v); return msMk('algo_array', I, msArrGen, msArrApply, msArrDraw, { create: () => ({ ox: 0, oy: MS_DH / 2 }) })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // num_grid — a grid of numbers with mark / cross / circle / highlight passes (sieve, fizzbuzz, squares, pascal, dice, flips, multiples)
@@ -11666,13 +12472,13 @@ function msDescApply(s, d) { if (Array.isArray(d.pt)) s.pts.push([msNum(d.pt[0])
 function msDescGen(v, S) {
   const D = [], it = clamp(Math.round(v.iters ?? 12), 1, 80); let [x, y] = S.pts[0], vx = 0, vy = 0, L = msLoss(S, x, y);
   const lr = S.lr, mom = S.mom;
-  D.push({ cap: 'start anywhere on the hill', read: `loss = ${msF(L, 3)}\nstep 0`, note: `learning rate = ${msG(lr)}${mom ? `,  momentum = ${msG(mom)}` : ''}` });
+  D.push({ cap: 'start anywhere on the hill', read: `step 0 · loss = ${msF(L, 3)}`, note: `learning rate = ${msG(lr)}${mom ? `,  momentum = ${msG(mom)}` : ''}` });
   for (let k = 1; k <= it; k++) {
     const [gx, gy] = msGrad(S, x, y);
     vx = mom * vx - lr * gx; vy = mom * vy - lr * gy; x += vx; y += vy;
     const L2 = msLoss(S, x, y);
     const cap = k === 1 ? 'step against the gradient' : !Number.isFinite(L2) || L2 > 1e6 ? 'it blew up' : L2 > L * 1.001 ? `overshoot — loss went up` : L2 < 1e-3 ? 'settled at the bottom' : k === 2 ? 'look again, step again' : `loss ${msF(L, 3)} → ${msF(L2, 3)}`;
-    D.push({ g: k % 3 === 1 ? 1 : 0, pt: [x, y], cap, read: `loss = ${msF(L2, 3)}\nstep ${k}` });
+    D.push({ g: k % 3 === 1 ? 1 : 0, pt: [x, y], cap, read: `step ${k} · loss = ${msF(L2, 3)}` });
     L = L2; if (!Number.isFinite(L) || L > 1e6) break;
   }
   return D;
@@ -11724,8 +12530,8 @@ function msDescDraw(v, S0, s, sp, p, praw, uid, lt, c) {
   return o;
 }
 // the loss readout runs live while the ball rolls (a DecimalNumber tracking the ball)
-const msDescLive = (v, s, sp, p, c) => { const M = msDescCur(s, sp, c.praw); if (!M.moving) return null; const L = msLoss(s, M.pt[0], M.pt[1]); return `loss = ${msF(L, 3)}\nstep ${M.n - 1}`; };
-S.descent = (root, v, sc, ctx) => { const I = msDescInit(v); return msMk('descent', I, msDescGen, msDescApply, msDescDraw, { live: msDescLive, create: { oy: (VERT ? MS_DH * .35 : MS_DH / 2) } })(root, v, sc, ctx); };
+const msDescLive = (v, s, sp, p, c) => { const M = msDescCur(s, sp, c.praw); if (!M.moving) return null; const L = msLoss(s, M.pt[0], M.pt[1]); return `step ${M.n - 1} · loss = ${msF(L, 3)}`; };
+S.descent = (root, v, sc, ctx) => { const I = msDescInit(v); return msMk('descent', I, msDescGen, msDescApply, msDescDraw, { live: msDescLive, create: () => ({ oy: (VERT ? MS_DH * .35 : MS_DH / 2) }) })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // linmap — the plane's grid and basis vectors moving under a 2×2 matrix
@@ -11850,7 +12656,7 @@ function msCircDraw(v, S0, s, sp, p, praw, uid, lt, ck) {
   return o;
 }
 // cos θ and sin θ update every frame while the point sweeps
-S.circle_fn = (root, v, sc, ctx) => { const I = msCircInit(v); return msMk('circle_fn', I, msCircGen, msCircApply, msCircDraw, { live: (v_, s, sp, p) => { if (s.th === sp.th) return null; const th = lerp(sp.th, s.th, p); return v_.formula === 'euler' ? `$e^{i\\theta} = \\cos\\theta + i\\sin\\theta$\nθ = ${msF(th, 3)}` : `cos θ = ${msF(Math.cos(th), 3)}   sin θ = ${msF(Math.sin(th), 3)}`; }, create: { oy: MS_DH * .5, ox: v.wave ? 248 : MS_DW / 2 } })(root, v, sc, ctx); };
+S.circle_fn = (root, v, sc, ctx) => { const I = msCircInit(v); return msMk('circle_fn', I, msCircGen, msCircApply, msCircDraw, { live: (v_, s, sp, p) => { if (s.th === sp.th) return null; const th = lerp(sp.th, s.th, p); return v_.formula === 'euler' ? `$e^{i\\theta} = \\cos\\theta + i\\sin\\theta$\nθ = ${msF(th, 3)}` : `cos θ = ${msF(Math.cos(th), 3)}   sin θ = ${msF(Math.sin(th), 3)}`; }, create: () => ({ oy: MS_DH * .5, ox: v.wave ? 248 : MS_DW / 2 }) })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // buckets — a hash table with separate chaining: keys hash, fly to their bucket, collide, chain; lookups walk a chain
@@ -12042,10 +12848,13 @@ function msGraphGen(v) {
   } else D.push({ cap: `unknown algo "${msStr(algo, 16)}"` });
   return D;
 }
+// node centre in diagram units: x across the width, y down the height with room above the top row for distance labels
+const msGraphR = G => G.nodes.length > 10 ? 40 : 48;
+function msGraphXY(G, nd) { const r = msGraphR(G), pad = r + 22, top = pad + 60; return [pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100, top + (MS_DH - top - pad) * clamp(+nd.y, 0, 100) / 100]; }
 function msGraphDraw(v, S0, s, sp, p, praw, uid, lt, c) {
-  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = n > 10 ? 40 : 48, pad = r + 22; let o = '';
+  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = msGraphR(G); let o = '';
   const idle = c.idle || 0, gt = c.gt || 0;
-  const P_ = {}; G.nodes.forEach(nd => P_[nd.id] = [pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100, pad + 10 + (MS_DH - 2 * pad - 10) * clamp(+nd.y, 0, 100) / 100]);
+  const P_ = {}; G.nodes.forEach(nd => P_[nd.id] = msGraphXY(G, nd));
   const ecol = { tree: 'a', try: 'hot', path: 'ok' };
   // edges that change role in this step draw on one after another (the frontier spreads as a wave)
   const fresh = G.edges.map(([a, b]) => G.key(a, b)).filter(k => (s.er[k] || '') && (s.er[k] || '') !== (sp.er[k] || ''));
@@ -12092,14 +12901,15 @@ function msGraphDraw(v, S0, s, sp, p, praw, uid, lt, c) {
   });
   return o;
 }
-// the camera leans toward the walk's active region (current node + its frontier), at most 1.25×
-const msGraphCam = (v, s) => {
-  const G = v.__g || (v.__g = msGraph(v)), n = G.nodes.length, r = n > 10 ? 40 : 48, pad = r + 22, act = G.nodes.filter(nd => /cur|front/.test(s.nr[nd.id] || ''));
-  if (!act.length || act.length === n) return null;
-  const xs = act.map(nd => pad + (MS_DW - 2 * pad) * clamp(+nd.x, 0, 100) / 100), ys = act.map(nd => pad + 10 + (MS_DH - 2 * pad - 10) * clamp(+nd.y, 0, 100) / 100);
-  const x0 = Math.min(...xs) - r * 3, y0 = Math.min(...ys) - r * 3; return { x: x0, y: y0, w: Math.max(...xs) + r * 3 - x0, h: Math.max(...ys) + r * 3 - y0 };
+// the camera never crops the graph: every node, its ring and the distance label above it stay in frame (the whole graph
+// is the focus; the idle lean toward the current node is cut back so nothing leaves the frame)
+const msGraphKeep = v => {
+  const G = v.__g || (v.__g = msGraph(v)), r = msGraphR(G), P = G.nodes.map(nd => msGraphXY(G, nd));
+  if (!P.length) return null;
+  const xs = P.map(q => q[0]), ys = P.map(q => q[1]), x0 = Math.min(...xs) - r - 16, y0 = Math.min(...ys) - r - 64;
+  return { x: x0, y: y0, w: Math.max(...xs) + r + 16 - x0, h: Math.max(...ys) + r + 16 - y0 };
 };
-S.graph_walk = (root, v, sc, ctx) => { const I = msGraphInit(v); return msMk('graph_walk', I, msGraphGen, msGraphApply, msGraphDraw, { cam: msGraphCam, zmax: 1.25 })(root, v, sc, ctx); };
+S.graph_walk = (root, v, sc, ctx) => { const I = msGraphInit(v); return msMk('graph_walk', I, msGraphGen, msGraphApply, msGraphDraw, { keep: msGraphKeep, zmax: 1.25 })(root, v, sc, ctx); };
 
 // =====================================================================================================
 // fn_plot — a function curve with a moving point and tangent / Riemann area / secant → tangent / Newton's method
@@ -12196,7 +13006,7 @@ const msPlotLive = (v, s, sp, p) => {
   const f = v.__f || (v.__f = compileFn(String(v.fn ?? 'x^2'), [])), fx = x => { try { return f(x, {}); } catch (e) { return NaN; } }, x = lerp(sp.x, s.x, p);
   return s.mode === 'tangent' ? `x = ${msF(x, 2)}   slope = ${msF((fx(x + 1e-5) - fx(x - 1e-5)) / 2e-5, 3)}` : `x = ${msF(x, 2)}   f(x) = ${msF(fx(x), 3)}`;
 };
-S.fn_plot = (root, v, sc, ctx) => { const I = msPlotInit(v); return msMk('fn_plot', I, msPlotGen, msPlotApply, msPlotDraw, { live: msPlotLive, create: { ox: 84, oy: MS_DH - 62 }, zmax: 2.2,
+S.fn_plot = (root, v, sc, ctx) => { const I = msPlotInit(v); return msMk('fn_plot', I, msPlotGen, msPlotApply, msPlotDraw, { live: msPlotLive, create: () => ({ ox: 84, oy: MS_DH - 62 }), zmax: 2.2,
   // Newton: the camera closes in on the root as the guesses converge
   cam: (v_, st) => { if (st.mode !== 'newton') return null; const [x0, x1] = st.X, [y0, y1] = st.Y, m = { l: 84, r: 24, t: 64, b: 62 }, X = x => m.l + (MS_DW - m.l - m.r) * (x - x0) / (x1 - x0), Y = y => MS_DH - m.b - (MS_DH - m.t - m.b) * (y - y0) / (y1 - y0);
     const f = v_.__f || (v_.__f = compileFn(String(v_.fn ?? 'x^2'), [])); let y; try { y = f(st.x, {}); } catch (e) { y = 0; } if (!Number.isFinite(y)) return null;
@@ -12641,21 +13451,10 @@ function m3Mk(type, T) {
       delete v.span;
     }
     let job = null;
-    const upd = msFrame(root, v, sc, ctx, steps, (s, sp, p, praw, uid, lt, c) => { if (!c.scratch) job = { s, sp, p, praw, lt, c }; return ''; }, { live: T.live ? (v_, s, sp, p, c) => T.live(v, I, s, sp, p, c) : undefined });
-    const box = root.querySelector('.ms-root'); box.classList.add('m3-root', 'm3-' + type);
-    // vertical: a long title shrinks (to 60 px at most) to stay on one line, so the stage keeps its height
-    const ttl = VERT && box.querySelector('.ms-title');
-    if (ttl && ttl.textContent.trim()) { const cs = getComputedStyle(ttl), f0 = parseFloat(cs.fontSize), k1 = f0 / 76; let fs = f0;
-      const one = () => ttl.getClientRects().length && ttl.offsetHeight < fs * 1.7;
-      while (!one() && fs > 60 * k1) { fs = Math.max(60 * k1, fs - 2 * k1); ttl.style.fontSize = fs.toFixed(2) + 'px'; } }
-    // the text under the stage keeps one height for the whole scene (its tallest step), so the stage never resizes
-    for (const [cls, fld, vf] of [['ms-read', 'read', 'readout'], ['ms-state', 'cap', 'caption'], ['ms-note', 'note', 'note']]) {
-      const el = box.querySelector('.' + cls); if (!el) continue;
-      let mh = 0; const keep = el.innerHTML;
-      for (const s of steps) { const t = s[fld] || v[vf] || ''; if (!t) continue; el.innerHTML = rich(msStr(t, 140)); mh = Math.max(mh, el.offsetHeight); }
-      el.innerHTML = keep;
-      if (mh > 0) { box.style.setProperty('--m3-' + fld, Math.ceil(mh) + 'px'); box.classList.add('m3-has-' + fld); }
-    }
+    const upd = msFrame(root, v, sc, ctx, steps, (s, sp, p, praw, uid, lt, c) => { if (!c.scratch) job = { s, sp, p, praw, lt, c }; return ''; }, { live: T.live ? (v_, s, sp, p, c) => T.live(v, I, s, sp, p, c) : undefined, cls: 'm3-root m3-' + type });
+    const box = root.querySelector('.ms-root');
+    // (msFrame fits a long title to one line and gives the text under the stage one height for the whole scene, so the
+    // stage never resizes mid-scene)
     const camEl = root.querySelector('.ms-cam');
     const cv = document.createElement('canvas'); cv.className = 'm3-cv'; camEl.insertBefore(cv, camEl.firstChild);
     const lab = svgEl('svg', { class: 'm3-lab' }, camEl);
@@ -12696,8 +13495,8 @@ function m3Mk(type, T) {
       };
       let K = (teaser && c.k < 0 && lt < iUn) ? keyOf(hero) : camAt(c.k, 0);
       const gt = c.gt || 0;
-      const sway = orbit === 'off' ? 0 : orbit === 'spin' ? rate * gt : (K.sway ?? 13) * rate * Math.sin(2 * Math.PI * gt / 26);
-      K = { ...K, az: K.az + sway, el: K.el + (orbit === 'off' ? 0 : 2.2 * Math.sin(2 * Math.PI * gt / 37 + 1)) };
+      const sway = orbit === 'off' ? 0 : orbit === 'spin' ? rate * gt : (K.sway ?? 13) * rate * Math.sin(2 * Math.PI * gt / 20);   // a full sway every 20 s: a held picture still visibly turns
+      K = { ...K, az: K.az + sway, el: K.el + (orbit === 'off' ? 0 : 3 * Math.sin(2 * Math.PI * gt / 29 + 1)) };
       if (ia < 1) K.zoom = (K.zoom || 1) / (1 + .12 * (1 - moSmooth(ia)));   // a slow dolly in while it draws on
       const pose = m3Pose(K, w / hgt);
       const cam = R.cam; cam.fov = pose.fov; cam.aspect = w / hgt; cam.position.set(...pose.pos); cam.up.set(0, 0, 1); cam.lookAt(...pose.tgt);
@@ -12843,7 +13642,8 @@ function m3SurfInit(v) {
     m3Hide(o, 'path', path);
     return o;
   });
-  const I = { fn: name, R, H: Hh, disc, fmin, fmax, minAt: at, it: runs.map(() => 0), on: runs.map(() => 1), grad: 0, focus: 0, multi: runs.length > 1 };
+  const multi = runs.length > 1, seq = multi && (v.sequence === true || v.play === 'sequence');
+  const I = { fn: name, R, H: Hh, disc, fmin, fmax, minAt: at, it: runs.map(() => 0), on: runs.map((_, i) => seq && i > 0 ? 0 : 1), grad: 0, focus: 0, multi, seq };
   m3Hide(I, 'F', F); m3Hide(I, 'P', P); m3Hide(I, 'runs', runs); m3Hide(I, 'inside', inside);
   return I;
 }
@@ -12853,7 +13653,7 @@ const m3SurfAt = (I, x, y) => [x, y, m3SurfZ(I, I.F.f(I.P, x, y))];
 function m3SurfApply(s, d, i, I) {
   const n = s.it.length;
   if (d.it !== undefined) { const a = asArr(d.it); s.it = s.it.map((x, r) => clamp(Math.round(m3n(a.length > 1 ? a[r] : a[0], x, 0, 120)), 0, I.runs[r].n)); }
-  if (d.on !== undefined) { const a = asArr(d.on); s.on = s.on.map((x, r) => a[Math.min(r, a.length - 1)] ? 1 : 0); }
+  if (d.on !== undefined) { const a = asArr(d.on); s.on = s.on.map((x, r) => { const q = a[Math.min(r, a.length - 1)]; return q === true ? 1 : typeof q === 'number' ? m3n(q, 0, 0, 1) : q ? 1 : 0; }); }   // 0 hidden, (0, 1) dimmed, 1 shown
   if (d.grad !== undefined) s.grad = m3i(d.grad, 0, 0, 2);
   if (d.focus !== undefined) s.focus = d.focus ? 1 : 0;
   void n; return s;
@@ -12877,6 +13677,36 @@ function m3SurfGen(v, I) {
     }
     const outc = { minimum: 'settled at the bottom', local: 'stuck in a local minimum', saddle: 'stalled at the saddle', diverged: 'it diverged', moving: 'still rolling downhill' }[R0.out];
     D.push({ g: 1, focus: R0.out === 'diverged' ? 0 : 1, cap: outc, note: R0.out === 'local' ? 'a valley, but not the deepest one' : R0.out === 'minimum' ? `${R0.n} steps` : undefined });
+  } else if (I.seq) {
+    // one run at a time (a step-size comparison told in order): each run is introduced by its role and its label, plays
+    // its iterations while the earlier runs stay dimmed on the surface, and ends on its outcome; the last step shows all
+    const names = runs.map(r => r.lab), n = runs.length, DIM = .3;
+    const role = runs.map(r => ({ moving: 'too small', minimum: 'about right', diverged: 'too large', local: 'stuck', saddle: 'stalls' })[r.out]);
+    const its = runs.map(() => 0), ons = runs.map((_, i) => i === 0 ? 1 : 0);
+    const rd = (r, it) => `${names[r]} · loss = ${m3L(m3SurfLoss(I, r, it))}`;
+    D.push({ cap: `same start, ${n} step sizes`, read: names.join(' · '), on: ons.slice(), it: its.slice() });
+    // while the setup is narrated: the slope at the shared start (every run's first step follows it)
+    D.push({ g: 1, grad: 1, on: ons.slice(), it: its.slice(), cap: 'the slope here sets every first step' });
+    runs.forEach((run, r) => {
+      for (let q = 0; q < r; q++) ons[q] = DIM;
+      ons[r] = 1;
+      D.push({ g: 1, grad: 0, on: ons.slice(), it: its.slice(), cap: `${role[r]}: ${names[r]}`, read: rd(r, 0) });
+      // its iterations: one hop per step while that is the story (a crawl, an overshoot, a blow-up: every hop is seen and
+      // the motion fills the narration), in growing chunks for a run that settles
+      const cuts = (run.out === 'minimum' ? [1, 2, 3, 4, 6, 9, 14, 20, 30, 45, 60, 90, 120] : Array.from({ length: Math.min(run.n, 40) }, (_, q) => q + 1)).filter(x => x < run.n).concat([run.n]);
+      let a = 0;
+      cuts.forEach((b, j) => {
+        const l0 = m3SurfLoss(I, r, a), l1 = m3SurfLoss(I, r, b);
+        const cap = run.div && b === run.n ? 'it blew up: off the surface' : l1 > l0 * 1.001 ? 'overshoots: the loss went up' : run.out === 'moving' ? (j === 0 ? 'one tiny step' : 'still crawling') : `loss ${m3L(l0)} → ${m3L(l1)}`;
+        its[r] = b; D.push({ g: j === 0 ? 1 : 0, on: ons.slice(), it: its.slice(), cap, read: rd(r, b) });
+        a = b;
+      });
+      const word = { minimum: 'reaches the bottom', local: 'gets stuck', saddle: 'stalls', diverged: 'blows up', moving: `crawls: ${run.n} steps, still far` }[run.out];
+      D.push({ g: 1, on: ons.slice(), it: its.slice(), cap: `${names[r]} ${word}`, read: rd(r, run.n) });
+    });
+    const best = runs.filter(r => r.out === 'minimum');
+    D.push({ g: 1, focus: runs.some(r => r.div) ? 0 : 1, on: runs.map(() => 1), it: its.slice(), cap: best.length === 1 ? `only ${best[0].lab} lands` : 'same surface, different fates',
+      read: names.join(' · ') });
   } else {
     const names = runs.map(r => r.lab);
     const L0 = i => m3L(m3SurfLoss(I, i, 0));
@@ -13034,6 +13864,10 @@ function m3SurfDraw(X) {
       m3Poly(B.lines, pts, cf, 7, 1);
       m3Poly(B.glow, pts, i => m3A(rc, .2 * on * Math.pow(i / (n - 1), 2)), 26, 1);
       if (fl) m3Poly(B.lines, flr, m3A(m3Mix(bg, rc, .55 * on)), 3, 1, { dash: R * .05 });
+      // while a step holds: a bright pulse retraces the path from the start to the ball
+      const hq = c.scratch || U.moving ? 0 : idle * on;
+      if (hq > .01 && n > 12) { const ph = ((c.gt || 0) / 2.4) % 1, h = Math.round(moSmooth(clamp(ph / .85)) * (n - 1)), fo = hq * Math.sin(Math.PI * clamp(ph / .95));
+        if (fo > .02) m3Poly(B.glow, pts.slice(Math.max(0, h - 10), h + 1), i => m3A(rc, .7 * fo * (i + 1) / 11), 30, 1); }
     }
     for (let i = 1; i <= Math.min(i0, run.n); i++) { const q = run.path[i]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift * .35; m3Dot(B.dots, P0, 0, m3A(m3Mix(bg, rc, .85 * on)), 1, 8.5); }
     const gone = run.exit ? clamp((u - (run.n - .4)) / .4) : 0, onB = on * (1 - gone);
@@ -13051,6 +13885,28 @@ function m3SurfDraw(X) {
       if (fade > 0 && V3.len(V3.sub(B0, A0)) > 1e-3) m3Arrow(B.top, A0, V3.lerp(A0, B0, g), m3A(m3Mix(bg, rc, fade)), 6);
     }
   });
+  // ---- while a step holds (one run): the level set through the ball, and a ring rising from the bottom up to it —
+  // every point on that ring has the ball's loss, so "height is the loss" keeps moving on screen ----
+  const r0 = I.runs[0], hold = idle * (c.scratch ? 0 : 1);
+  if (hold > .01 && I.runs.length === 1 && r0 && lerp(sp.on[0], s.on[0], p) > .5) {
+    const U = m3SurfU(s, sp, praw, 0);
+    if (!U.moving) {
+      if (!I._lv) { const N = 44, xs = i => -R + 2 * R * i / N, val = []; let zmin = Infinity;
+        for (let i = 0; i <= N; i++) { val.push([]); for (let j = 0; j <= N; j++) { const z = I.inside(xs(i), xs(j)) ? m3SurfZ(I, F.f(P, xs(i), xs(j))) : NaN; val[i].push(z); if (z < zmin) zmin = z; } }
+        m3Hide(I, '_lv', { N, xs, val, zmin }); }
+      const G = I._lv, q = r0.path[Math.min(r0.n, Math.round(U.u))], zb = m3SurfZ(I, F.f(P, q[0], q[1])), rc = col(r0.col);
+      const ring = (lev, cc, w) => { for (let i = 0; i < G.N; i++) for (let j = 0; j < G.N; j++) {
+        const v4 = [G.val[i][j], G.val[i + 1][j], G.val[i + 1][j + 1], G.val[i][j + 1]]; if (v4.some(x => !Number.isFinite(x))) continue;
+        const P4 = [[G.xs(i), G.xs(j)], [G.xs(i + 1), G.xs(j)], [G.xs(i + 1), G.xs(j + 1)], [G.xs(i), G.xs(j + 1)]], cut = [];
+        for (let e = 0; e < 4; e++) { const a = v4[e], b = v4[(e + 1) % 4]; if ((a < lev) !== (b < lev)) { const t = (lev - a) / (b - a); cut.push([lerp(P4[e][0], P4[(e + 1) % 4][0], t), lerp(P4[e][1], P4[(e + 1) % 4][1], t), lev + lift * .2]); } }
+        for (let e = 0; e + 1 < cut.length; e += 2) m3Seg(B.lines, cut[e], cut[e + 1], cc, w); } };
+      if (zb - G.zmin > H * .04) {
+        ring(zb, m3A(m3Mix(bg, rc, .55 * hold)), 2.4);
+        const ph = ((c.gt || 0) / 2.6) % 1, fo = hold * Math.sin(Math.PI * clamp(ph * 1.15));
+        if (fo > .02) ring(lerp(G.zmin + H * .01, zb, moSmooth(clamp(ph * 1.15))), m3A(m3Mix(bg, rc, .8 * fo)), 3);
+      }
+    }
+  }
   // ---- the gradient at the ball: ∇L uphill (coral) and −∇L downhill (amber), in the tangent plane ----
   const gq = Math.max(lerp(sp.grad ? 1 : 0, s.grad ? 1 : 0, p), 0) * (s.grad === 1 || (sp.grad === 1 && p < 1) ? 1 : 0);
   if (gq > .01 && I.runs[0]) {
@@ -13075,6 +13931,7 @@ function m3SurfLive(v, I, s, sp, p, c) {
   const moving = s.it.some((x, r) => x !== sp.it[r]); if (!moving) return null;
   const val = r => { const U = m3SurfU(s, sp, c.praw, r), q = m3SurfPos(I, r, U.u, 0); return Math.max(0, I.F.f(I.P, q[0], q[1]) - I.fmin); };
   if (!I.multi) return `step ${s.it[0]} · loss = ${m3L(val(0))}`;
+  if (I.seq) { const r = s.it.findIndex((x, i) => x !== sp.it[i]); return `${I.runs[r].lab} · loss = ${m3L(val(r))}`; }
   return I.runs.map((r, i) => `${r.lab}: ${m3L(val(i))}`).join(' · ');
 }
 M3_DEFS.surface3d = { init: m3SurfInit, gen: m3SurfGen, apply: m3SurfApply, draw: m3SurfDraw, live: m3SurfLive, key: m3SurfKey, occ: m3SurfOcc,
@@ -13137,7 +13994,7 @@ function m3VecInit(v) {
   if (mode === 'transform' || mode === 'eigen') for (const c of [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 1]]) ext.push(...M3x.ap(Mn, c).map(Math.abs));
   if (mode === 'cross') ext.push(...cr.map(Math.abs));
   const Lx = clamp(Math.max(...ext) * 1.08, mode === 'transform' || mode === 'eigen' ? 2.2 : 2.5, 12);
-  const I = { mode, t: 0, on: vecs.map(() => 0), basis: 0, cube: 0, span: 0, cross: 0, proj: 0, eig: 0, guide: 0, sum: 0 };
+  const I = { mode, t: 0, on: vecs.map(() => 0), basis: 0, cube: 0, span: 0, cross: 0, proj: 0, eig: 0, guide: 0, sum: 0, area: 0 };
   m3Hide(I, 'vecs', vecs); m3Hide(I, 'M', Mn); m3Hide(I, 'det', det); m3Hide(I, 'eigs', eig); m3Hide(I, 'Lx', Lx);
   m3Hide(I, 'cr', cr); m3Hide(I, 'pr', pr); m3Hide(I, 'area', nrm); m3Hide(I, 'inPlane', vecs[2] ? w3 < .05 * Math.max(1, V3.len(vecs[2].v)) : null);
   return I;
@@ -13146,7 +14003,7 @@ function m3VecApply(s, d, i, I) {
   const n = I.vecs.length;
   if (d.on !== undefined) { if (Array.isArray(d.on)) s.on = s.on.map((x, k) => d.on[k] ? 1 : 0); else { const m = m3i(d.on, 0, 0, n); s.on = s.on.map((x, k) => k < m ? 1 : 0); } }
   if (d.t !== undefined) s.t = m3n(d.t, 0, 0, 1);
-  for (const k of ['basis', 'cube', 'span', 'cross', 'proj', 'eig', 'guide', 'sum']) if (d[k] !== undefined) s[k] = m3i(d[k], 0, 0, 2);
+  for (const k of ['basis', 'cube', 'span', 'cross', 'proj', 'eig', 'guide', 'sum', 'area']) if (d[k] !== undefined) s[k] = m3i(d[k], 0, 0, 2);
   return s;
 }
 function m3VecGen(v, I) {
@@ -13184,7 +14041,7 @@ function m3VecGen(v, I) {
       D.push({ g: 1, on: 2, cap: `two arrows ${L(0)} and ${L(1)}`, read: `${L(0)} = ${m3Vec(V[0].v)}\n${L(1)} = ${m3Vec(V[1] ? V[1].v : [0, 1, 0])}` });
       D.push({ g: 1, cross: 1, cap: 'they span a parallelogram' });
       D.push({ g: 1, cross: 2, long: 1, cap: 'the cross product stands perpendicular to both', read: `${L(0)} × ${L(1)} = ${m3Vec(I.cr)}` });
-      D.push({ g: 1, cap: 'its length is the area', read: `|${L(0)} × ${L(1)}| = ${m3Num(I.area)}` });
+      D.push({ g: 1, area: 1, cap: 'its length is the area', read: `|${L(0)} × ${L(1)}| = ${m3Num(I.area)}` });
       break;
     case 'project':
       D.push({ g: 1, on: 2, cap: `two arrows ${L(0)} and ${L(1)}`, read: `${L(0)} = ${m3Vec(V[0].v)}\n${L(1)} = ${m3Vec(V[1] ? V[1].v : [0, 1, 0])}` });
@@ -13195,16 +14052,19 @@ function m3VecGen(v, I) {
   }
   return D;
 }
+const M3_XAX = .62;   // cross mode: axis length (× the picture's reach)
 function m3VecKey(v, I, s) {
   const Lx = I.Lx, Mt = M3x.lerp(M3x.I(), I.M, s.t), pts = [], moved = I.mode === 'transform' || I.mode === 'eigen';
   // the axes' reach (a tighter frame when a matrix acts: the cube, the arrows and the eigen-lines are the subject)
-  const ax = moved ? .82 : 1.02, an = moved ? .45 : .4;
+  // cross: the two arrows, their parallelogram and a × b are the subject; the axes are drawn short so the arrows fill the stage
+  const cx = I.mode === 'cross', ax = moved ? .82 : cx ? M3_XAX : 1.02, an = moved ? .45 : cx ? .12 : .4;
   for (let i = 0; i < 3; i++) { const e = [0, 0, 0]; e[i] = Lx * ax; pts.push(e); const n = [0, 0, 0]; n[i] = -Lx * an; pts.push(n); }
+  if (cx && s.cross && I.vecs[1]) pts.push(V3.add(I.vecs[0].v, I.vecs[1].v));
   I.vecs.forEach((q, i) => { if (s.on[i]) pts.push(M3x.ap(Mt, q.v)); });
   if (s.cube || s.basis) for (let i = 0; i < 8; i++) pts.push(M3x.ap(Mt, [i & 1, i & 2 ? 1 : 0, i & 4 ? 1 : 0]));
   if (s.cross > 1) pts.push(I.cr);
   if (s.eig) I.eigs.forEach(e => pts.push(M3x.ap(Mt, V3.mul(e.v, M3_EIGL)), V3.mul(e.v, Lx * .95)));
-  return { az: m3n(v.az, I.mode === 'eigen' ? -20 : -52, -360, 360), el: m3n(v.el, I.mode === 'eigen' ? 28 : 26, -10, 80), pts, sway: 12, mx: .92, my: .9 };
+  return { az: m3n(v.az, I.mode === 'eigen' ? -20 : -52, -360, 360), el: m3n(v.el, I.mode === 'eigen' ? 28 : cx ? 32 : 26, -10, 80), pts, sway: 12, mx: cx ? .86 : .92, my: cx ? .86 : .9 };
 }
 function m3VecDraw(X) {
   const { I, s, sp, p, ia, B, L, col, bg } = X, Lx = I.Lx, V = I.vecs;
@@ -13223,7 +14083,8 @@ function m3VecDraw(X) {
     // the vertical lattice lines through the grid's middle rows, so depth moves too
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m3Poly(B.lines, [ap([x, y, -1]), ap([x, y, 2])], m3A(m3Mix(bg, col('a'), .35)), 1.2, ia);
   }
-  m3Axes(X, Lx, { neg: moved ? .7 : .4, names: asArr(X.v.names).slice(0, 3).map(x => msStr(x, 6)).concat(['x', 'y', 'z']).slice(0, 3) });
+  const cx = I.mode === 'cross', aw = cx ? 10 : 7, lsz = cx ? 60 : undefined;
+  m3Axes(X, cx ? Lx * M3_XAX : Lx, { neg: moved ? .7 : cx ? .12 / M3_XAX : .4, names: asArr(X.v.names).slice(0, 3).map(x => msStr(x, 6)).concat(['x', 'y', 'z']).slice(0, 3) });
   // basis arrows î ĵ k̂ (green, coral, blue) and the unit cube (amber; its volume is the determinant)
   const fb = fade('basis');
   if (fb > .01) [['ok', 'î'], ['no', 'ĵ'], ['a', 'k̂']].forEach(([r, nm], i) => { const e = [0, 0, 0]; e[i] = 1; const tip = ap(e); m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fb)), m3A(m3Mix(bg, col(r), fb)), 6.4); L.add(tip, nm, { c: r, dy: -30, op: fb, pri: 5 }); });
@@ -13258,13 +14119,31 @@ function m3VecDraw(X) {
   const fx = fade('cross'), fx2 = lerp(sp.cross > 1 ? 1 : 0, s.cross > 1 ? 1 : 0, p);
   if (fx > .01 && V[1]) {
     const a = V[0].v, b = V[1].v, ab = V3.add(a, b), hc = col('hot');
-    m3Quad(B.glass, [0, 0, 0], V3.mul(a, 1), V3.lerp(a, ab, fx), V3.mul(b, fx), m3A(hc, .2 * fx));
+    m3Quad(B.glass, [0, 0, 0], V3.mul(a, 1), V3.lerp(a, ab, fx), V3.mul(b, fx), m3A(hc, .24 * fx));
     m3Poly(B.lines, [a, V3.lerp(a, ab, fx)], m3A(m3Mix(bg, hc, .7 * fx)), 1.6, 1, { dash: Lx * .03 }); m3Poly(B.lines, [b, V3.lerp(b, ab, fx)], m3A(m3Mix(bg, hc, .7 * fx)), 1.6, 1, { dash: Lx * .03 });
-    if (fx2 > .01) { const c = I.cr, vc = col('v'); m3Arrow(B.top, [0, 0, 0], V3.mul(c, moSmooth(fx2)), m3A(m3Mix(bg, vc, fx2)), 7);
-      L.add(c, `${V[0].lab} × ${V[1].lab}`, { c: 'v', dy: -36, op: fx2, pri: 5 });
+    // while the parallelogram step holds: b slides along a and sweeps out the area, again and again
+    const c1 = X.c || {}, sw = s.cross === 1 && !c1.scratch ? (c1.idle || 0) * fx : 0;
+    if (sw > .01) { const ph = ((c1.gt || 0) / 2.6) % 1, t = moSmooth(clamp(ph / .8)), fo = sw * (1 - clamp((ph - .85) / .15)), o = V3.mul(a, t);
+      m3Quad(B.glass, [0, 0, 0], o, V3.add(o, b), b, m3A(hc, .2 * fo)); m3Seg(B.lines, o, V3.add(o, b), m3A(m3Mix(bg, col('ok'), .8 * fo)), 4); }
+    if (fx2 > .01) { const c = I.cr, vc = col('v'); m3Arrow(B.top, [0, 0, 0], V3.mul(c, moSmooth(fx2)), m3A(m3Mix(bg, vc, fx2)), aw);
+      L.add(c, `${V[0].lab} × ${V[1].lab}`, { c: 'v', dy: -40, op: fx2, pri: 5, size: lsz });
       // right-angle ticks at the origin
       const e1 = V3.mul(V3.norm(c), Lx * .07), ea = V3.mul(V3.norm(a), Lx * .07), eb = V3.mul(V3.norm(b), Lx * .07), wc = m3A(m3Mix(bg, vc, .8 * fx2));
-      m3Poly(B.lines, [ea, V3.add(ea, e1), e1], wc, 1.5, 1); m3Poly(B.lines, [eb, V3.add(eb, e1), e1], wc, 1.5, 1); }
+      m3Poly(B.lines, [ea, V3.add(ea, e1), e1], wc, 1.5, 1); m3Poly(B.lines, [eb, V3.add(eb, e1), e1], wc, 1.5, 1);
+      // while a step holds: the right-hand turn from a toward b, swept again and again around a × b
+      const c0 = X.c || {}, idle = c0.scratch ? 0 : (c0.idle || 0) * fx2;
+      if (idle > .01) {
+        const u = V3.norm(a), w = V3.norm(V3.sub(b, V3.mul(u, V3.dot(b, u)))), th = Math.atan2(V3.dot(b, w), V3.dot(b, u));
+        const r = Math.min(V3.len(a), V3.len(b)) * .5, ph = ((c0.gt || 0) / 2.4) % 1, q = moSmooth(clamp(ph / .7)), fo = idle * (1 - clamp((ph - .8) / .2));
+        const P = t => V3.add(V3.mul(u, r * Math.cos(t)), V3.mul(w, r * Math.sin(t))), arc = [];
+        for (let k = 0; k <= 24; k++) arc.push(P(th * (.08 + .84 * q) * k / 24));
+        if (fo > .01 && q > .05) { const ac = m3A(m3Mix(bg, vc, .85 * fo)), e = arc[24], d = V3.norm(V3.sub(e, arc[22])); m3Poly(B.top, arc, ac, 5, 1); m3Arrow(B.top, V3.sub(e, V3.mul(d, r * .22)), e, ac, 7); }
+      } }
+    // its length is the area: the number sits on the parallelogram, which breathes while the step holds
+    const fa = fade('area');
+    if (fa > .01) { const c0 = X.c || {}, br = c0.scratch ? 0 : .07 * (c0.idle || 0) * Math.sin(2 * Math.PI * (c0.gt || 0) / 1.8);
+      m3Quad(B.glass, [0, 0, 0], a, ab, b, m3A(hc, Math.max(0, (.14 + br) * fa)));
+      L.add(V3.mul(ab, .5), `area ${m3Num(I.area)}`, { c: 'hot', op: fa, pri: 6, size: lsz }); }
   }
   // projection of b onto a: a drop line, the shadow arrow, a right-angle tick
   const fp = fade('proj'), fp2 = lerp(sp.proj > 1 ? 1 : 0, s.proj > 1 ? 1 : 0, p);
@@ -13279,9 +14158,9 @@ function m3VecDraw(X) {
   V.forEach((q, i) => {
     const f = lerp(sp.on[i], s.on[i], p) * clamp(ia * 1.5 - .4); if (f <= .01) return;
     const tip = ap(q.v), c = col(q.col);
-    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(f)), m3A(m3Mix(bg, c, f)), 7);
+    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(f)), m3A(m3Mix(bg, c, f)), aw);
     m3Dot(B.halo, tip, Lx * .03, m3A(c, .35 * f), 3);
-    if (q.lab) L.add(tip, q.lab, { c: q.col, dy: -36, dx: 10, op: f, pri: 6 - i * .1, italic: true });
+    if (q.lab) L.add(tip, q.lab, { c: q.col, dy: -36, dx: 10, op: f, pri: 6 - i * .1, italic: true, size: lsz });
     const fg = lerp(sp.guide ? 1 : 0, s.guide ? 1 : 0, p) * f * (i === V.length - 1 || I.mode === 'vectors' ? 1 : 0);
     if (fg > .01) { const gc = m3A(m3Mix(bg, c, .55 * fg)), fl = [tip[0], tip[1], 0];
       m3Poly(B.lines, [tip, fl], gc, 1.5, 1, { dash: Lx * .025 }); m3Poly(B.lines, [fl, [tip[0], 0, 0]], gc, 1.5, 1, { dash: Lx * .025 }); m3Poly(B.lines, [fl, [0, tip[1], 0]], gc, 1.5, 1, { dash: Lx * .025 }); }
@@ -13335,7 +14214,7 @@ function m3NetInit(v) {
   for (let k = 0; k < 6; k++) { W1 = W.map((Wl, l) => Wl.map((row, j) => row.map((w, i) => w - lr * dW[l][j][i]))); B1 = Bv.map((bl, l) => bl.map((b, j) => b - lr * dlt[l + 1][j])); p1 = m3NetFwd(N, W1, B1, x).A[nL - 1]; if ((out > 1 ? p1[tgt] : (tgt ? p1[0] : 1 - p1[0])) > (out > 1 ? pOut[tgt] : (tgt ? pOut[0] : 1 - pOut[0]))) break; lr /= 2; }
   // positions. Landscape: layers along x (left → right), neurons stacked in z. Vertical (a tall stage): the signal flows
   // top → bottom, layers stacked in z, neurons side by side in x. Past 5 neurons a layer folds into two staggered rows in depth.
-  const flow = VERT ? 'down' : 'right', gap = VERT ? clamp(4.2 / Math.max(1, nL - 1), 1.2, 1.7) : 2.2;
+  const flow = VERT ? 'down' : 'right', gap = VERT ? clamp(6.3 / Math.max(1, nL - 1), 1.3, 2.3) : 2.2;   // vertical: layers spread down the tall stage
   const pos = Ls.map((n, l) => Array.from({ length: n }, (_, j) => {
     const two = n > 5, r = two ? Math.floor(j / 2) : j, rows = two ? Math.ceil(n / 2) : n, across = ((rows - 1) / 2 - r) * (two ? (VERT ? 1.7 : 1.25) : (VERT ? 2.1 : 1.15)) + (two && j % 2 ? -.28 : 0), depth = two ? (j % 2 ? .45 : -.45) : 0, along = (l - (nL - 1) / 2) * gap;
     return flow === 'down' ? [-across, depth, -along] : [along, depth, across];
@@ -13373,7 +14252,9 @@ function m3NetGen(v, I) {
   } else D.push({ f: nL - 1, cap: 'the forward pass made a guess', read: m3NetProbs(I, I.p0) });
   if (mode !== 'forward') {
     const pt = Ls[nL - 1] > 1 ? I.p0[I.tgt] : (I.tgt ? I.p0[0] : 1 - I.p0[0]), p1 = Ls[nL - 1] > 1 ? I.p1[I.tgt] : (I.tgt ? I.p1[0] : 1 - I.p1[0]);
-    D.push({ g: 1, b: 1, cap: `the right answer: ${I.outL[I.tgt]}`, read: `loss = −log ${msF(pt, 2)} = ${msF(I.loss, 2)}` });
+    // the shown probability carries enough digits that −log of it gives the shown loss (−log 0.06 is 2.81, not 2.89)
+    let ptS = msF(pt, 2); for (let d = 3; d <= 4 && msF(-Math.log(Math.max(1e-9, +ptS)), 2) !== msF(I.loss, 2); d++) ptS = msF(pt, d);
+    D.push({ g: 1, b: 1, cap: `the right answer: ${I.outL[I.tgt]}`, read: `loss = −log ${ptS} = ${msF(I.loss, 2)}` });
     for (let k = 2; k <= nL; k++) D.push({ g: k === 2 ? 1 : 0, b: k, cap: 'the error flows backward' });
     D.push({ g: 1, cap: 'each weight gets its share of the blame', note: 'bright = big gradient' });
     D.push({ g: 1, upd: 1, long: 1, cap: 'nudge every weight downhill', read: `${I.outL[I.tgt]}: ${msF(pt, 2)} → ${msF(p1, 2)}` });
@@ -13407,6 +14288,7 @@ function m3NetDraw(X) {
   const blue = col('a'), red = col('no'), hot = col('hot'), fg = col('fg'), mut = col('mut');
   // reaching back: the edge layer l→l+1 is crossed by the backward pulse while Bf goes from L−1−l to L−l
   const back = l => clamp(Bf - (nL - 1 - l));
+  const idle = c && !c.scratch ? (c.idle || 0) : 0, ph = c ? ((c.gt || 0) / 2.4) % 1 : -1;
   for (let l = 0; l + 1 < nL; l++) {
     const Wl = I.W[l], W1 = I.W1[l], g = I.dW[l];
     const into = lit(l + 1), passing = clamp(Ff - l), bk = back(l);
@@ -13423,6 +14305,14 @@ function m3NetDraw(X) {
       // forward pulse
       if (passing > 0 && passing < 1 && Ff > sp.f - 1e-6 && s.f > sp.f) { const u = moSmooth(passing), q = V3.lerp(A0, B0, u), st = clamp(sig) * Math.sin(Math.PI * u);
         if (st > .03) { m3Dot(B.halo, q, .32, m3A(blue, .6 * st), 3); m3Dot(B.dots, q, .055 + .04 * clamp(sig), m3A(m3Mix(bg, fg, st)), 0); } }
+      // while a finished pass is held, its signal keeps flowing (a looping pulse every 2.4 s: blue forward, amber backward
+      // weighted by the blame), so a long narrated hold never sits still; it fades out before the next step moves
+      if (idle > .01 && ph >= 0) {
+        const bw = Bf >= nL - 1 - 1e-3 && up < .999, fw = !bw && Ff >= nL - 1 - 1e-3 && Bf < .001;
+        if (bw || fw) { const uu = clamp(ph * (nL - 1) - (bw ? nL - 2 - l : l)), u = moSmooth(uu), q = bw ? V3.lerp(B0, A0, u) : V3.lerp(A0, B0, u);
+          const st = idle * Math.sin(Math.PI * uu) * (bw ? Math.abs(g[j][i]) / I.gmax * (1 - up) : clamp(sig)), cl = bw ? hot : blue;
+          if (st > .03) { m3Dot(B.halo, q, .3, m3A(cl, .55 * st), 3); m3Dot(B.dots, q, .05, m3A(m3Mix(bg, bw ? hot : fg, st)), 0); } }
+      }
       // backward pulse (amber)
       if (bk > 0 && bk < 1 && s.b > sp.b) { const u = moSmooth(bk), q = V3.lerp(B0, A0, u), st = Math.abs(g[j][i]) / I.gmax * Math.sin(Math.PI * u);
         if (st > .03) { m3Dot(B.halo, q, .34, m3A(hot, .65 * st), 3); m3Dot(B.dots, q, .06, m3A(m3Mix(bg, hot, st)), 0); } }
@@ -13485,7 +14375,7 @@ function m3PtsInit(v) {
   if (!P.length) { P = [[0, 0, 0]]; cls = [0]; }
   const n = P.length, mean = [0, 1, 2].map(k => P.reduce((s, q) => s + q[k], 0) / n);
   const bb = m3BBox(P), ext = Math.max(1, bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]), zf = bb[2] - ext * .18;
-  const I = { mode, km: -1, pc: 0, plane: 0, flat: 0, norm: 0, side: 0, q: 0, nn: 0, vote: 0 };
+  const I = { mode, km: -1, pc: 0, plane: 0, flat: 0, edge: 0, norm: 0, side: 0, q: 0, nn: 0, vote: 0 };
   m3Hide(I, 'P', P); m3Hide(I, 'cls', cls); m3Hide(I, 'mean', mean); m3Hide(I, 'bb', bb); m3Hide(I, 'ext', ext); m3Hide(I, 'zf', zf);
   m3Hide(I, 'names', Array.from({ length: 5 }, (_, i) => asArr(v.classes)[i] != null ? msStr(asArr(v.classes)[i], 12) : M3_PNAME[M3_PCOL[i]]));
   const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2;
@@ -13530,7 +14420,7 @@ function m3PtsApply(s, d, i, I) {
   if (d.pc !== undefined) s.pc = m3i(d.pc, 0, 0, 3);
   if (d.flat !== undefined) s.flat = m3n(d.flat, 0, 0, 1);
   if (d.nn !== undefined) s.nn = m3i(d.nn, 0, 0, I.kn || 0);
-  for (const k of ['plane', 'norm', 'side', 'q', 'vote']) if (d[k] !== undefined) s[k] = d[k] ? 1 : 0;
+  for (const k of ['plane', 'norm', 'side', 'q', 'vote', 'edge']) if (d[k] !== undefined) s[k] = d[k] ? 1 : 0;
   return s;
 }
 const m3Pct = f => `${msG(f * 100, f > .995 || f < .005 ? 1 : 0)}%`;
@@ -13553,8 +14443,11 @@ function m3PtsGen(v, I) {
       D.push({ g: 1, pc: 2, cap: 'the most spread at right angles', read: `PC1 ${m3Pct(f[0])} · PC2 ${m3Pct(f[1])}` });
       D.push({ g: 1, pc: 3, cap: 'what is left is thin', read: `PC1 ${m3Pct(f[0])} · PC2 ${m3Pct(f[1])} · PC3 ${m3Pct(f[2])}` });
       D.push({ g: 1, plane: 1, cap: 'keep the top two: a plane' });
+      // seen edge-on while the points drop onto the plane (face-on, the drop is along the line of sight and invisible),
+      // then face-on again: what is left is a flat, two-number picture
+      D.push({ g: 1, edge: 1, cap: 'seen from the side: nearly flat' });
       D.push({ g: 1, flat: 1, long: 1, cap: 'project every point onto it' });
-      D.push({ g: 1, cap: `two numbers each, ${m3Pct(f[0] + f[1])} of the spread kept`, read: `kept: ${m3Pct(f[0] + f[1])}` });
+      D.push({ g: 1, edge: 0, cap: `two numbers each, ${m3Pct(f[0] + f[1])} of the spread kept`, read: `kept: ${m3Pct(f[0] + f[1])}` });
       break; }
     case 'classify':
       D.push({ cap: 'two kinds of points', read: `${I.n01[0]} ${nm[0]}, ${I.n01[1]} ${nm[1]}` });
@@ -13579,9 +14472,19 @@ function m3PtsKey(v, I, s) {
   // the frame hugs the points themselves and their floor shadows (not the bounding box, whose corners are empty air)
   const P = I.P, st = Math.max(1, Math.floor(P.length / 90)), pts = [];
   for (let i = 0; i < P.length; i += st) pts.push(P[i], [P[i][0], P[i][1], I.zf]);
+  // k-means: the centroids (and their halos) stay in frame, wherever the random start dropped them
+  if (I.mode === 'kmeans' && I.Cs && s.km >= 0) { const C = I.Cs[Math.min(I.Cs.length - 1, Math.floor(Math.max(0, s.km) / 2))], e = I.ext * .06; C.forEach(q => pts.push(V3.add(q, [e, e, e]), V3.sub(q, [e, e, e]))); }
   if (I.mode === 'classify' && s.plane) { const w = I.w, m = I.mean, ctr = V3.sub(m, V3.mul(w, V3.dot(w, m) + I.b)), t1 = V3.norm(V3.cross(w, Math.abs(w[2]) < .9 ? [0, 0, 1] : [1, 0, 0])), t2 = V3.cross(w, t1), S0 = I.ext * .42;
     for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pts.push(V3.add(ctr, V3.add(V3.mul(t1, x * S0), V3.mul(t2, y * S0)))); }
-  return { az: m3n(v.az, I.mode === 'classify' ? -15 : -50, -360, 360), el: m3n(v.el, I.mode === 'pca' ? 26 : 22, -10, 80), pts, sway: 14, mx: .93, my: .9 };
+  const K = { az: m3n(v.az, I.mode === 'classify' ? -15 : -50, -360, 360), el: m3n(v.el, I.mode === 'pca' ? 26 : 22, -10, 80), pts, sway: 14, mx: .93, my: .9 };
+  if (I.mode === 'pca' && s.edge && I.E && I.E[2]) {
+    // the view direction turned into the PC1–PC2 plane, then tipped 9° out of it (so the sheet reads as a thin slab)
+    const n = V3.norm(I.E[2].v), az = K.az * D2R, el = K.el * D2R, u0 = [Math.cos(el) * Math.cos(az), Math.cos(el) * Math.sin(az), Math.sin(el)];
+    let u = V3.sub(u0, V3.mul(n, V3.dot(u0, n))); if (V3.len(u) < 1e-6) u = V3.cross(n, [0, 0, 1]);
+    u = V3.norm(V3.add(V3.norm(u), V3.mul(n, Math.tan(9 * D2R) * Math.sign(V3.dot(u0, n) || 1))));
+    return { ...K, az: Math.atan2(u[1], u[0]) / D2R, el: clamp(Math.asin(clamp(u[2], -1, 1)) / D2R, -10, 80), sway: 4 };
+  }
+  return K;
 }
 function m3PtsDraw(X) {
   const { I, s, sp, p, ia, B, L, col, bg } = X, P = I.P, n = P.length, ext = I.ext, r0 = ext * (n > 150 ? .022 : .027);
@@ -13610,6 +14513,13 @@ function m3PtsDraw(X) {
       if (spoke > .01 && A1) for (let i = 0; i < n; i++) if (A1[i] === j) m3Seg(B.lines, P[i], cj, m3A(m3Mix(bg, cc, .34 * spoke)), 1.6);
       m3Seg(B.lines, [cj[0], cj[1], I.zf], cj, m3A(m3Mix(bg, cc, .25 * on)), 1);
     }
+    // while a step holds: a ripple runs out from each centroid through the points nearest to it (its territory)
+    const c0 = X.c || {}, hold = c0.scratch || p < 1 ? 0 : (c0.idle || 0) * on;
+    if (hold > .01) {
+      const near = i => { let b = 0, bd = Infinity; for (let j = 0; j < I.k; j++) { const e = V3.sub(P[i], C1[j]), d = V3.dot(e, e); if (d < bd) { bd = d; b = j; } } return [b, Math.sqrt(bd)]; };
+      const N = P.map((q, i) => near(i)), dm = Math.max(1e-6, ...N.map(x => x[1])), ph = ((c0.gt || 0) / 2.4) % 1, t = ph * 1.15 * dm, sg = dm * .09, fo = hold * Math.sin(Math.PI * clamp(ph * 1.1));
+      for (let i = 0; i < n; i++) { const w = Math.exp(-(((N[i][1] - t) / sg) ** 2)) * fo; if (w > .03) m3Dot(B.halo, P[i], r0 * 3, m3A(col(M3_PCOL[N[i][0]]), .6 * w), 3); }
+    }
   }
   if (I.mode === 'pca') {
     const E = I.E, m = I.mean, f = moSmooth(lerp(sp.flat, s.flat, p)), u1 = E[0].v, u2 = E[1].v;
@@ -13624,6 +14534,16 @@ function m3PtsDraw(X) {
     E.forEach((e, k) => { const a = clamp(shown - k); if (a <= .01) return; const Lq = 2 * Math.sqrt(Math.max(1e-6, e.l)) * moSmooth(a), cc = ['ok', 'no', 'hot'][k];
       m3Arrow(B.top, m, V3.add(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), a)), 6.6); m3Seg(B.lines, m, V3.sub(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), .5 * a)), 3.2);
       L.add(V3.add(m, V3.mul(e.v, Lq * 1.08)), `PC${k + 1}`, { c: cc, dy: -30, op: a, pri: 5 - k * .1, font: 'mono' }); });
+    // while a step holds: a bright slab sweeps along the newest axis and lights the points it passes, so the spread
+    // along that direction reads as motion (wide sweep on PC1, a short one on PC3)
+    const c0 = X.c || {}, idle = c0.scratch ? 0 : (c0.idle || 0) * (1 - 4 * f * (1 - f)), raw = shown < .5;   // before PC1: x, y, z in turn (three numbers per point)
+    if (idle > .01) {
+      const ax = Math.floor((c0.gt || 0) / 2.6) % 3, k = s.flat ? 0 : Math.max(0, Math.min(2, Math.round(shown) - 1));
+      const e = raw ? { v: [0, 1, 2].map(j => j === ax ? 1 : 0), l: P.reduce((t, q) => t + (q[ax] - m[ax]) ** 2, 0) / Math.max(1, n - 1) } : E[k], sd = Math.sqrt(Math.max(1e-6, e.l)), cc = raw ? m3Mix(col('a'), col('fg'), .7) : col(['ok', 'no', 'hot'][k]);
+      const ph = ((c0.gt || 0) / 2.6) % 1, t = (ph * 1.2 - .1) * 4 * sd - 2 * sd, sg = Math.max(sd * .22, ext * .025), fo = idle * Math.sin(Math.PI * clamp(ph * 1.1));
+      for (let i = 0; i < n; i++) { const q = pos(i), w = Math.exp(-(((V3.dot(V3.sub(q, m), e.v) - t) / sg) ** 2)) * fo; if (w > .03) m3Dot(B.halo, q, r0 * 3, m3A(cc, .55 * w), 3); }
+      if (Math.abs(t) < 2 * sd) m3Dot(B.dots, V3.add(m, V3.mul(e.v, t)), r0 * 1.2, m3A(m3Mix(bg, cc, fo)), 0);
+    }
   }
   if (I.mode === 'classify') {
     const pl = fade('plane'), nv = fade('norm'), sd = fade('side'), w = I.w, c0 = V3.mul(w, -I.b), m = I.mean;
@@ -15778,7 +16698,13 @@ function apply(t) {
     const tr = s.spec.transition || SPEC.transition || 'fade';
     if (tr === 'slide') tf = `translateX(${((1 - pin) * 6 - (1 - pout) * 6).toFixed(3)}%)`;
     else if (tr === 'zoom') tf = `scale(${(lerp(1.06, 1, pin) * lerp(.97, 1, pout)).toFixed(5)})`;
-    else if (tr === 'cut') op = (step(t, a) && !step(t, b)) || s.i === last ? pout : 0;
+    else if (tr === 'cut') {
+      // rounding can leave a hair of time between this scene's end and the next one's start: hold this scene until
+      // the next one is really on, so a cut never shows one empty frame
+      const nx = SCN[s.i + 1], bEff = nx && Math.abs(nx.a - b) < 1e-3 ? Math.max(b, nx.a) : b;
+      step(t, b);
+      op = (step(t, a) && t < bEff) || s.i === last ? pout : 0;
+    }
     else if (tr === 'up') tf = `translateY(${((1 - pin) * 3).toFixed(3)}%)`;
     if (SPEC.drift === true) { live(a, b + T); tf += ` scale(${(1 + .02 * clamp(lt / Math.max(1, s.sc.dur))).toFixed(5)})`; }
     setOp(el, op);

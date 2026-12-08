@@ -339,6 +339,21 @@ function s3FaceBuild(K, R, o) {
   R.face.dec = { eyes, mouth, C, st };
   // legacy painted group (nose, blush, tears, sweat…) sits on the surface at eye level
   if (o.F) { const c = surf(0, st.ey * hh, z0); if (c) o.F.position.z = Math.min(o.F.position.z, c.z + hd * .01); }
+  // tears and the "dust" veil live in that group but must sit ON the painted face (a curved head hid them behind the decals):
+  // each piece is seated on the skin surface just above the decals and drawn after them
+  if (o.F) {
+    const Fm = o.F; Fm.updateMatrix(); const FM = Fm.matrix.clone(), inv = FM.clone().invert(), V = new T3.Vector3(), lift = hd * .035;
+    const zAt = (x, y) => { V.set(x, y, 0).applyMatrix4(FM); const c = surf(V.x, V.y, z0); if (!c) return null; c.z += lift; return c.applyMatrix4(inv).z; };
+    const over = m => m.traverse(x => { if (!x.isMesh) return; x.material = x.material.clone(); x.material.transparent = true; x.material.depthWrite = false; if (x.material.opacity >= 1) x.material.opacity = .96; x.renderOrder = 3; });
+    const eh = ew * 1.25, fsc = Fm.scale.x || 1;
+    (R.face.tears || []).forEach((g, k) => {
+      const sd = k ? -1 : 1; V.set(sd * st.ex * hw, st.ey * hh + eh * .14 - eh * .46, 0).applyMatrix4(inv); g.position.x = V.x; g.position.y = V.y;
+      let z = g.position.z; for (const dy of [0, -.1, -.2]) { const zz = zAt(g.position.x, g.position.y + dy); if (zz != null) z = Math.max(z, zz); }
+      g.position.z = z; g.scale.setScalar(clamp(ew / (.105 * 1.6 * fsc), .7, 1.6)); g.userData.s = g.scale.y; over(g);
+    });
+    const du = R.face.dust;
+    if (du) { du.children.forEach(m => { const zz = zAt(m.position.x, m.position.y); if (zz != null) m.position.z = Math.max(m.position.z, zz); }); over(du); }
+  }
   s3FaceDraw(R, true);
 }
 // hair never hangs over the eyes or brows: front vertices of the hair meshes (built by 46b) are lifted to a fringe line

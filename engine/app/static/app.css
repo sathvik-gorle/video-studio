@@ -599,3 +599,7 @@ table.t.checks td.mono.small { font-size: 11.5px; max-width: 220px; }
 .mtopics .mt.used .mtt { color: var(--muted); }
 .mtopics .mtt { font-size: 13px; }
 .composer input[type="search"] { flex: 1; min-width: 0; }
+.bitems .bskipr { grid-column: 2 / -1; margin-top: -4px; white-space: normal; }
+.bitems li.st-skipped .bs { color: var(--warn, #b7791f); }
+.bsum { margin: 8px 0 0; }
+.bskip { margin: 6px 0 0; padding-left: 18px; }

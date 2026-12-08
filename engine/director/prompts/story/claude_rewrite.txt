@@ -1,0 +1,12 @@
+STAGE D (repair): rewrite ONLY the flagged shots of this <<style_name>> shot script so that every listed problem is fixed.
+Keep the other shots, each flagged shot's beat, its speaker where possible, the object names, and the story. A fix must
+not break the logic pass for the shots around it.
+
+PREMISE CARD:
+<<card>>
+ALL SHOTS (context):
+<<shots>>
+FLAGGED SHOTS AND THEIR PROBLEMS:
+<<flagged>>
+
+Return "shots": the full replacement shot objects (all fields of stage C, exact KIT values) for exactly the flagged shot numbers.

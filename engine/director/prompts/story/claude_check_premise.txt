@@ -1,0 +1,10 @@
+Editor's check of a premise card. Judge it as a comedy editor, not a pedant.
+
+<<card>>
+
+"ok" is true only when: every field is present and concrete; there is ONE clear comic game a viewer gets from the first
+line; the ending is CAUSED by the want, the obstacle and the rule (a twist is welcome when it comes out of the rule or an
+early plant; an ending that needs something never set up is not); the rule can be SHOWN with the kit (visible actions,
+props, a crowd obeying it); the title promises what actually happens; the content rules hold (invented names, no real
+brands or people, no jokes about who someone is).
+"problems": the concrete problems that would confuse a viewer or kill the joke (empty when ok).

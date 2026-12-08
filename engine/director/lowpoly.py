@@ -27,6 +27,10 @@ from . import validate as V
 from .feedback import similar
 from .llm import LLMError
 from .pipeline import ENGINE, H, engine_env
+try:   # named voice presets per style (voice/presets.py); absent in a stripped install
+    from voice import presets as VP
+except ImportError:
+    VP = None
 
 HOME = Path(os.environ.get("STUDIO_HOME", Path.home() / "VideoStudio")).expanduser()
 PROMPTS = Path(__file__).resolve().parent / "prompts" / "lowpoly"
@@ -297,7 +301,7 @@ class LowPoly:
                       speed=speed, extra_rules=rules, quality_axis="funny", max_line=18, fixed_cast=fixed,
                       cast_hint=f"1-3 characters with invented first names; kind is one of: {', '.join(presets_ok + list(S3.PRESET_LOOK)[:6])}; "
                                 f"the first is the hero ({p['cast']['hero'].get('preset')})",
-                      n_shots=max(7, min(16, round(self.seconds / 2.6))), progress=self.progress)
+                      n_shots=max(7, min(16, round(self.seconds / 2.6))), progress=self.progress, writer=self.o.get("writer"))
         avoid = [h.get("premise", "") for h in load_history(self.style)][-20:]
         card, beats_, shots, best = st.run(premise, avoid=avoid)
         st.save(self.dd, card, beats_, shots, best)
@@ -460,10 +464,12 @@ class LowPoly:
         scenes, castinfo, report = S3.stage(script, p, self.vocab, None, speed, look=look, series=self.series, log=self.log, props=props)
         # character voices: series > model > preset; distinct from the narrator where possible
         src_cast = castinfo.get("cast_in") or (self.series or {}).get("cast") or script.get("cast") or []
-        used = {narr_voice}
         cast_voices = {}
         pres_voice = {o.get("preset"): o.get("voice") for o in [p["cast"]["hero"]] + p["cast"].get("others", []) if o.get("voice")}
         spoken = {l.get("who") for s in scenes for l in s["lines"] if l.get("who")}
+        # the narrator's voice is kept apart from the characters' only when someone narrates
+        narrated = any(not l.get("who") or str(l.get("who")).lower() == "narrator" for s in scenes for l in s["lines"])
+        used = {narr_voice} if narrated else set()
         extra_forced = [v for v in forced[1:] if v]
         for c in src_cast:
             nm = S3.clean_text(c.get("name"), 2)[:18]
@@ -491,6 +497,15 @@ class LowPoly:
             spec["end"] = "cut"
         if cast_voices:
             spec["cast"] = cast_voices
+        # the style's voice presets (narrator + cast), unless the user, the series or --cast-voices chose voices
+        sv = VP.for_style(self.style, len(cast_voices)) if VP is not None else None
+        if sv and not (self.o.get("voice") or self.series or any(forced)):
+            if sv.get("narrator"):
+                spec["voice"] = {"preset": sv["narrator"], **({"speed": float(self.o["speed"])} if self.o.get("speed") else {})}
+            for nm, pre in zip(list(cast_voices), sv.get("cast") or []):
+                cast_voices[nm] = {"preset": pre}
+            if cast_voices:
+                spec["cast"] = cast_voices
         for k, s in enumerate(scenes):
             s["id"] = f"s{k+1}"
             s["say"] = " ".join(l["say"] for l in s["lines"])  # engine helpers (qa, sfx punchline) read `say`; tts uses `lines`
@@ -568,6 +583,9 @@ class LowPoly:
         (self.dd / "script.json").write_text(json.dumps(script, indent=1, ensure_ascii=False))
         t = time.time()
         spec, castinfo, report = self.build_spec(premise, script, props=props)
+        if self.o.get("story", True):
+            from . import story as ST
+            ST.apply_story_extras(spec["scenes"], script)   # the story script's "duck" marks dip the music under those lines
         self.timings["stage"] = round(time.time() - t, 2)
         (self.pd / "video.json").write_text(json.dumps(spec, indent=1, ensure_ascii=False))
         (self.dd / "motion.json").write_text(json.dumps(report, indent=1))

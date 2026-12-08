@@ -40,6 +40,7 @@ class Roles:
         self.timings = {}
         self.claude = None
         self.writer = "local"
+        self.requested_writer = (writer or "local").lower()   # what was asked for (story.py reads it), even if it fell back
         if local is not None and getattr(local, "name", "") == "ollama" and self.quality == "default" and not local.s.get("fast"):
             fast = local.pick(llmmod.FAST_PREF)
             if fast and fast != local.model("strong"):

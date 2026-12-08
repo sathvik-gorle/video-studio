@@ -30,6 +30,43 @@ def spec_of(visual, dur=6, w=540, h=960, loop=False):
     return s, {"total": dur, "fps": 30, "scenes": [{"id": "s1", "start": 0, "dur": dur, "phrases": [], "cues": {}}], "captions": []}
 
 
+# one clean two-person script staged by every low-poly preset (original characters, no brands)
+SAMPLE_SCRIPT = {"title": "Sample", "cast": [{"name": "Mabel", "preset": "intern", "role": "hero"}, {"name": "Otto", "preset": "ceo", "role": "support"}],
+                 "scenes": [{"lines": [{"who": "Mabel", "say": "Rule one in this town: every meeting starts with a snack."}], "shot": {"type": "medium", "subject": "Mabel"}},
+                            {"lines": [{"who": "Otto", "say": "I brought one grape. For all of us."}], "shot": {"type": "close", "subject": "Otto"}},
+                            {"lines": [{"who": "Mabel", "say": "Bold. I respect the grape."}], "shot": {"type": "over_shoulder", "subject": "Mabel"}}]}
+
+
+def synth_tl(spec):
+    """A timeline with even word timings (0.3 s a word) for every line, so the face module knows who speaks when."""
+    scenes, t = [], 0.0
+    for k, s in enumerate(spec["scenes"]):
+        lines, phr, cur = [], [], .3
+        for i, l in enumerate(s.get("lines") or ([{"say": s.get("say", "")}] if s.get("say") else [])):
+            ws = [w for w in str(l.get("say", "")).split() if w]
+            words = [{"w": w, "s": round(cur + j * .3, 3), "e": round(cur + j * .3 + .24, 3)} for j, w in enumerate(ws)]
+            end = cur + len(ws) * .3
+            lines.append({"line": i, "who": l.get("who"), "start": round(cur, 3), "end": round(end, 3), "words": words})
+            phr.append({"text": l.get("say", ""), "start": round(cur, 3), "end": round(end, 3), "who": l.get("who"), "line": i})
+            cur = end + .25
+        dur = max(2.5, cur + .3)
+        scenes.append({"id": s.get("id") or f"s{k + 1}", "start": round(t, 3), "dur": round(dur, 3), "phrases": phr, "lines": lines, "cues": {}})
+        t += dur
+    return {"total": round(t, 3), "fps": 30, "scenes": scenes, "captions": []}
+
+
+def sample_spec(pid, PR, ST3):
+    if pid in ("duo", "inkstory"):
+        spec = PR.director_sample(pid)
+    else:
+        sc, _, _ = ST3.stage(json.loads(json.dumps(SAMPLE_SCRIPT)), PR.get_lowpoly(pid), ST3.Vocab(), None, 1.05, log=lambda *a: None)
+        for i, s in enumerate(sc):
+            s["id"] = f"s{i + 1}"
+        spec = {"title": "t", "format": "vertical", "theme": "poster", "transition": "cut", "scenes": sc}
+    spec.update({"_w": 540, "_h": 960, "_fps": 30, "progress": False})
+    return spec, synth_tl(spec)
+
+
 def page(pd, spec, tl):
     safe = lambda o: json.dumps(o).replace("</", "<\\/")
     (pd / "render").mkdir(parents=True, exist_ok=True)
@@ -157,7 +194,7 @@ def main():
             a1 = shot(3.3); shot(0.7); check(a1 == shot(3.3), f"look {look}: seek is not deterministic")
             last = pg.evaluate("window.__s3.renderer.last")
             check((last["w"] < 540) == small and last["w"] >= 16, f"look {look}: internal size {last['w']}x{last['h']}")
-        # HUD: elements appear on cue with the spec's text (textContent only), frame inset draws black bars
+        # HUD: elements appear on cue with the spec's text (textContent only); a 4:3 frame draws no bars in vertical
         bad = "<img src=x onerror=window.__pwned=1>"
         hud = [{"kind": "mission", "title": bad, "sub": "Day 1", "at": 0.2}, {"kind": "money", "from": 0, "to": 1e30, "at": 0.2, "count": 0.2},
                {"kind": "dialogue", "who": "Milo", "text": "hello there", "at": 0.2}, {"kind": "minimap"}, {"kind": "objective", "text": "Find it", "done": 1},
@@ -171,7 +208,9 @@ def main():
                   done:q('.s3h-obj').classList.contains('done'), segs:document.querySelectorAll('.s3h-bt i.on').length, bar:[c[0],c[1],c[2]], kinds:q('.s3h').children.length}})()""")
         check(st["mt"] == bad and not st["img"] and pg.evaluate("window.__pwned") == 0, f"hud text not inert: {st}")
         check(st["money"] == "$1,000,000,000,000" and st["dlg"] == "hello there" and st["map"] > .9 and st["mis"] > .9 and st["done"], f"hud state wrong: {st}")
-        check(st["bar"] == [0, 0, 0] and st["kinds"] == 8, f"frame bars / hud kinds wrong: {st}")
+        # vertical output never letterboxes: a 4:3 "frame" is ignored in 9:16 (the picture runs to the top edge)
+        check(st["bar"] != [0, 0, 0] and st["kinds"] == 8, f"vertical 4:3 frame drew a bar / hud kinds wrong: {st}")
+        check(not pg.evaluate("window.__s3FrameReport().letterbox"), "frame report: letterbox in vertical")
         check(not pg.evaluate("window.__errors"), f"hud runtime errors {pg.evaluate('window.__errors')}")
         ev = pg.evaluate("window.__sfxEvents()")
         check(any(e.get("kind") == "hud" and e["name"] == "mission_card" for e in ev), "hud sfx events missing")
@@ -271,7 +310,8 @@ def main():
         check(len(ppl) >= 8 and all("headFrac" in x for x in ppl), f"leaf: guard fields missing: {mr[:2]}")
         check(not any(x.get("wallOnLens") for x in ppl), f"leaf: a wall covers the lens: {[x for x in ppl if x.get('wallOnLens')]}")
         check(not any(x.get("occluded") for x in ppl), f"leaf: subject blocked: {[(x['scene'], x['shot'], x['type']) for x in ppl if x.get('occluded')]}")
-        check(all((x.get("headFrac") or 0) >= .045 for x in ppl), f"leaf: a subject's head is tiny: {[(x['scene'], x['shot'], x['type'], x.get('headFrac')) for x in ppl]}")
+        # (vertical output shows the whole 9:16 picture, not a 4:3 inset: wides hold a slightly smaller head)
+        check(all((x.get("headFrac") or 0) >= (.04 if x["type"] in ("wide", "full", "aftermath") else .045) for x in ppl), f"leaf: a subject's head is tiny: {[(x['scene'], x['shot'], x['type'], x.get('headFrac')) for x in ppl]}")
         check(max(x["dead"] for x in mr) < 1, f"leaf: a dead stretch of 1 s or more: {[(x['scene'], x['shot'], x['dead']) for x in mr if x['dead'] >= 1]}")
         # the reported problem frames: a blank wall is a flat picture; demand detail in the 4:3 picture at those moments
         pstd = "(()=>{const c=document.querySelector('.s3-cv'); const g=c.getContext('2d').getImageData(0,c.height*.2|0,c.width,c.height*.55|0).data; let s=0,s2=0,n=0; for(let i=0;i<g.length;i+=4*53){const l=(g[i]+g[i+1]+g[i+2])/3; s+=l; s2+=l*l; n++;} return Math.sqrt(s2/n-(s/n)**2);})()"
@@ -329,6 +369,30 @@ def main():
                 if t in ref: got[t] = h
             check(all(got[t] == ref[t] for t in ts), f"bag: random seek order changed the world at {[t for t in ts if got[t] != ref[t]]} (order {order})")
         a1 = shot(2.7); shot(7.6); shot(0.3); check(a1 == shot(2.7), "bag: seek is not deterministic (pixels, party wide/medium)")
+        # 13. frame report (window.__s3FrameReport) on every non-retired short preset's sample spec (the low-poly presets staged
+        # from one clean script by the director's stage3d, duo and inkstory from their own director samples), vertical 540x960:
+        # no letterbox; speakers face the lens (no back of a speaking head); the subjects' heads are never cut by the picture edge
+        # (the near shoulder of an over-the-shoulder is meant to be); at most 2 shots per preset flagged for anything else
+        sys.path.insert(0, str(R.parent))
+        from director import presets as PR, stage3d as ST3
+        pd = d / "p13"
+        ids = [i for i in PR.lowpoly_ids() if PR.get_lowpoly(i).get("id") == i] + ["duo", "inkstory"]
+        check(len(ids) >= 12, f"frame report: too few presets {ids}")
+        for pid in ids:
+            fspec, ftl = sample_spec(pid, PR, ST3)
+            (pd / "render").mkdir(parents=True, exist_ok=True); (pd / "timeline.json").write_text(json.dumps(ftl))
+            prebuild.prebuild(fspec, pd, pd / "render")
+            pg.goto(page(pd, fspec, ftl)); pg.wait_for_function("window.__ready===true", timeout=90000)
+            rep = pg.evaluate("window.__s3FrameReport()")
+            sh = rep.get("shots") or []
+            check(rep.get("vertical") is True and rep.get("letterbox") is False and rep.get("ref") == {"w": 1080, "h": 1920}, f"{pid}: report header {dict((k, rep.get(k)) for k in ('vertical', 'letterbox', 'ref', 'note'))}")
+            check(len(sh) >= 3 and all(all(k in x for k in ("scene", "shot", "type", "subjects", "chars", "ok", "problems", "solve")) for x in sh), f"{pid}: report shots malformed ({len(sh)})")
+            face = [(x["scene"], x["shot"], p) for x in sh for p in x["problems"] if " speaks " in p or "the back of" in p]
+            check(not face, f"{pid}: a speaker turned from the lens: {face}")
+            cut = [(x["scene"], x["shot"], c["name"]) for x in sh if x["type"] != "over_shoulder" for c in x["chars"] if c["subject"] and c["clipped"]]
+            check(not cut, f"{pid}: a subject's head cut by the frame edge: {cut}")
+            check(rep["bad"] <= 2, f"{pid}: {rep['bad']} of {len(sh)} shots flagged: {[(x['scene'], x['shot'], x['type'], x['problems']) for x in sh if not x['ok']]}")
+            check(not pg.evaluate("window.__errors"), f"{pid}: runtime errors {pg.evaluate('window.__errors')[:3]}")
         b.close()
     print(f"{checks} checks, {fails} failed")
     sys.exit(1 if fails else 0)

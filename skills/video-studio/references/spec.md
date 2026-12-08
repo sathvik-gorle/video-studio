@@ -308,3 +308,41 @@ Old names still work: `midnight`, `3b1b`, `math` → slate; `finance` → ledger
 | `bf_emma` | British female, calm | science, study |
 
 The full list is in catalog.json. Blend two voices with `"am_michael+bm_george"`. `speed` 0.95–1.05 suits long lessons; Shorts use 1.08–1.12.
+
+## scene3d frame report (QA)
+
+`window.__s3FrameReport(opt)` runs in a rendered page and checks the framing of every scene3d shot. `opt.samples` sets
+the points it samples in each shot; the default is `[.15, .5, .85]`. Any scene3d scene not built yet is built for the
+check and then evicted. Boxes are given in reference pixels of a picture 1080 wide (1080x1920 for vertical output).
+
+```
+{ canvas: {w, h}, ref: {w: 1080, h: 1920}, safe: {x0: 90, x1: 972, y0: 260, y1: 1536}, vertical: true,
+  letterbox: false, bad: <shots with a problem>,
+  shots: [{ scene, shot, t0, t1, type, move, subjects: [names], fallback,
+            solve: {zoom, wider, higher, az, fit: {k, x, y, with: [names]} | null},
+            ok, problems: [strings],
+            chars: [{ name, subject, nearShoulder, speaking, samples, inSafe, clipped, shoulderCut,
+                      covered, facing, speakFacing, fill, head: {x0, y0, x1, y1} }] }] }
+```
+
+The `safe` box is the central 900x1400 of the picture, keeping the bottom 20% (captions) and the right 10% (platform
+buttons) clear. `chars` lists every named character that is a subject or appears in the picture. In each entry:
+
+- `facing` is the largest angle, in degrees, between the body and the lens.
+- `speakFacing` is the angle of the face while the character speaks, after the face module turns the head.
+- `covered` is the largest fraction of the head box hidden behind the head or torso of someone nearer the lens.
+- `fill` is the smallest fraction of the picture height the body spans. For a floating sidekick it is the head box.
+
+A shot gets a problem string for each of these:
+
+- A subject's head is outside the safe box. Wide, iso, top_down, aftermath and insert shots are exempt.
+- A named head is cut by the edge of the picture.
+- A subject's shoulder is at the edge in a medium, full or address shot with more than one subject.
+- A speaking subject faces more than 60° away from the lens.
+- A speaking non-subject shows the back of its head (more than 100°).
+- A subject's face is more than 40% covered.
+- In a close, medium, address or over-the-shoulder shot, the speaker fills less than 35% of the height.
+
+Over-the-shoulder and third-person shots, and authored back angles beyond 100°, are exempt from the facing rules. The
+near shoulder of an over-the-shoulder shot is exempt from every rule. Vertical output never letterboxes: a 4:3 `frame`
+or `letterbox` HUD item is ignored at 9:16.

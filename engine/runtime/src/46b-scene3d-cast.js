@@ -377,8 +377,12 @@ function s3Person(K, def) {
   powder.visible = false;
   // B-BAG "dust": a whole-face white dusting (after a sneeze cloud) - a pale veil plus flecks over brows, cheeks and chin
   const dust = K.grp(F, 0, 0, 0); { const W_ = '#fbfbf8', P_ = { basic: true, cast: false, recv: false }, z0 = ps2 ? .034 : .05, r = rng(7349);
-    const vm = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .38, depthWrite: false }); K.mesh(dust, K.G.circ(20), vm, .5, .44, 1, 0, -.01, z0 - .002, { cast: false });
-    for (let i = 0; i < 30; i++) { const a = r() * TAU, d = Math.sqrt(r()), sz = .014 + r() * .024; K.box(dust, W_, sz, sz * (.7 + r() * .6), .006, Math.cos(a) * d * .22, -.02 + Math.sin(a) * d * .19, z0 + i * .0004, P_); } }
+    // a soft veil (radial falloff, no hard rim) and round flecks of mixed size and strength - powder, not pixels
+    const vt = S3.dustVeil || (S3.dustVeil = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 4, 32, 32, 31);
+      gr.addColorStop(0, 'rgba(255,255,255,.55)'); gr.addColorStop(.6, 'rgba(255,255,255,.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const tx = new T3.CanvasTexture(cv); if (T3.SRGBColorSpace) tx.colorSpace = T3.SRGBColorSpace; return tx; })());
+    K.mesh(dust, K.G.plane ? K.G.plane() : K.G.circ(20), new T3.MeshBasicMaterial({ map: vt, transparent: true, depthWrite: false }), .56, .5, 1, 0, -.01, z0 - .002, { cast: false });
+    const fm = [.95, .7, .45].map(op => new T3.MeshBasicMaterial({ color: new T3.Color(W_), transparent: true, opacity: op, depthWrite: false }));
+    for (let i = 0; i < 46; i++) { const a = r() * TAU, d = Math.sqrt(r()), sz = .006 + r() * r() * .02; K.mesh(dust, K.G.circ(8), fm[i % 3], sz, sz * (.8 + r() * .4), 1, Math.cos(a) * d * .22, -.02 + Math.sin(a) * d * .19, z0 + i * .0003, { cast: false }); } }
   dust.visible = false;
   const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
@@ -826,7 +830,7 @@ function s3CastLive(Wd, R, t) {
     const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
     F.fs.browUp = browUp + flick;
     const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
-    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = .7 + .35 * frac(t / per(.8) + k * .5);
+    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = (F.tears[k].userData.s || 1) * (.7 + .35 * frac(t / per(.8) + k * .5));
     const sw = !!E.sweat || en === 'panic'; F.sweat.visible = sw; if (sw) { const u = frac(t / per(1.4) + ph); F.sweat.position.y = .17 - .16 * u; F.sweat.scale.setScalar(.6 + .5 * Math.min(1, u * 3)); }
     F.vein.visible = !!E.vein; if (E.vein) F.vein.scale.setScalar(1 + .3 * Math.max(0, Math.sin(TAU * t / per(0.4167))));
     F.flush[0].visible = F.flush[1].visible = !!E.flush;
@@ -838,7 +842,7 @@ function s3CastLive(Wd, R, t) {
     const flick = Math.pow(Math.max(0, Math.sin(TAU * t / per(6.3 + 3 * ph) + ph * 8)), 12) * .03;
     F.brow[0].position.y += browUp + flick; F.brow[1].position.y += browUp + flick * .6;
     const tears = !!E.tears || crying; F.tears[0].visible = F.tears[1].visible = tears;
-    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = .7 + .35 * frac(t / per(.8) + k * .5);
+    if (tears) for (let k = 0; k < 2; k++) F.tears[k].scale.y = (F.tears[k].userData.s || 1) * (.7 + .35 * frac(t / per(.8) + k * .5));
     const sw = !!E.sweat || en === 'panic'; F.sweat.visible = sw; if (sw) { const u = frac(t / per(1.4) + ph); F.sweat.position.y = .17 - .16 * u; F.sweat.scale.setScalar(.6 + .5 * Math.min(1, u * 3)); }
     F.vein.visible = !!E.vein; if (E.vein) F.vein.scale.setScalar(1 + .3 * Math.max(0, Math.sin(TAU * t / per(0.4167))));
     F.flush[0].visible = F.flush[1].visible = !!E.flush;

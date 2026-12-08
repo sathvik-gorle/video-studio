@@ -1715,10 +1715,10 @@ S3SET_BUILD.studio_night = (K, set) => {
   { const fx = Math.sin(cry), fz = Math.cos(cry), hx = cx, hz = cz;
     const fk = new K.T3.PointLight(new K.T3.Color('#ffd9b0'), 3.2, 2.4, 2); fk.position.set(hx + fx * .95 - fz * .25, 1.5, hz + fz * .95 + fx * .25); Wd.scene.add(fk);
     const fr = new K.T3.PointLight(new K.T3.Color('#9fbcff'), 2.4, 2.2, 2); fr.position.set(hx - fx * .7 + fz * .35, 1.85, hz - fz * .7 - fx * .35); Wd.scene.add(fr);
-    const bk = new K.T3.PointLight(new K.T3.Color('#fff0dc'), 1.4, 1.8, 2); bk.position.set(.52 + .15, 1.3, -.92 + .85); Wd.scene.add(bk); }
+    const bk = new K.T3.PointLight(new K.T3.Color('#fff0dc'), 1.4, 1.8, 2); bk.position.set(.9 + .15, 1.3, -.85 + .85); Wd.scene.add(bk); }
   const hp = s3L2W(cx, cz, cry, 0, .55);
   P('host chair', hp, cry, { aliases: ['host', 'desk', 'chair', 'seat', 'left'], view: .25, r: 1.6 });
-  P('bot spot', [.52, -.92], 0, { aliases: ['sidekick', 'robot', 'bot', 'drone', 'hover', 'right', 'float'], view: -.25, r: 1.4 });
+  P('bot spot', [.9, -.85], 0, { aliases: ['sidekick', 'robot', 'bot', 'drone', 'hover', 'right', 'float'], view: -.25, r: 1.4 });
   P('standing spot', [-.3, .75], 0, { aliases: ['stand', 'standing', 'floor', 'center', 'centre', 'middle'], view: 0, r: 2 });
   P('window', [-1.45, B + .7], Math.PI, { aliases: ['skyline', 'view', 'outside'], view: 0 });
   P('shelf', [1.85, B + .9], Math.PI, { aliases: ['books', 'bookshelf', 'shelves'], view: 0 });

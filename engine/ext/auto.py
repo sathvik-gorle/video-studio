@@ -188,8 +188,8 @@ def story_opts(args):
     """--quality / --writer (> prefs.json llm.quality / llm.writer) and the staged story pipeline switch."""
     p = (llmmod.load_prefs().get("llm") or {})
     q = args.quality or str(p.get("quality") or "best").lower()
-    w = args.writer or str(p.get("writer") or "local").lower()
-    return {"quality": q if q in ("default", "best") else "best", "writer": w if w in ("local", "claude") else "local",
+    w = args.writer or str(p.get("writer") or "auto").lower()
+    return {"quality": q if q in ("default", "best") else "best", "writer": w if w in ("local", "claude", "auto") else "auto",
             "story": not args.no_story, "allow_short": args.allow_short}
 
 
@@ -631,7 +631,7 @@ def register(sp):
     a.add_argument("--fast", action="store_true", help="low-poly shorts: fast-model path (same as --model fast, the default)")
     a.add_argument("--punchup", choices=["off", "fast", "strong"], help="low-poly shorts: optional punch-up pass and the model for it (default off)")
     a.add_argument("--quality", choices=["default", "best"], help="shorts writers: best (default for the staged story) = every pass on the strongest local model; default = fast drafts, strong judge/critic/verifier")
-    a.add_argument("--writer", choices=["local", "claude"], help="shorts writers: local models (default) or the claude CLI when it is already logged in (same gates; falls back to local)")
+    a.add_argument("--writer", choices=["auto", "claude", "local"], help="shorts writers: auto (default) = the Claude writer (Anthropic API, director/claude_writer.py) for the comedy/cartoon story stages when a key works, else local; claude = also the claude CLI for the other passes; local = local models only. Every Claude step falls back to local with one printed line")
     a.add_argument("--no-story", action="store_true", help="shorts: old one-shot script path instead of premise > beats > shots > critic")
     a.add_argument("--allow-short", action="store_true", help="shorts: accept a script under 85%% of the target length without flagging it as a problem")
     a.add_argument("--mode", choices=MODES)

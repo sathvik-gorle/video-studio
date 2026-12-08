@@ -103,6 +103,36 @@ check(glue.plan({"pronounce": {"huge": "hyooj"}}, "Stop scrolling. This is huge.
 check(glue.plan(dict(spec, gapComma=0.3), "Stop scrolling, this is huge.", base, ["Stop scrolling, this is huge."])["key"]
       != glue.plan(spec, "Stop scrolling, this is huge.", base, ["Stop scrolling, this is huge."])["key"], "pause settings are in the key")
 
+# ----------------------------------------------------------------------------- viral-shorts presets (V-VOICE2)
+NEW2 = ["ps2-narrator", "ps2-npc", "finance-bro", "mockumentary", "town-narrator", "town-narrator-f", "cutscene-monologue",
+        "cutscene-friend", "ps2-hero", "ps2-boss", "ps2-sidekick", "ps2-intern", "ps2-heroine", "ps2-bright", "ps2-npc-f", "ps2-elder"]
+check(set(NEW2) <= set(presets.PRESETS) and presets.PRESETS["explainer"] == {"voice": "af_heart", "speed": 1.05, "pause": 1.0,
+      "energy": 0.5, "about": "clear explainer pace, female"}, "viral-shorts presets exist; explainer unchanged")
+d2 = presets.describe()
+check(all(d2[p]["grade"] for p in NEW2) and all(k not in presets.resolve({"preset": p}) for p in NEW2 for k in presets.META),
+      "describe() grades T/P blends by their timbre voice; descriptive keys (f0/sex/accent) never reach synthesis")
+lp = json.loads((Path(__file__).resolve().parents[2] / "docs" / "research" / "lowpoly-presets.json").read_text())
+lp_ids = [p["id"] for p in lp["presets"]] + list((lp.get("aliases") or {}).keys())
+check(all(i in presets.STYLE_VOICES for i in lp_ids)
+      and all(v["narrator"] is None or v["narrator"] in presets.PRESETS for v in presets.STYLE_VOICES.values())
+      and all(c in presets.PRESETS for v in presets.STYLE_VOICES.values() for c in v["cast"]),
+      f"every low-poly style id has default voices that are real presets ({len(lp_ids)} ids)")
+bad = []
+for sid in presets.STYLE_VOICES:
+    fs = presets.for_style(sid, 4)
+    voices = [fs["narrator"]] + fs["cast"] if fs["narrator"] else fs["cast"]
+    if any(presets.too_close(a, b) for i, a in enumerate(voices) for b in voices[i + 1:]):
+        bad.append((sid, voices))
+check(not bad and presets.for_style("nope") is None, f"for_style: narrator + 4 cast voices never too close to each other {bad[:2]}")
+co = glue.over({"voice": "am_michael", "emote": "x"}, "ps2-npc")
+c = glue.line_cfg(co)
+check(c["flat"] is True and c["fx"] == "npc" and c["gate_db"] == -40 and c["voice"] == "am_puck/bm_daniel" and co["emote"] == "x",
+      "a viral-shorts preset carries flat/fx/gate_db through glue")
+jf = glue.plan({}, "Are you sure? Yes!", {"preset": "ps2-npc"}, ["Are you sure? Yes!"])
+jn = glue.plan({}, "Are you sure? Yes!", dict(presets.resolve({"preset": "ps2-npc"}), flat=None), ["Are you sure? Yes!"])
+check("?" not in jf["say"] and "!" not in jf["say"] and "?" in jn["say"] and jf["key"] != jn["key"]
+      and render.raw_key(jf) != render.raw_key(jn), "flat: ?/! read as statements, and that is in both cache keys")
+
 # ----------------------------------------------------------------------------- DSP
 sr = 24000
 z = np.zeros(sr)
@@ -115,6 +145,22 @@ check(np.abs(m).max() <= 0.8901 and not np.any(q), "master: peak <= -1 dBFS, no 
 y = dsp.resample(0.3 * np.sin(2 * np.pi * 440 * t), 24000, 48000)
 check(np.abs(y[2000:-2000] - 0.3 * np.sin(2 * np.pi * 440 * np.arange(len(y))[2000:-2000] / 48000)).max() < 1e-4,
       "resampler is band-limited (sinc) to 1e-4")
+check(all(np.abs(dsp.apply_fx(z, sr, f)).max() < 1e-9 for f in ("ps2", "cutscene", "npc", "doc", "bro", "dry", "room", "ps2+room")),
+      "every new fx turns digital silence into digital silence (no noise source)")
+burst = np.concatenate([np.zeros(sr // 2), 0.3 * np.sin(2 * np.pi * 220 * t[: sr // 4]), np.zeros(sr)])
+rv = dsp.room(burst, sr)
+late = rv[sr // 2 + sr // 4 + int(0.15 * sr):]
+check(len(rv) >= len(burst) and np.abs(rv[: sr // 2]).max() < 1e-9 and np.abs(late).max() < 1e-3,
+      "room: nothing before the sound, gated tail gone 150 ms after it (no wash between words)")
+noise = np.random.default_rng(1).standard_normal(sr) * 0.1
+bl = dsp.band_limit(noise, sr, 22050)
+spec_bl = np.abs(np.fft.rfft(bl)) ** 2
+fq = np.fft.rfftfreq(len(bl), 1 / sr)
+check(spec_bl[fq > 11200].sum() < 1e-5 * spec_bl.sum(), "band_limit(22050) leaves nothing above 11.025 kHz")
+cr = dsp.crush(np.concatenate([np.zeros(100), 0.5 * np.sin(2 * np.pi * 300 * t[:sr // 4]), 1e-4 * np.sin(2 * np.pi * 300 * t[:sr // 4])]), sr, 8)
+check(not np.any(cr[:100]) and len(np.unique(np.round(cr[200:sr // 4] / (0.5 / 128), 6))) < 260
+      and np.allclose(cr[-sr // 8:], 1e-4 * np.sin(2 * np.pi * 300 * t[:sr // 4])[-sr // 8:], atol=1e-7),
+      "crush: zero stays zero, loud parts quantised, quiet tails left clean (no quantisation hiss)")
 
 # ----------------------------------------------------------------------------- synthesis (needs the duration model)
 if not kokoro_engine.available():
@@ -163,6 +209,88 @@ else:
     for pre in ("villain", "kid-safe-cartoon", "robot-sidekick"):
         r2 = render.render_line(glue.plan({}, "Hello there, friend.", {"preset": pre}, ["Hello there, friend."]), engine=eng)
         check(len(r2[0][0]) > sr * 0.5 and np.abs(r2[0][0]).max() <= 0.8901, f"preset {pre} renders (pitch/fx path)")
+    # ---- viral-shorts presets: timbre/prosody split, pitch matches the metadata, flatness, clean gaps
+    pk = eng.pack("am_liam/am_onyx")
+    check(np.array_equal(pk[..., :128], eng.pack("am_liam")[..., :128]) and np.array_equal(pk[..., 128:], eng.pack("am_onyx")[..., 128:]),
+          "'T/P' voice: timbre half from T, prosody half from P")
+
+    def f0s(x):
+        """YIN-style F0 (cumulative-mean-normalised difference with exact window energies), voiced frames only."""
+        n, h = int(0.04 * sr), int(0.01 * sr)
+        lo, hi = sr // 400, sr // 60
+        fr = np.stack([x[i:i + n] for i in range(0, len(x) - n, h)]).astype(np.float64)
+        rms = np.sqrt((fr ** 2).mean(1))
+        out = []
+        for f_, r_ in zip(fr, rms):
+            if r_ < rms.max() * 0.03:
+                continue
+            c2 = np.concatenate([[0.0], np.cumsum(f_ ** 2)])
+            tau = np.arange(hi + 1)
+            ac = np.correlate(f_, f_, "full")[n - 1:n + hi]
+            d = c2[n - tau] + (c2[n] - c2[tau]) - 2 * ac
+            cm = d[1:] * np.arange(1, len(d)) / np.maximum(np.cumsum(d[1:]), 1e-12)
+            seg = cm[lo - 1:hi - 1]
+            below = np.flatnonzero(seg < 0.15)
+            if len(below):
+                j = int(below[0])
+                while j + 1 < len(seg) and seg[j + 1] < seg[j]:
+                    j += 1
+            else:
+                j = int(np.argmin(seg))
+                if seg[j] > 0.35:
+                    continue
+            out.append(sr / (lo + j))
+        return np.array(out)
+
+    LN = ["He opened the spreadsheet. Nobody believed in him. Not even the spreadsheet.",
+          "Welcome to the town of Brickhollow, where every citizen must own exactly one chair.",
+          "Day forty. The lemonade stand is now valued at two hundred dollars. Have I slept? No.",
+          "Bro, that's not a business plan. That's a folding table."]
+
+    def floor_and_f0(pre):
+        audio, ws = [], []
+        off = 0
+        for ln in LN:
+            (clip, meta, words), = render.render_line(glue.plan({}, ln, {"preset": pre}, [ln]), engine=eng)
+            ws += [(int((meta["lead"] + a) * sr) + off, int((meta["lead"] + b) * sr) + off) for _, a, b in words]
+            audio.append(clip); off += len(clip)
+        a = np.concatenate(audio).astype(np.float64)
+        e = dsp._env(a, sr, 10)
+        mask = np.zeros(len(a), bool)
+        for (_, e0), (s1, _) in zip(ws, ws[1:]):
+            if int(0.13 * sr) <= s1 - e0 < int(0.5 * sr):  # the pauses between words
+                mask[e0 + int(0.015 * sr):s1 - int(0.015 * sr)] = True
+        q = mask & (e < 10 ** (-40 / 20))
+        fl = 10 * np.log10(np.mean(a[q] ** 2) + 1e-24) if q.any() else -240.0
+        f = f0s(a)
+        med = float(np.median(f))
+        return fl, med, float(np.std(12 * np.log2(f / med))), a, ws
+    t0 = time.time()
+    meas = {p: floor_and_f0(p) for p in NEW2 + ["deadpan", "narrator-warm-male", "hype", "duo-male", "duo-sidekick"]}
+    old_med = float(np.median([meas[p][0] for p in ("deadpan", "narrator-warm-male", "hype", "duo-male", "duo-sidekick")]))
+    loud = [p for p in NEW2 if meas[p][0] > old_med + 1.0]
+    check(not loud, f"new presets leave less between words than the old ones (old median {old_med:.1f} dBFS; worst new "
+          f"{max(meas[p][0] for p in NEW2):.1f}) {loud}")
+    offp = [(p, round(meas[p][1]), presets.PRESETS[p]["f0"]) for p in NEW2 if abs(12 * np.log2(meas[p][1] / presets.PRESETS[p]["f0"])) > 2.0]
+    check(not offp, f"measured pitch matches each preset's f0 metadata within 2 st {offp}")
+    check(all(np.abs(meas[p][3]).max() <= 0.8901 and all(b >= a for (a, _), (b, _) in zip(meas[p][4], meas[p][4][1:])) for p in NEW2),
+          f"all {len(NEW2)} viral-shorts presets render: peak <= -1 dBFS, monotonic word times ({time.time() - t0:.1f}s)")
+    check(meas["ps2-narrator"][1] < meas["deadpan"][1] * 0.85 and meas["ps2-narrator"][2] < meas["deadpan"][2]
+          and meas["town-narrator"][2] < meas["narrator-warm-male"][2],
+          f"ps2-narrator is lower and flatter than deadpan ({meas['ps2-narrator'][1]:.0f} Hz / {meas['ps2-narrator'][2]:.1f} st "
+          f"vs {meas['deadpan'][1]:.0f} Hz / {meas['deadpan'][2]:.1f} st); town-narrator flatter than narrator-warm-male")
+    mono = ("I rented a lighthouse to focus on my startup. The startup is a lighthouse now. Nobody has visited. "
+            "The seagulls are my investors. They want a bigger share of the fries. You met me at a very strange time in my life.")
+    (clip, meta, words), = render.render_line(glue.plan({}, mono, {"preset": "cutscene-monologue"}, [mono]), engine=eng)
+    ends = [i for i, w_ in enumerate(mono.split()) if w_.endswith(".")][:-1]
+    sp = [words[i + 1][1] - words[i][2] for i in ends]
+    rate = len(words) / (words[-1][2] - words[0][1])
+    check(max(sp) - min(sp) > 0.15 and min(sp) > 0.25 and 2.1 <= rate <= 2.9,
+          f"cutscene-monologue: uneven sentence pauses {[round(x, 2) for x in sp]} s, {rate:.2f} words/s (references ~2.4)")
+    S = np.abs(np.fft.rfft(clip.astype(np.float64))) ** 2
+    fq = np.fft.rfftfreq(len(clip), 1 / sr)
+    hi_db = 10 * np.log10(S[(fq >= 4000) & (fq < 8000)].sum() / S.sum())
+    check(-31 < hi_db < -21, f"'dry' fx: 4-8 kHz sits {hi_db:.1f} dB under the total (references -24 to -27)")
     # ASR round trip on the normaliser's hard cases
     try:
         import mlx_whisper

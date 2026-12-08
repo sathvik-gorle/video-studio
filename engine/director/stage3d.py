@@ -541,12 +541,58 @@ def map_set(want, vocab, preset=None):
     return out
 
 
+# a shot's camera intent (story.py INTENTS) -> the runtime framing used when the shot names none
+INTENT_SHOT = {"establishing": "wide", "two_shot": "medium", "close_up": "close", "reaction": "close", "over_shoulder": "over_shoulder",
+               "insert": "insert", "tracking": "tracking"}
+_SET_PLACES = None
+
+
+def _named_set_places():
+    """{set kind: [(place, [aliases])]} read from the runtime's set builders (46c), so a cafe's "table" or an office's
+    "whiteboard" are known here. {} when the runtime source is not installed next to the director."""
+    global _SET_PLACES
+    if _SET_PLACES is not None:
+        return _SET_PLACES
+    _SET_PLACES = {}
+    try:
+        src = (ENGINE / "runtime" / "src" / "46c-scene3d-sets.js").read_text()
+    except OSError:
+        return _SET_PLACES
+    heads = list(re.finditer(r"^S3SET_BUILD\.(\w+)\s*=", src, re.M))
+    for i, h in enumerate(heads):
+        body = src[h.end():heads[i + 1].start() if i + 1 < len(heads) else len(src)]
+        body = re.split(r"^function ", body, maxsplit=1, flags=re.M)[0]
+        out = []
+        for m in re.finditer(r"\bP\('([^']+)'([^\n]*)", body):
+            am = re.search(r"aliases:\s*\[([^\]]*)\]", m.group(2).split("P('")[0])
+            al = re.findall(r"'([^']+)'", am.group(1) if am else "")
+            if m.group(1).lower() not in [x[0] for x in out]:
+                out.append((m.group(1).lower(), [a.lower() for a in al]))
+        if out:
+            _SET_PLACES[h.group(1)] = out
+    return _SET_PLACES
+
+
 def places_for(setd):
     if setd.get("kind") == "room":
         return ROOM_PLACES.get(setd.get("room"), ["desk", "window"])
     if setd.get("kind") == "town":
         return TOWN_PLACES + [s.lower() for s in setd.get("shops") or []]
-    return []  # named set: we do not know its places; use cast names and camera
+    # named set (cafe, office, ...): its places as the runtime builds them
+    return [n for n, _ in _named_set_places().get(setd.get("kind"), [])]
+
+
+def place_in(setd, tgt):
+    """A model's walk / place target -> a place of this set (by name or alias), else None (the runtime would warn)."""
+    t = clean_text(tgt).lower().strip()
+    if not t or not setd:
+        return None
+    if t in places_for(setd):
+        return t
+    for n, al in _named_set_places().get(setd.get("kind"), []):
+        if t in al:
+            return n
+    return None
 
 
 def map_cast(c, vocab, style=None):
@@ -861,10 +907,22 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
                 lines.append({"who": who_of(l.get("who")), "say": say})
         if lines:
             raw.append(dict(s, lines=lines))
-    seen, kept = set(), []
-    for s in raw:  # small models sometimes paste earlier lines again: drop verbatim repeats
+    # small models sometimes paste earlier text again: drop a line said twice in a row and a scene that repeats an earlier
+    # scene's lines word for word; a single line coming back later (a deliberate callback) stays
+    kept, prev, seen_sc = [], None, set()
+    for s in raw:
         s = dict(s)
-        s["lines"] = [l for l in s["lines"] if _norm(l["say"]) not in seen and not seen.add(_norm(l["say"]))]
+        ls = []
+        for l in s["lines"]:
+            k = _norm(l["say"])
+            if k != prev:
+                ls.append(l)
+            prev = k
+        sk = tuple(_norm(l["say"]) for l in ls)
+        if len(ls) > 1 and sk in seen_sc:
+            continue
+        seen_sc.add(sk)
+        s["lines"] = ls
         if s["lines"]:
             kept.append(s)
     raw = kept or raw
@@ -885,6 +943,29 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
     hud_state = {}
     total_t = 0.0
     first_set = script.get("set") or (preset.get("sets") or ["town"])[0]
+    # which characters each world (a run of scenes on one set) needs: speakers, actors, action targets and shot subjects.
+    # Only they are placed there (nobody stands in a cafe they never visit)
+    present, wk, w0 = {}, -1, None
+    for si, s in enumerate(scenes):
+        want = s.get("set") if si else (s.get("set") or first_set)
+        sd = map_set(want, vocab, preset) if want else None
+        if si == 0 or (sd and sd != w0):
+            wk += 1
+            w0 = sd or w0
+        s["_world"] = wk
+        got = present.setdefault(wk, [])
+        ms = s.get("shot") if isinstance(s.get("shot"), dict) else {"subject": s.get("subject")}
+        cand = [l["who"] for l in s["lines"]] + [ms.get("subject")]
+        for a in s.get("actions") or []:
+            if isinstance(a, dict):
+                cand += [a.get("who"), a.get("to"), a.get("at"), a.get("target")]
+        for w in cand:
+            n = who_of(w) if isinstance(w, str) else w
+            if n and n in names and n not in got:
+                got.append(n)
+    for wk_, got in present.items():
+        if not got:
+            got.append(hero)
     for si, s in enumerate(scenes):
         v = {"type": "scene3d"}
         dur = est_seconds(s["lines"], speed)
@@ -894,13 +975,19 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
             world = setd
             v["set"] = dict(setd)
             places = places_for(setd)
+            here = present.get(s.get("_world"), names)
             cl = []
-            for k, c in enumerate(cast):
+            for k, c in enumerate([c for c in cast if c["name"] in here]):
                 c = dict(c)
+                # the first stands at the set's first place, the second beside them (a conversation), the rest spread
+                # over the set's other places instead of clumping on the first
                 if k == 0 and places:
                     c["at"] = places[0]
+                elif k == 1 or (k and len(places) <= k - 1):
+                    if places:
+                        c["at"] = cl[0]["name"]
                 elif k and places:
-                    c["at"] = names[0]
+                    c["at"] = places[k - 1]
                 cl.append(c)
             v["cast"] = cl
             if (preset.get("cast") or {}).get("crowd") and setd.get("kind") == "town":
@@ -920,19 +1007,21 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
             fast = [x for x in pv if x in ("fast", "snappy", "brisk", "quick")]
             if fast:
                 v["pace"] = fast[0]
+        here = present.get(s.get("_world"), names)
         speakers = [l["who"] for l in s["lines"] if l["who"]]
-        main = speakers[0] if speakers else hero
-        others = [n for n in names if n != main]
+        main = speakers[0] if speakers else (hero if hero in here else here[0])
+        others = [n for n in here if n != main]
         # shots: one per ~2.2 s, never longer than 3 s, cuts on words
         n_sh = max(1, math.ceil(dur / 3.0), round(dur / 2.2))
         cues = cue_words(s["lines"], n_sh)
         model_shot = s.get("shot") if isinstance(s.get("shot"), dict) else {"type": s.get("shot"), "subject": s.get("subject")}
         shots = []
         for k in range(n_sh):
+            st = None
             if k == 0 and model_shot.get("type"):
                 st = vocab.nearest("shot", model_shot.get("type"), default=None)
-            else:
-                st = None
+            if k == 0 and st is None and model_shot.get("intent"):   # the camera intent picks the framing when none is named
+                st = vocab.nearest("shot", INTENT_SHOT.get(_norm(model_shot["intent"]), ""), default=None)
             if st is None:
                 st = rotation[rot_i % len(rotation)]
                 rot_i += 1
@@ -955,6 +1044,8 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
             if cam == "snap":
                 snaps += 1
             sh = {"shot": st, "subject": subj, "camera": cam}
+            if k == 0 and isinstance(model_shot.get("angle"), (str, int, float)) and str(model_shot["angle"]).strip():
+                sh["angle"] = clean_text(str(model_shot["angle"]), 2).lower()   # front / side / back / low / high / degrees (runtime shot.angle)
             if k and k - 1 < len(cues):
                 sh["cue"] = cues[k - 1] if len(cues) >= n_sh - 1 else cues[min(k, len(cues) - 1)]
             shots.append(sh)
@@ -986,8 +1077,8 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
                     x["to" if verb in ("walk", "run", "sneak", "show", "point") else "at"] = t2
                 elif tgt.lower().strip() == "camera":
                     x["at" if verb == "look" else "to"] = "camera"
-                elif world and tgt.lower().strip() in places_for(world):
-                    x["to"] = tgt.lower().strip()
+                elif world and place_in(world, tgt):
+                    x["to"] = place_in(world, tgt)
             if a.get("item"):
                 it = vocab.nearest("items", a["item"])
                 if it:
@@ -1007,7 +1098,7 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
         if addr and preset.get("address_shot") and "look" in vocab.values("verbs"):
             acts.insert(0, {"who": main, "do": "look", "at": "camera"})
         # nobody idle: every named character in this world gets business
-        for n in names:
+        for n in here:
             if n not in busy:
                 bp = BUSINESS.get(presets_of.get(n), []) + REACT
                 acts.append({"who": n, "do": vocab.first_known(bp[si % len(bp):] + bp, default="react")})

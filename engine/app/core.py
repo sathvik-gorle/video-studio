@@ -506,6 +506,85 @@ def directors():
     }
 
 
+_presets_cache = {"key": None, "list": []}
+PRESET_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
+VOICE_PRESETS_CODE = """import json,sys; sys.path.insert(0, sys.argv[1]); from voice import presets as p
+print(json.dumps(p.describe()))"""
+
+
+def _sample_voice(v):
+    """A Kokoro id (or a+b blend) the sample endpoint can play for a preset's voice, or None (another engine)."""
+    # "timbre/prosody" split voices: sample the timbre voice
+    parts = [x.split(":")[0].split("/")[0].strip() for x in str(v or "").split("+") if x.strip()]
+    if not parts or len(parts) > 2 or not all(re.match(r"^[a-z]{2}_[a-z]+$", x) for x in parts):
+        return None
+    return "+".join(parts)
+
+
+def voice_presets():
+    """Named voice presets from engine/voice/presets.py describe(), read through the engine venv (never hard-coded:
+    presets can be added at any time) and cached by the voice package's file mtimes.
+    -> [{"id", "voice", "engine", "speed", "pitch", "about", "grade", "sample_voice"}]"""
+    d = ENGINE / "voice"
+    try:
+        key = tuple((f.name, f.stat().st_mtime) for f in sorted(d.glob("*.py")))
+    except OSError:
+        return []
+    with _cmd_lock:
+        if _presets_cache["key"] == key:
+            return list(_presets_cache["list"])
+    out = []
+    try:
+        r = subprocess.run([python_exe(), "-c", VOICE_PRESETS_CODE, str(ENGINE)], capture_output=True, text=True, timeout=60,
+                           env=child_env(), cwd=str(HOME), stdin=subprocess.DEVNULL)
+        raw = json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else {}
+    except Exception:
+        raw = {}
+    for name, v in (raw.items() if isinstance(raw, dict) else []):
+        if not isinstance(v, dict) or not PRESET_NAME_RE.match(str(name)):
+            continue
+        num = lambda x: x if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+        out.append({"id": name, "voice": str(v.get("voice") or "")[:80], "engine": str(v.get("engine") or "kokoro")[:20],
+                    "speed": num(v.get("speed")), "pitch": num(v.get("pitch")), "about": str(v.get("about") or "")[:200],
+                    "grade": str(v.get("grade") or "")[:4] or None,
+                    "sample_voice": _sample_voice(v.get("voice")) if str(v.get("engine") or "kokoro") == "kokoro" else None})
+    out.sort(key=lambda x: x["id"])
+    with _cmd_lock:
+        _presets_cache.update(key=key, list=out)
+    return list(out)
+
+
+KEY_LIKE_RE = re.compile(r"sk-ant-[A-Za-z0-9_\-]+")
+_writer_cache = {"t": 0.0, "v": None}
+
+
+def writer_check(max_age=30.0):
+    """`python -m director.claude_writer --check` (key found or not, model, month spend; it never prints the key), parsed
+    for the System page. Read-only: the app has no field to type a key; it is set in a terminal with --set-key.
+    -> {"ok", "key_found", "fields": {label: value}, "output", "rc"}"""
+    now = time.time()
+    if _writer_cache["v"] is not None and now - _writer_cache["t"] < max_age:
+        return dict(_writer_cache["v"])
+    try:
+        r = subprocess.run([python_exe(), "-m", "director.claude_writer", "--check"], cwd=str(ENGINE), capture_output=True, text=True, timeout=60)
+        out, rc = (r.stdout or "") + (("\n" + r.stderr) if r.returncode and r.stderr else ""), r.returncode
+    except Exception as e:
+        out, rc = f"could not run the check: {e}", -1
+    out = KEY_LIKE_RE.sub("sk-ant-…", out).strip()[:4000]  # belt and braces: never show anything key-shaped
+    fields, last = {}, None
+    for ln in out.splitlines():
+        m = re.match(r"^([a-z][a-z ]{1,20}):\s+(.*)$", ln)
+        if m:
+            last = m.group(1).strip()
+            fields[last] = m.group(2).strip()
+        elif last and ln.strip():
+            fields[last] += " — " + ln.strip()
+    key = fields.get("key", "")
+    v = {"ok": rc == 0, "key_found": key.startswith("found"), "fields": fields, "output": out, "rc": rc}
+    _writer_cache.update(t=now, v=v)
+    return dict(v)
+
+
 def premium_voices():
     # presence only; never read, show or store the values
     out = []

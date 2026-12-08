@@ -4,12 +4,16 @@ A spec can say  "voice": "narrator-warm"  or  "voice": {"preset": "explainer", "
 "voice": {"voice": "am_michael", "speed": 1.08}. Cast entries and per-line "voice" accept preset names too.
 Keys a resolved voice config can carry (all optional, all part of the cache key):
   engine   "kokoro" (default) | "phonon" (optional second engine, see engines.py)
-  voice    Kokoro voice id, or a blend "am_michael:0.6+am_fenrir:0.4" ("a+b" = 50/50)
+  voice    Kokoro voice id, or a blend "am_michael:0.6+am_fenrir:0.4" ("a+b" = 50/50), or "T/P": timbre from
+           blend T, prosody (pitch level, intonation, rhythm) from blend P, e.g. "am_fenrir/am_onyx"
   speed    0.5..2.0 speaking rate (model-native: durations scale, pitch does not)
   pitch    semitones, -4..+4 (synthesize at speed/r, then resample by r: pitch and formants move together)
   pause    multiplier for punctuation pauses (1.0 = narrator defaults below)
   energy   0..1: how hard the mastering compresses / how forward the presence lift is (0.5 default)
-  fx       "robot" | "radio" | None
+  fx       "robot" | "radio" | "ps2" | "cutscene" | "npc" | "doc" | "bro" | "dry" | "room", or a chain "a+b" | None
+  flat     True: monotone read (? and ! are read as statements; pauses still follow the marks)
+  pause_var 0..1: sentence-end pauses vary by up to +-this fraction (deterministic per line), not metronomic
+  gate_db  level (dBFS, 5 ms) under which the quiet part of each pause is set to digital zero (default -48)
   gain_db  per-voice level trim after loudness matching (dialogue balance)
 
 Kokoro voice grades are from hexgrad/Kokoro-82M VOICES.md (A = best). Male Kokoro voices top out at C+, so the
@@ -63,6 +67,56 @@ PRESETS = {
                            "about": "dialogue lead, male"},
     "duo-female":         {"voice": "af_bella", "speed": 1.12, "pause": 0.85, "energy": 0.65,
                            "about": "dialogue partner, female, brighter"},
+    # ---- viral-shorts voices (V-VOICE2, docs/research/shorts-voices.md). "T/P" voices take the timbre half of the
+    # Kokoro style from T and the prosody half (pitch level, intonation, rhythm) from P: am_onyx and bm_daniel give
+    # the lowest/flattest delivery of the stock voices (measured F0 SD 2.5 / 2.9 st vs 4-5.4 for the rest).
+    # f0/sex/accent are measured/descriptive metadata (used to keep a dialogue's voices apart), not synthesis keys.
+    # gate_db -40 (default -48): pauses are gated a little harder, so the room/lo-fi colour leaves less between words.
+    "ps2-narrator":       {"voice": "am_fenrir/am_onyx", "speed": 0.92, "pitch": -0.5, "pause": 1.3, "energy": 0.55, "gate_db": -40,
+                           "fx": "cutscene", "f0": 85, "sex": "m", "accent": "us",
+                           "about": "deep, flat 'game cutscene' narrator: Fenrir's colour with Onyx's low monotone; 22 kHz "
+                                    "band-limit, subtle 12-bit grit, small room"},
+    "ps2-npc":            {"voice": "am_puck/bm_daniel", "speed": 1.0, "pause": 0.9, "energy": 0.4, "gate_db": -40, "flat": True,
+                           "fx": "npc", "f0": 126, "sex": "m", "accent": "us",
+                           "about": "flat background-NPC bark: monotone mid voice through a 300 Hz-6 kHz console speaker"},
+    "finance-bro":        {"voice": "am_eric:0.5+am_puck:0.5/am_eric", "speed": 1.15, "pause": 0.75, "energy": 0.85, "gate_db": -40,
+                           "fx": "bro", "f0": 156, "sex": "m", "accent": "us",
+                           "about": "overconfident hustle/finance bro: quick, high-set, close saturated podcast mic"},
+    "mockumentary":       {"voice": "bm_george/bm_daniel", "speed": 1.0, "pause": 1.25, "energy": 0.45, "gate_db": -40, "fx": "doc",
+                           "f0": 122, "sex": "m", "accent": "uk",
+                           "about": "dry British documentary narrator: level, unimpressed, small interview room"},
+    "town-narrator":      {"voice": "am_michael:0.5+am_liam:0.5/bm_daniel", "speed": 1.25, "pause": 0.85, "energy": 0.5, "gate_db": -40,
+                           "flat": True, "f0": 123, "sex": "m", "accent": "us",
+                           "about": "'In this town...' story narrator: calm, flat, matter-of-fact, 3.5+ words/s, clean"},
+    "town-narrator-f":    {"voice": "af_sarah/bf_emma", "speed": 1.22, "pause": 0.85, "energy": 0.5, "gate_db": -36, "flat": True,
+                           "f0": 182, "sex": "f", "accent": "us",
+                           "about": "female 'In this town...' narrator: level, even, unexcited, clean"},
+    # "You met me at a very ___ time in my life" cutscene monologue (matched to measurements of reference shorts:
+    # ~2.4 words/s over the whole read, 0.3-2 s uneven pauses between short sentences, dull 4-5 kHz top end, dry).
+    "cutscene-monologue": {"voice": "am_michael:0.5+am_fenrir:0.5/bm_daniel:0.6+am_onyx:0.4", "speed": 0.95, "pause": 1.9,
+                           "pause_var": 0.6, "energy": 0.45, "gate_db": -40, "fx": "dry", "f0": 108, "sex": "m", "accent": "us",
+                           "about": "calm, low, dry, slightly bored first-person monologue to camera; uneven sentence pauses"},
+    "cutscene-friend":    {"voice": "am_puck/am_eric", "speed": 1.08, "pause": 1.0, "pause_var": 0.4, "energy": 0.6,
+                           "gate_db": -40, "fx": "dry", "f0": 155, "sex": "m", "accent": "us",
+                           "about": "the monologue's friend: higher (+6 st), quicker, livelier, same dry cutscene sound"},
+    # PS2 cast: each differs from the others in sex, accent, pitch (>= ~1.5 st) or pace, so a dialogue never pairs
+    # two voices that sound alike (see cast_for()).
+    "ps2-hero":           {"voice": "am_fenrir", "speed": 0.98, "pitch": -0.5, "pause": 1.1, "energy": 0.6, "gate_db": -40, "fx": "ps2",
+                           "f0": 129, "sex": "m", "accent": "us", "about": "dead-serious protagonist, game-voice lo-fi"},
+    "ps2-boss":           {"voice": "bm_lewis", "speed": 0.92, "pause": 1.2, "energy": 0.6, "gate_db": -40, "fx": "ps2",
+                           "f0": 80, "sex": "m", "accent": "uk", "about": "very low, slow British boss / investor"},
+    "ps2-sidekick":       {"voice": "am_puck/am_santa", "speed": 1.12, "pitch": 1.0, "pause": 0.85, "energy": 0.7, "gate_db": -36,
+                           "fx": "ps2", "f0": 171, "sex": "m", "accent": "us", "about": "high, bouncy, excitable sidekick"},
+    "ps2-intern":         {"voice": "am_liam", "speed": 1.12, "pitch": 2.5, "pause": 0.85, "energy": 0.6, "gate_db": -40, "fx": "ps2",
+                           "f0": 142, "sex": "m", "accent": "us", "about": "young, quick, slightly nervous intern"},
+    "ps2-heroine":        {"voice": "af_kore", "speed": 1.02, "pause": 1.0, "energy": 0.6, "gate_db": -36, "fx": "ps2",
+                           "f0": 148, "sex": "f", "accent": "us", "about": "low, composed female lead"},
+    "ps2-bright":         {"voice": "af_bella", "speed": 1.08, "pause": 0.9, "energy": 0.65, "gate_db": -40, "fx": "ps2",
+                           "f0": 197, "sex": "f", "accent": "us", "about": "bright, lively female character"},
+    "ps2-npc-f":          {"voice": "af_sarah/bf_emma", "speed": 1.0, "pause": 0.9, "energy": 0.4, "gate_db": -36, "flat": True,
+                           "fx": "npc", "f0": 186, "sex": "f", "accent": "us", "about": "flat female NPC bark"},
+    "ps2-elder":          {"voice": "bm_george/am_santa", "speed": 0.88, "pitch": -1.0, "pause": 1.3, "energy": 0.45, "gate_db": -36,
+                           "fx": "ps2", "f0": 148, "sex": "m", "accent": "uk", "about": "slow, sing-song British elder"},
     # optional second engine (Phonon 31M, Apache-2.0 stock catalog voices; `pip install ptts`). Speed is not a model
     # control there (only the pause model uses it); pitch shifts also change tempo.
     "phonon-narrator":    {"engine": "phonon", "voice": "Miles", "pause": 1.0, "energy": 0.45,
@@ -100,6 +154,7 @@ EMOTES = {
     "whisper":   {"speed": 0.95, "energy": -0.3, "gain_db": -5.0},
     "punchline": {"lead": 0.45, "speed": 0.97},
 }
+META = ("about", "f0", "sex", "accent")  # descriptive preset keys, never passed to synthesis
 DEFAULT_PAUSES = {"comma": 0.16, "clause": 0.24, "dash": 0.22, "sentence": 0.36, "question": 0.4, "ellipsis": 0.55}
 
 
@@ -112,7 +167,7 @@ def resolve(cfg):
     if name:
         if name not in PRESETS:
             raise ValueError(f"unknown voice preset {name!r} (known: {', '.join(sorted(PRESETS))})")
-        base = {k: v for k, v in PRESETS[name].items() if k != "about"}
+        base = {k: v for k, v in PRESETS[name].items() if k not in META}
         base.update(cfg)
         base["_preset"] = name
         cfg = base
@@ -138,4 +193,72 @@ def apply_emote(cfg, emote=None, style=None):
 
 
 def describe():
-    return {k: dict(v, grade=GRADES.get(v["voice"].split(":")[0].split("+")[0])) for k, v in PRESETS.items()}
+    return {k: dict(v, grade=GRADES.get(v["voice"].split("/")[0].split(":")[0].split("+")[0])) for k, v in PRESETS.items()}
+
+
+# Default voices per low-poly / shorts style id (docs/research/lowpoly-presets.json ids). "cast" is in order of
+# preference; cast_for() skips voices too close to ones already used. The director chooses which to apply.
+STYLE_VOICES = {
+    "founder-cutscene":      {"narrator": "ps2-narrator", "cast": ["ps2-hero", "ps2-boss", "ps2-intern", "ps2-heroine"]},
+    "side-quest-accepted":   {"narrator": "finance-bro", "cast": ["ps2-hero", "ps2-npc-f", "ps2-npc", "ps2-boss"]},
+    "choose-your-founder":   {"narrator": "ps2-narrator", "cast": ["finance-bro", "ps2-intern", "ps2-heroine", "ps2-npc"]},
+    "loading-screen-wisdom": {"narrator": "ps2-narrator", "cast": []},
+    "mockumentary-cutscene": {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
+    "ps2-cutscene-monologue": {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
+    "ps2-hustle-parody":     {"narrator": "ps2-narrator", "cast": ["finance-bro", "ps2-intern", "ps2-boss", "ps2-bright"]},
+    "ps2-day-in-the-life":   {"narrator": "finance-bro", "cast": ["ps2-intern", "ps2-heroine", "ps2-boss"]},
+    "ps2-mission":           {"narrator": "ps2-narrator", "cast": ["ps2-intern", "ps2-boss", "ps2-npc-f", "ps2-sidekick"]},
+    "ps2-npc-dialogue":      {"narrator": "ps2-npc", "cast": ["ps2-sidekick", "ps2-npc-f", "ps2-boss", "ps2-heroine"]},
+    "in-this-city":          {"narrator": "town-narrator", "cast": ["ps2-intern", "ps2-elder", "ps2-heroine", "ps2-npc"]},
+    "town-rule-story":       {"narrator": "town-narrator", "cast": ["ps2-intern", "ps2-elder", "ps2-heroine", "ps2-npc"]},
+    "rule-town-lowpoly":     {"narrator": "town-narrator", "cast": ["ps2-intern", "ps2-elder", "ps2-heroine", "ps2-npc"]},
+    "town-pov":              {"narrator": "town-narrator-f", "cast": ["ps2-bright", "ps2-boss", "ps2-intern"]},
+    "town-news":             {"narrator": "mockumentary", "cast": ["ps2-bright", "ps2-elder", "ps2-intern"]},
+    "toy-storytime":         {"narrator": "town-narrator-f", "cast": ["ps2-boss", "ps2-intern", "ps2-heroine"]},
+    "lowpoly-ranking":       {"narrator": "ps2-narrator", "cast": ["finance-bro", "ps2-intern", "ps2-bright"]},
+    "cozy-diorama-loop":     {"narrator": None, "cast": []},
+}
+
+
+def _st(a, b):
+    import math
+    return abs(12 * math.log2(a / b)) if a and b else 99.0
+
+
+def too_close(a, b, min_st=1.5):
+    """Two presets that a listener could confuse: same sex and accent, pitch within min_st semitones, and the same
+    effect chain. Unknown metadata never counts as close."""
+    pa, pb = PRESETS.get(a, {}), PRESETS.get(b, {})
+    if a == b:
+        return True
+    if not (pa.get("f0") and pb.get("f0")):
+        return False
+    return (pa.get("sex") == pb.get("sex") and pa.get("accent") == pb.get("accent") and pa.get("fx") == pb.get("fx")
+            and _st(pa["f0"], pb["f0"]) < min_st)
+
+
+def cast_for(style, n, used=()):
+    """n character presets for a style: the style's cast list in order, then every other preset with metadata,
+    skipping any too close to the narrator or to a voice already chosen. Falls back to repeats only if the whole
+    catalogue is exhausted."""
+    sv = STYLE_VOICES.get(style) or {}
+    taken = [u for u in list(used) + [sv.get("narrator")] if u]
+    pool = list(sv.get("cast") or []) + [k for k, v in PRESETS.items() if v.get("f0") and v.get("engine") != "phonon"]
+    out = []
+    for k in pool:
+        if len(out) >= n:
+            break
+        if k in out or any(too_close(k, t) for t in taken + out):
+            continue
+        out.append(k)
+    while len(out) < n:
+        out.append(pool[len(out) % len(pool)])
+    return out
+
+
+def for_style(style, n_cast=0):
+    """{"narrator": preset or None, "cast": [n_cast presets]} for a low-poly / shorts style id (None if unknown)."""
+    sv = STYLE_VOICES.get(style)
+    if sv is None:
+        return None
+    return {"narrator": sv["narrator"], "cast": cast_for(style, n_cast)}

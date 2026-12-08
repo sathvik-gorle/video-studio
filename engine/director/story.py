@@ -33,9 +33,14 @@ MAX_STATIC_S = 4.0       # a shot longer than this must change action, camera or
 MAX_LINE_S = 7.5         # longer lines are split into two shots
 SPEECH_WPS = 3.2         # words per second of speech alone (Kokoro at ~1.1): shot-duration estimate
 PRONOUN_START = re.compile(r"^\s*(he|she|they|him|her|them|his|it)\b", re.I)
+FIRST_PERSON = re.compile(r"\b(I|I'm|I’m|I've|I'd|I'll|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself|[Ww]e|[Ww]e're|[Uu]s|[Oo]ur|[Oo]urs)\b")
 AMBIGUOUS_NOUNS = {"key", "sign", "card", "plant", "ball", "box", "mindset", "energy", "bar", "case", "tip", "tips", "shake", "bill", "drink",
                    "rent", "salary", "protein", "bottle", "cup", "mug", "book", "bus", "cart", "bike",
                    "app", "application", "board", "bubble", "bubbles", "cards", "award", "badge", "bill", "bills", "line", "screen"}
+SWAP_GROUPS = [{"pizza", "sandwich", "burger", "baguette", "bagel", "taco", "hotdog", "pie", "cake", "donut", "cookie", "muffin", "pretzel", "apple",
+                "banana", "icecream", "fish", "salad", "soup", "noodle", "sushi", "croissant", "bread", "toast"},
+               {"coffee", "tea", "latte", "juice", "soda", "lemonade", "smoothie", "milkshake", "shaker", "water"},
+               {"phone", "laptop", "tablet", "computer", "radio"}]
 STOP = set("a an the and or but of to in on at for with from by is are was were be been it its this that these those you your he she they we our "
            "my me i his her their them as so if not no do does did has have had can could will would just than then there here what why how when "
            "where who which into about over under up down out more most very one all every gets get got".split())
@@ -102,6 +107,104 @@ class Catalog:
             self.prop_names = S3.prop_menu(v)
             self.narrator = True
         self._nouns = None
+        self.items = [] if self.family == "duo" else list(self.vocab.values("items"))
+        if self.family == "duo":
+            self.hud_kinds, self.sfx = [], []
+        else:
+            vh = self.vocab.extra.get("hud") or []
+            ph = [h for h in (self.preset.get("hud_kinds") or []) if h in vh] or [h for h in vh if h in ("location", "objective", "dialogue", "mission")]
+            self.hud_kinds = [h for h in ph if h not in S3.FULLSCREEN_HUD]
+            self.sfx = sorted(S3._sfx_names()[0])
+
+    # -- the full kit, as text, for the Claude writer (API system prompt and the story-writer agent)
+    def kit_text(self, kinds=None):
+        """Everything the renderer can draw for this style, with the meaning of the values that take arguments."""
+        out = [f"=== KIT for this short (style family: {self.family}) ==="]
+        if self.family == "duo":
+            out += ["SET: studio (places: desk, screen). Both characters (the host and the robot sidekick) are on screen in every shot. No narrator.",
+                    "VERBS (gestures): " + ", ".join(self.verbs) + ". count takes a number: \"count:3\".",
+                    "EXPRESSIONS: " + ", ".join(self.emotes),
+                    "FRAMINGS: " + ", ".join(self.framings) + " (two = both in frame). MOVES: static.",
+                    "PROPS: icons on the sidekick's screen: " + ", ".join(self.icons) + ". Anything else becomes a 1-2 word sticker card.",
+                    "TEXT: \"text\" is a 1-2 word sticker; text_kind \"sticker\". No HUD, no sound names (effects are automatic)."]
+            return "\n".join(out)
+        pref = [s for s in (self.preset.get("sets") or []) if s in self.sets]
+        out.append("SETS (exact ids; the format's own sets first, use those unless the story needs another): "
+                   + ", ".join(pref + [s for s in self.sets if s not in pref]))
+        out.append("PLACES inside each set (for \"at\", walk/run \"to\", camera subject):")
+        for s in pref + [s for s in self.sets if s not in pref]:
+            pl = self.places.get(s) or []
+            if pl:
+                out.append(f"  {s}: " + ", ".join(pl))
+        out.append("  town also has: named shops (bakery, cafe, ...), market stalls, a playground, a second street; a crowd of extras that all obey the rule.")
+        out.append("CHARACTER KINDS (cast \"kind\"): " + ", ".join(kinds or sorted(set(S3.PRESET_LOOK))) + "; animals: cat, dog, bird, goat, rat.")
+        out.append("VERBS (\"do\"; exact ids): " + ", ".join(self.verbs))
+        out.append("  arguments: walk/run/sneak/sprint/enter/exit \"to\" a place or character; look/point/wave/talk/point_at_camera \"to\" a character or "
+                   "\"camera\"; show/carry/give/eat/drink/phone/read take an \"item\" (give also \"to\" a character); spray/pile make a growing pile; "
+                   "freeze_frame freezes the world with a record scratch; trip/fall/faint are slapstick; still holds a character frozen; "
+                   "react plays the expression; talk is automatic for a speaker (give a speaker a second, visible action).")
+        out.append("EXPRESSIONS (\"emote\"): " + ", ".join(self.emotes))
+        out.append("FRAMINGS: " + ", ".join(self.framings) + " (insert = the object up close; over_shoulder = across one character at another).")
+        out.append("CAMERA MOVES: " + ", ".join(self.moves) + " (snap = punch-in zoom on the key word; static only when stillness is the joke).")
+        out.append("ITEMS a character can hold (\"item\" / props): " + ", ".join(self.items))
+        out.append("PROPS that can stand in the set (\"props\"): " + ", ".join(p for p in self.prop_names if p not in self.items))
+        if self.hud_kinds:
+            out.append("HUD KINDS (\"text_kind\"; game-UI cards over the picture): " + ", ".join(self.hud_kinds)
+                       + " (location = a place name card at the first shot of a set; objective = a goal/try card like \"TRY 2: WHISPER\"; "
+                         "dialogue = a typewriter box of the line; mission = a centre title band). Or \"sticker\": flat pop text.")
+        if self.sfx:
+            out.append("SOUND NAMES (\"sfx\"): " + ", ".join(self.sfx) + ". Footsteps, HUD and verb sounds are automatic; name a sound only for a key moment.")
+        if (self.preset.get("cast") or {}).get("crowd"):
+            out.append("CROWD RULE (premise \"crowd_rule\"; town sets): a crowd of extras all visibly obey ONE plain phrase: \"carries a <item>\", "
+                       "\"wears a party hat\", \"walks backwards\", \"hops\", \"runs\", \"dances\", \"reads\", or an expression (\"looks shocked\"). "
+                       "The hero is the exception. Pick the phrase that SHOWS the rule.")
+        out.append("MUSIC: one procedural bed under the whole short; \"duck\": true drops it for that shot's punchline.")
+        out.append("NARRATOR: " + ("a third-person voiceover may speak (who = \"narrator\"); it is never on screen and never says I/me/my/we."
+                                   if self.narrator else "none: a character on screen says every line."))
+        return "\n".join(out)
+
+    def norm_item(self, it, where=""):
+        if self.family == "duo" or not it:
+            return None
+        return self._pick("item", it, self.items, lambda x: self.vocab.nearest("items", x, default=None), where)
+
+    def norm_sfx(self, s, where=""):
+        x = str(s or "").strip().lower().replace(" ", "_")
+        if not x or not self.sfx or x in ("none", "null"):
+            return None
+        if x in self.sfx:
+            return x
+        y = S3._sfx_names()[1](S3._norm(x))
+        if y in self.sfx:
+            self.notes.append(f"{where}sound '{s}' -> '{y}'")
+            return y
+        self.notes.append(f"{where}sound '{s}' dropped (not in the kit)")
+        return None
+
+    def norm_text_kind(self, k, where=""):
+        x = str(k or "").strip().lower()
+        if not x:
+            return ""
+        if x == "sticker" or self.family == "duo":
+            return "sticker"
+        if x in self.hud_kinds:
+            return x
+        self.notes.append(f"{where}text kind '{k}' -> sticker (not a HUD kind of this format)")
+        return "sticker"
+
+    def norm_place(self, place, st, where=""):
+        x = str(place or "").strip().lower()
+        if not x or self.family == "duo":
+            return x or None
+        pool = [p.lower() for p in self.places.get(st or "", [])]
+        if not pool or x in pool or x in [c["name"].lower() for c in self.cast]:
+            return x
+        m = difflib.get_close_matches(x, pool, n=1, cutoff=0.6)
+        if m:
+            self.notes.append(f"{where}place '{place}' -> '{m[0]}'")
+            return m[0]
+        self.notes.append(f"{where}place '{place}' kept as a position note (not a named place in {st})")
+        return x
 
     # -- value normalisation (map or drop, always recorded)
     def _pick(self, kind, val, pool, syn=None, where=""):
@@ -315,6 +418,8 @@ def check_shots(shots, cat, card=None, beats=None, speed=1.1):
             if who.lower() == "narrator":
                 if not cat.narrator:
                     bad(n, "speaker", "this style has no narrator: a character on screen must say it")
+                elif FIRST_PERSON.search(re.sub(r"[\"“][^\"”]*[\"”]", "", say)):
+                    bad(n, "narrator_person", "the narrator speaks in first person: give the line to the character on screen, or say it in third person")
             elif who.lower() not in onscreen:
                 bad(n, "speaker", f"{who or 'nobody'} speaks but is not on screen")
         vis = _visible_words(sh, cat)
@@ -333,7 +438,12 @@ def check_shots(shots, cat, card=None, beats=None, speed=1.1):
                 bad(n, "too_long", f"the line runs ~{secs:.1f}s: split it into two shots")
             elif secs > MAX_STATIC_S and not _shot_has_change(sh):
                 bad(n, "static", f"~{secs:.1f}s with no change: add a second action, a camera move or on-screen text")
-            if prev_say and sim(say, prev_say) > 0.75 or any(sim(say, s) > 0.9 for s in says):
+            kind = beats[int(sh.get("beat") or 0) - 1].get("kind") if beats and 0 < int(sh.get("beat") or 0) <= len(beats) else None
+            hook_say = str((shots[0].get("line") or {}).get("say") or "") if k else ""
+            callback = kind in ("payoff", "button") and hook_say and sim(say, hook_say) > 0.75   # a deliberate callback of line 1
+            if callback and S3._norm(say) == S3._norm(hook_say):
+                bad(n, "verbatim", "a callback must change at least one word: the engine drops a line that repeats an earlier one verbatim")
+            if not callback and (prev_say and sim(say, prev_say) > 0.75 or any(sim(say, s) > 0.9 for s in says)):
                 bad(n, "repeat", "the line restates an earlier line")
             said = {w.lower() for w in words(say)}
             if not first_named and PRONOUN_START.match(say) and not (names & said):
@@ -370,6 +480,18 @@ def check_shots(shots, cat, card=None, beats=None, speed=1.1):
             lw = set().union(*[ref(s) for s in late])
             if not (ew - names) & (lw - names):
                 bad(late[0].get("n", 0), "payoff", "the payoff refers to nothing the hook or setup established")
+    if card and card.get("props"):
+        # one object keeps one name: the card's food/drink/carried thing must not turn into a sibling (pizza -> sandwich)
+        mine = {S3._sing(w.lower()) for p in card["props"] for w in words(p)}
+        shown = {S3._sing(w.lower()) for s in shots for p in s.get("props") or [] for w in words(p.get("name") if isinstance(p, dict) else p)}
+        for grp in SWAP_GROUPS:
+            have = mine & grp
+            if not have:
+                continue
+            for s in shots:
+                said = content((s.get("line") or {}).get("say"))
+                for w in (said & grp) - have - shown:
+                    bad(s.get("n", 0), "object_swap", f"the line says '{w}' but the story's object is '{sorted(have)[0]}': one object keeps one name")
     if card and card.get("title"):
         tw = content(card["title"])
         allw = set().union(*([content((s.get("line") or {}).get("say")) | content(s.get("sees")) | _visible_words(s, cat) for s in shots] or [set()]))
@@ -389,6 +511,9 @@ def normalize_shots(raw_shots, cat, card=None):
         n = k + 1
         wh = f"shot {n}: "
         st = cat.norm_set(s.get("set") or (card or {}).get("setting"), wh)
+        if not st and out and out[-1].get("set"):   # repair: an unknown set stays in the previous shot's set (recorded)
+            st = out[-1]["set"]
+            cat.notes.append(f"{wh}kept in '{st}' (the previous shot's set)")
         on = []
         for c in (s.get("on_screen") or [])[:4]:
             if not isinstance(c, dict):
@@ -398,9 +523,11 @@ def normalize_shots(raw_shots, cat, card=None):
                 if c.get("name"):
                     cat.notes.append(f"{wh}'{_s(c.get('name'), 3)}' is not in the cast: dropped from the shot")
                 continue
-            item = {"name": nm, "at": _s(c.get("at"), 4), "do": cat.norm_verb(c.get("do"), wh), "emote": cat.norm_emote(c.get("emote"), wh)}
+            item = {"name": nm, "at": cat.norm_place(_s(c.get("at"), 4), st, wh), "do": cat.norm_verb(c.get("do"), wh), "emote": cat.norm_emote(c.get("emote"), wh)}
             if c.get("to"):
                 item["to"] = cast_by.get(str(c["to"]).lower(), _s(c["to"], 4))
+            if c.get("item"):
+                item["item"] = cat.norm_item(c.get("item"), wh)
             on.append({k2: v for k2, v in item.items() if v})
         props = []
         for p in (s.get("props") or [])[:6]:
@@ -412,6 +539,9 @@ def normalize_shots(raw_shots, cat, card=None):
         subj = cast_by.get(str(cam.get("subject") or "").lower())
         if subj:
             camera["subject"] = subj
+        intent = str(cam.get("intent") or "").strip().lower().replace(" ", "_").replace("-", "_")
+        if intent in INTENTS:
+            camera["intent"] = intent
         ln = s.get("line") if isinstance(s.get("line"), dict) else None
         line = None
         if ln and _s(ln.get("say")):
@@ -421,10 +551,31 @@ def normalize_shots(raw_shots, cat, card=None):
             for key in ("facts", "stance"):
                 if ln.get(key):
                     line[key] = ln[key]
-        out.append({"n": n, "beat": int(s.get("beat") or 0) if str(s.get("beat") or "0").isdigit() else 0, "set": st,
-                    "transition": "cut" if str(s.get("transition") or "").lower() == "cut" or k == 0 else "continue",
-                    "on_screen": on, "props": props, "camera": camera, "line": line, "text": _s(s.get("text"), 5), "sees": _s(s.get("sees"), 40)})
+            if ln.get("emote"):
+                e = cat.norm_emote(ln["emote"], wh)
+                if e:
+                    line["emote"] = e
+        shot_ = {"n": n, "beat": int(s.get("beat") or 0) if str(s.get("beat") or "0").isdigit() else 0, "set": st,
+                 "transition": "cut" if str(s.get("transition") or "").lower() == "cut" or k == 0 else "continue",
+                 "on_screen": on, "props": props, "camera": camera, "line": line, "text": _s(s.get("text"), 5), "sees": _s(s.get("sees"), 40)}
+        if shot_["text"]:
+            shot_["text_kind"] = cat.norm_text_kind(s.get("text_kind"), wh) or ""
+        sx = cat.norm_sfx(s.get("sfx"), wh)
+        if sx:
+            shot_["sfx"] = sx
+        if s.get("duck") is True:
+            shot_["duck"] = True
+        try:
+            secs = float(s.get("secs"))
+            if 0.5 <= secs <= 12:
+                shot_["secs"] = round(secs, 1)
+        except (TypeError, ValueError):
+            pass
+        out.append(shot_)
     return out
+
+
+INTENTS = ("establishing", "two_shot", "close_up", "reaction", "over_shoulder", "insert", "tracking")
 
 
 # ---------------------------------------------------------------------------------------------- schemas
@@ -456,8 +607,35 @@ def shot_schema(with_facts=False):
         "required": ["n", "beat", "set", "on_screen", "props", "camera", "line", "sees"]}
 
 
-def shots_schema(n_min, n_max, with_facts=False):
-    return {"type": "object", "properties": {"shots": {"type": "array", "minItems": n_min, "maxItems": n_max, "items": shot_schema(with_facts)}}, "required": ["shots"]}
+def shots_schema(n_min, n_max, with_facts=False, rich=False):
+    item = rich_shot_schema(with_facts) if rich else shot_schema(with_facts)
+    sch = {"type": "object", "properties": {"shots": {"type": "array", "minItems": n_min, "maxItems": n_max, "items": item}}, "required": ["shots"]}
+    if rich:
+        sch["properties"] = {"logic_notes": {"type": "string"}, **sch["properties"]}
+    return sch
+
+
+# the Claude writer's richer shapes (premise game, beat jokes, per-shot direction); the local models keep the lean ones above
+RICH_PREMISE_SCHEMA = json.loads(json.dumps(PREMISE_SCHEMA))
+RICH_PREMISE_SCHEMA["properties"] = {"game": {"type": "string"}, **RICH_PREMISE_SCHEMA["properties"], "crowd_rule": {"type": "string"}}
+RICH_PREMISE_SCHEMA["required"] = ["game"] + RICH_PREMISE_SCHEMA["required"] + ["crowd_rule"]
+RICH_BEATS_SCHEMA = json.loads(json.dumps(BEATS_SCHEMA))
+RICH_BEATS_SCHEMA["properties"]["beats"]["items"]["properties"].update({"joke": {"type": "string"}, "seconds": {"type": "number"}})
+RICH_BEATS_SCHEMA["properties"]["beats"]["items"]["required"] = ["kind", "happens", "changes", "joke", "setup_for", "seconds"]
+
+
+def rich_shot_schema(with_facts=False):
+    s = shot_schema(with_facts)
+    p = s["properties"]
+    p["on_screen"]["items"]["properties"]["item"] = {"type": "string"}
+    p["camera"]["properties"]["intent"] = {"type": "string", "enum": list(INTENTS)}
+    p["camera"]["required"] = ["framing", "move", "subject", "intent"]
+    p["line"] = {"anyOf": [dict(p["line"]), {"type": "null"}]}
+    p["line"]["anyOf"][0]["properties"] = dict(p["line"]["anyOf"][0]["properties"], emote={"type": "string"})
+    p["line"]["anyOf"][0]["required"] = list(p["line"]["anyOf"][0]["required"]) + ["emote"]
+    p.update({"text_kind": {"type": "string"}, "sfx": {"type": "string"}, "duck": {"type": "boolean"}, "secs": {"type": "number"}})
+    s["required"] = ["n", "beat", "set", "transition", "on_screen", "props", "camera", "line", "text", "text_kind", "sfx", "duck", "secs", "sees"]
+    return s
 
 
 CRIT = ["sense", "continuity", "payoff", "hook_match", "visual"]
@@ -475,46 +653,66 @@ def critic_schema(axis):
 # ---------------------------------------------------------------------------------------------- listings
 def card_text(card):
     cast = "; ".join(f"{c.get('name')} ({c.get('kind', '')}, {c.get('role', '')})" for c in card.get("cast") or [])
-    return "\n".join([f"title: {card.get('title')}", f"want: {card.get('want')}", f"obstacle: {card.get('obstacle')}", f"rule: {card.get('rule')}",
-                      f"ending: {card.get('ending')}", f"setting: {card.get('setting')}", f"props: {', '.join(card.get('props') or [])}", f"cast: {cast}"])
+    return "\n".join(([f"game: {card['game']}"] if card.get("game") else []) +
+                     [f"title: {card.get('title')}", f"want: {card.get('want')}", f"obstacle: {card.get('obstacle')}", f"rule: {card.get('rule')}",
+                      f"ending: {card.get('ending')}", f"setting: {card.get('setting')}", f"props: {', '.join(card.get('props') or [])}", f"cast: {cast}"]
+                     + ([f"crowd: everyone {card['crowd_rule']}"] if card.get("crowd_rule") else []))
 
 
 def beats_text(beats):
-    return "\n".join(f"{i + 1}. [{b['kind']}] {b.get('happens')} -> changes: {b.get('changes')}" for i, b in enumerate(beats))
+    return "\n".join(f"{i + 1}. [{b['kind']}] {b.get('happens')} -> changes: {b.get('changes')}" + (f" | joke: {b['joke']}" if b.get("joke") else "")
+                     + (f" | ~{b['seconds']}s" if b.get("seconds") else "") for i, b in enumerate(beats))
 
 
 def shot_line(s):
     on = "; ".join(f"{c['name']}" + (f" at {c['at']}" if c.get("at") else "") + (f" {c['do']}" if c.get("do") else "") + (f" -> {c['to']}" if c.get("to") else "")
-                   + (f" ({c['emote']})" if c.get("emote") else "") for c in s.get("on_screen") or [])
+                   + (f" holding {c['item']}" if c.get("item") else "") + (f" ({c['emote']})" if c.get("emote") else "") for c in s.get("on_screen") or [])
     ln = s.get("line") or {}
     props = ", ".join(p["name"] if isinstance(p, dict) else str(p) for p in s.get("props") or [])
     cam = s.get("camera") or {}
+    extra = "".join([f" | TEXT \"{s['text']}\"" + (f" ({s['text_kind']})" if s.get("text_kind") else "") if s.get("text") else "",
+                     f" | SFX {s['sfx']}" if s.get("sfx") else "", " | MUSIC DUCK" if s.get("duck") else "", f" | {s['secs']}s" if s.get("secs") else ""])
     return (f"{s['n']}. [beat {s.get('beat')}] SET {s.get('set')} ({s.get('transition')}) | CAM {cam.get('framing')}/{cam.get('move')}"
-            + (f" on {cam['subject']}" if cam.get("subject") else "") + f" | ON SCREEN {on or '-'} | PROPS {props or '-'}"
-            + (f" | TEXT \"{s['text']}\"" if s.get("text") else "") + f"\n   SEES: {s.get('sees')}\n   "
-            + (f"{ln.get('who')}: \"{ln.get('say')}\"" + (f" [facts {','.join(ln.get('facts') or [])}]" if ln.get("facts") else "") if ln else "(no line)"))
+            + (f" on {cam['subject']}" if cam.get("subject") else "") + (f" [{cam['intent']}]" if cam.get("intent") else "")
+            + f" | ON SCREEN {on or '-'} | PROPS {props or '-'}" + extra + f"\n   SEES: {s.get('sees')}\n   "
+            + (f"{ln.get('who')}" + (f" ({ln['emote']})" if ln.get("emote") else "") + f": \"{ln.get('say')}\""
+               + (f" [facts {','.join(ln.get('facts') or [])}]" if ln.get("facts") else "") if ln else "(no line)"))
 
 
-def read_through(shots, title=""):
-    """Plain-text read-through: shot number, what we see, who says what."""
+def read_through(shots, title="", card=None):
+    """Plain-text read-through: shot number, length, what we see, who says what, on-screen text and sound."""
     out = [title.upper()] if title else []
+    if card and card.get("game"):
+        out.append(f"(game: {card['game']})")
+    t = 0.0
     for s in shots:
         ln = s.get("line") or {}
-        out.append(f"{s['n']:>2}. WE SEE: {s.get('sees')}")
+        secs = s.get("secs") or shot_seconds(s)
+        out.append(f"{s['n']:>2}. [{t:4.1f}s] WE SEE: {s.get('sees')}")
+        t += secs
         if ln:
-            out.append(f"    {str(ln.get('who')).upper()}: {ln.get('say')}")
+            out.append(f"    {str(ln.get('who')).upper()}" + (f" ({ln['emote']})" if ln.get("emote") else "") + f": {ln.get('say')}")
         if s.get("text"):
-            out.append(f"    [TEXT: {s['text']}]")
+            out.append(f"    [{(s.get('text_kind') or 'text').upper()}: {s['text']}]")
+        if s.get("sfx") or s.get("duck"):
+            out.append("    [" + " ".join(x for x in (f"SFX {s['sfx']}" if s.get("sfx") else "", "MUSIC DUCKS" if s.get("duck") else "") if x) + "]")
+    out.append(f"(~{t:.0f} s, {sum(len(words((s.get('line') or {}).get('say'))) for s in shots)} words)")
     return "\n".join(out)
 
 
 # ---------------------------------------------------------------------------------------------- the pipeline
 class Story:
-    """ask(job, system, user, schema, tag=..., **kw) is writers.Roles.ask (or a fake in tests)."""
+    """ask(job, system, user, schema, tag=..., **kw) is writers.Roles.ask (or a fake in tests): the LOCAL writer.
+
+    writer: "claude" | "local" | "auto" | None. The Claude writer (director/claude_writer.py, Anthropic API) is used for the comedy/
+    cartoon styles when a key works (auto = the default); every stage falls back to the local writer, with one printed line, when
+    it is unavailable (no key, 401, timeout, overload, budget, token cap). The deterministic checks, the critic loop and the
+    compile step are the same on both paths; only the prompts (much more detailed for Claude) and the model change.
+    claude: an injected ClaudeWriter (tests)."""
 
     def __init__(self, style, cat, ask, log=print, seconds=40, style_name=None, style_notes="", rate_key=None, speed=1.1,
                  extra_rules="", quality_axis="funny", facts_block="", with_facts=False, max_line=16, cast_hint="", fixed_cast=None,
-                 n_shots=None, progress=None):
+                 n_shots=None, progress=None, writer=None, claude=None):
         self.style, self.cat, self.ask_fn, self.log = style, cat, ask, log
         self.seconds, self.speed = float(seconds), float(speed)
         self.style_name = style_name or style
@@ -532,11 +730,50 @@ class Story:
         self.timings = {}
         self.record = {"premise_attempts": [], "beats_attempts": [], "drafts": [], "notes": []}
         self.progress = progress or (lambda *a: None)
+        self.claude = claude
+        self.writer_note = None
+        if claude is None:
+            from . import claude_writer as CW
+            req = writer or getattr(getattr(ask, "__self__", None), "requested_writer", None)
+            self.claude, self.writer_note = CW.for_story(style, req, log=log)
+            if self.writer_note:
+                self.log(self.writer_note)
+        self.writer = "claude" if self.claude is not None else "local"
+        self._cw = self.claude          # kept for the report after a fall-back
+        self._system = None
 
-    def ask(self, job, user, schema, **kw):
+    # -- model routing
+    def claude_system(self):
+        """[(text, cache)] : the house guide + this short's kit and format notes; identical for every call of the run (cached)."""
+        if self._system is None:
+            kit = self.cat.kit_text()
+            fmt = (f"=== FORMAT: {self.style_name} ===\n{self.style_notes}\n"
+                   + (f"Cast guidance: {self.cast_hint}\n" if self.cast_hint else "")
+                   + (f"Fixed cast: " + "; ".join(f"{c['name']} ({c.get('kind')}, {c.get('role')})" for c in self.fixed_cast) + "\n" if self.fixed_cast else "")
+                   + (f"House rules for this format: {self.extra_rules}\n" if self.extra_rules else "")
+                   + "Where the format notes conflict with your instructions (e.g. a first-person narrator), your instructions win: first-person "
+                     "lines belong to the hero, on screen.\n"
+                   + (f"\n{self.facts_block}\n" if self.facts_block else ""))
+            self._system = [(P("claude_guide"), False), (kit + "\n\n" + fmt, True)]
+        return self._system
+
+    def ask(self, job, name, fields, schema, rich_schema=None, **kw):
+        """One stage call: Claude with the claude_<name> prompt, else (or after a failure) the local writer with <name>."""
         t0 = time.time()
         try:
-            return self.ask_fn(job, P("system"), user, schema, tag=f"story-{self.style}-{job}", **kw)
+            if self.claude is not None:
+                from . import claude_writer as CW
+                try:
+                    r = self.claude.ask(job, self.claude_system(), P("claude_" + name, **fields), rich_schema or schema)
+                    self.record.setdefault("writer_calls", []).append({"job": job, "writer": "claude"})
+                    return r
+                except CW.Unavailable as e:
+                    self.log(f"Claude writer unavailable ({e.reason}), using local model" + ("" if e.fatal else " for this step"))
+                    self.record["notes"].append(f"{job}: Claude writer unavailable ({e.reason}); local model used" + ("" if e.fatal else " for this step"))
+                    if e.fatal:
+                        self.claude, self.writer = None, "local (Claude fell back)"
+            self.record.setdefault("writer_calls", []).append({"job": job, "writer": "local"})
+            return self.ask_fn(job, P("system"), P(name, **fields), schema, tag=f"story-{self.style}-{job}", **kw)
         finally:
             self.timings[job] = round(self.timings.get(job, 0) + time.time() - t0, 1)
 
@@ -545,15 +782,15 @@ class Story:
         best, last = None, None
         for a in range(attempts):
             m = self.cat.menu()
-            user = P("premise", seconds=int(self.seconds), style_name=self.style_name, style_notes=self.style_notes, topic=topic,
-                     facts_block=self.facts_block, sets=m["sets"], props=m["props"], cast_rule=self.cast_hint and f"- cast: {self.cast_hint}",
-                     avoid="; ".join(list(avoid)[-10:]) or "(none)", cast_hint=self.cast_hint or "1-3 invented first names; kind from the catalog",
-                     extra_rules=self.extra_rules + (f"\nAttempt {a + 1}. The last card was rejected: {'; '.join(last[:5])}. Write a NEW card that fixes this." if last else ""))
-            card = self.ask("premise", user, PREMISE_SCHEMA, temperature=0.85 if a == 0 else 0.75, max_tokens=900)
+            fields = dict(seconds=int(self.seconds), style_name=self.style_name, style_notes=self.style_notes, topic=topic,
+                          facts_block=self.facts_block, sets=m["sets"], props=m["props"], cast_rule=self.cast_hint and f"- cast: {self.cast_hint}",
+                          avoid="; ".join(list(avoid)[-10:]) or "(none)", cast_hint=self.cast_hint or "1-3 invented first names; kind from the catalog",
+                          extra_rules=(self.extra_rules if self.claude is None else "") + (f"\nAttempt {a + 1}. The last card was rejected: {'; '.join(last[:5])}. Write a NEW card that fixes this." if last else ""))
+            card = self.ask("premise", "premise", fields, PREMISE_SCHEMA, rich_schema=RICH_PREMISE_SCHEMA, temperature=0.85 if a == 0 else 0.75, max_tokens=900)
             card = self._clean_card(card)
             probs = check_premise(card, self.cat)
             if not probs:
-                chk = self.ask("check", P("check_premise", card=card_text(card), style_notes=self.style_notes[:1500]), CHECK_SCHEMA, temperature=0.1, max_tokens=400)
+                chk = self.ask("check", "check_premise", dict(card=card_text(card), style_notes=self.style_notes[:1500]), CHECK_SCHEMA, temperature=0.1, max_tokens=400)
                 if not chk.get("ok"):
                     probs = ["premise check: " + _s(p, 30) for p in (chk.get("problems") or ["the ending does not follow"])][:4]
             self.record["premise_attempts"].append({"card": card, "problems": probs})
@@ -570,9 +807,13 @@ class Story:
 
     def _clean_card(self, card):
         c = {k: _s(card.get(k), 40) for k in ("title", "want", "obstacle", "rule", "ending")}
+        if _s(card.get("game"), 40):
+            c = {"game": _s(card.get("game"), 40), **c}
         c["title"] = _s(card.get("title"), 6)
         c["setting"] = self.cat.norm_set(card.get("setting"), "premise: ") or (self.cat.sets[0] if self.cat.sets else None)
         c["props"] = [p["name"] for p in (self.cat.norm_prop(x, "premise: ") for x in (card.get("props") or [])[:5]) if p]
+        if _s(card.get("crowd_rule"), 8):
+            c["crowd_rule"] = _s(card.get("crowd_rule"), 8)
         if self.fixed_cast:
             c["cast"] = [dict(x) for x in self.fixed_cast]
         else:
@@ -593,10 +834,10 @@ class Story:
     def beats(self, card, attempts=3):
         best, last = None, None
         for a in range(attempts):
-            user = P("beats", seconds=int(self.seconds), style_name=self.style_name, card=card_text(card), style_notes=self.style_notes,
-                     facts_block=self.facts_block, n_min=5, n_max=8,
-                     extra_rules=self.extra_rules + (f"\nAttempt {a + 1}. The last beat sheet was rejected: {'; '.join(last[:5])}. Fix exactly that." if last else ""))
-            r = self.ask("draft", user, BEATS_SCHEMA, temperature=0.7, max_tokens=1400)
+            fields = dict(seconds=int(self.seconds), style_name=self.style_name, card=card_text(card), style_notes=self.style_notes,
+                          facts_block=self.facts_block, n_min=5, n_max=8,
+                          extra_rules=(self.extra_rules if self.claude is None else "") + (f"\nAttempt {a + 1}. The last beat sheet was rejected: {'; '.join(last[:5])}. Fix exactly that." if last else ""))
+            r = self.ask("draft", "beats", fields, BEATS_SCHEMA, rich_schema=RICH_BEATS_SCHEMA, temperature=0.7, max_tokens=1400)
             kept, probs = check_beats(r.get("beats"))
             self.record["beats_attempts"].append({"beats": r.get("beats"), "kept": kept, "problems": probs})
             last = probs
@@ -611,12 +852,17 @@ class Story:
     # -- stage c
     def shots(self, card, beats, notes=None):
         m = self.cat.menu()
-        extra = self.extra_rules + (("\nAN EDITOR REJECTED THE LAST DRAFT. Write a NEW shot script that fixes every one of these problems:\n- "
-                                     + "\n- ".join(notes[:14])) if notes else "")
-        user = P("shots", seconds=int(self.seconds), style_name=self.style_name, card=card_text(card), beats=beats_text(beats), style_notes=self.style_notes,
-                 facts_block=self.facts_block, words=self.target, n_shots=self.n_shots, max_line=self.max_line, line_extra=', "facts", "stance"' if self.with_facts else "",
-                 narrator_rule=" (or the narrator)" if self.cat.narrator else "", extra_rules=extra, **m)
-        r = self.ask("draft", user, shots_schema(max(5, self.n_shots - 4), self.n_shots + 4, self.with_facts), temperature=0.7, max_tokens=500 + 260 * self.n_shots)
+        extra = (self.extra_rules if self.claude is None else "") + (("\nAN EDITOR REJECTED THE LAST DRAFT. Write a NEW shot script that fixes every one of these problems:\n- "
+                                                                       + "\n- ".join(notes[:14])) if notes else "")
+        fields = dict(seconds=int(self.seconds), style_name=self.style_name, card=card_text(card), beats=beats_text(beats), style_notes=self.style_notes,
+                      facts_block=self.facts_block, words=self.target, n_shots=self.n_shots, max_line=self.max_line,
+                      line_extra=', "facts", "stance"' if self.with_facts else "", narrator_rule=" (or the narrator)" if self.cat.narrator else "",
+                      extra_rules=extra, **m)
+        lo, hi = max(5, self.n_shots - 4), self.n_shots + 4
+        r = self.ask("draft", "shots", fields, shots_schema(lo, hi, self.with_facts), rich_schema=shots_schema(lo, hi, self.with_facts, rich=True),
+                     temperature=0.7, max_tokens=500 + 260 * self.n_shots)
+        if r.get("logic_notes"):
+            self.record["notes"].append("writer's logic pass: " + _s(r["logic_notes"], 60))
         return normalize_shots(r.get("shots"), self.cat, card)
 
     # -- stage d
@@ -639,8 +885,8 @@ class Story:
         return out, st
 
     def critic(self, card, shots):
-        r = self.ask("critique", P("critic", style_name=self.style_name, title=card.get("title"), card=card_text(card),
-                                   shots="\n".join(shot_line(s) for s in shots), quality_axis=self.quality_axis),
+        r = self.ask("critique", "critic", dict(style_name=self.style_name, title=card.get("title"), card=card_text(card),
+                                                shots="\n".join(shot_line(s) for s in shots), quality_axis=self.quality_axis),
                      critic_schema(self.quality_axis), temperature=0.2, max_tokens=500 + 90 * len(shots))
         valid = {s["n"] for s in shots}
         probs = [{"n": x["n"], "code": "critic", "msg": _s(p, 40)} for x in r.get("shots") or [] if isinstance(x, dict) and x.get("n") in valid
@@ -659,9 +905,10 @@ class Story:
         for p in flagged:
             bys.setdefault(p["n"], []).append(p["msg"])
         listing = "\n".join(f"shot {n}: " + " | ".join(ms) for n, ms in sorted(bys.items()))
-        user = P("rewrite", style_name=self.style_name, card=card_text(card), shots="\n".join(shot_line(s) for s in shots), flagged=listing,
-                 style_notes=self.style_notes, facts_block=self.facts_block, **m)
-        r = self.ask("rewrite", user, shots_schema(1, len(bys) + 2, self.with_facts), temperature=0.5, max_tokens=400 + 300 * len(bys))
+        fields = dict(style_name=self.style_name, card=card_text(card), shots="\n".join(shot_line(s) for s in shots), flagged=listing,
+                      style_notes=self.style_notes, facts_block=self.facts_block, **m)
+        r = self.ask("rewrite", "rewrite", fields, shots_schema(1, len(bys) + 2, self.with_facts),
+                     rich_schema=shots_schema(1, len(bys) + 2, self.with_facts, rich=True), temperature=0.5, max_tokens=400 + 300 * len(bys))
         fixes = r.get("shots") or []
         for f in fixes:
             if isinstance(f, dict):
@@ -726,9 +973,16 @@ class Story:
         (dd / "shots.json").write_text(json.dumps({"title": card.get("title"), "shots": shots, "catalog_mappings": list(dict.fromkeys(self.cat.notes))[:80],
                                                    **(extra or {})}, indent=1, ensure_ascii=False))
         (dd / "critic.json").write_text(json.dumps({"picked_round": self.record.get("picked_round"), "drafts": self.record["drafts"], "notes": self.record["notes"],
-                                                    "timings": self.timings, "remaining": best["deterministic"] + best["critic"] + best["length"]},
-                                                   indent=1, ensure_ascii=False))
-        (dd / "readthrough.txt").write_text(read_through(shots, card.get("title") or ""))
+                                                    "timings": self.timings, "remaining": best["deterministic"] + best["critic"] + best["length"],
+                                                    "writer": self.writer_report()}, indent=1, ensure_ascii=False))
+        (dd / "readthrough.txt").write_text(read_through(shots, card.get("title") or "", card))
+
+    def writer_report(self):
+        calls = self.record.get("writer_calls") or []
+        rep = {"writer": self.writer, "note": self.writer_note, "calls": {w: sum(1 for c in calls if c["writer"] == w) for w in ("claude", "local")}}
+        if self._cw is not None and hasattr(self._cw, "report"):
+            rep["claude"] = self._cw.report()
+        return rep
 
 
 # ---------------------------------------------------------------------------------------------- compile
@@ -837,36 +1091,81 @@ def place_ink_props(spec, props_per_beat, cat, hero):
 
 
 def compile_lowpoly(card, beats, shots, cat, hud_kinds=()):
-    """-> (stage3d script, premise props for place_props). Items are acted on in their shots; world props, piles, sprays,
-    vehicles and animals go to stage3d.place_props (which puts them in the set and acts on them)."""
+    """-> (stage3d script, premise props for place_props). Items are acted on in their shots (a character's own "item", else the
+    shot's item props by the speaker); a character whose place changes inside a set walks there; text goes to the HUD kind the
+    shot names (else a sticker / the format's default card); "sfx" and "duck" ride along (apply_story_extras puts the duck on
+    the staged scenes). World props, piles, sprays, vehicles and animals go to stage3d.place_props."""
     scenes = []
+    hud_kinds = list(hud_kinds or [])
+    place_of, cur_set, holder_of = {}, None, {}
+    stage_places = {}
+
+    def walkable(st):   # places stage3d can aim a walk at in this set (others would be dropped there: no pointless walks)
+        if st not in stage_places:
+            try:
+                stage_places[st] = {p.lower() for p in S3.places_for(S3.map_set(st, cat.vocab, cat.preset))} if cat.vocab else set()
+            except Exception:
+                stage_places[st] = set()
+        return stage_places[st]
     for s in shots:
         ln = s.get("line")
+        if s.get("set") != cur_set:
+            cur_set, place_of, holder_of = s.get("set"), {}, {}
+        places = {p.lower() for p in cat.places.get(cur_set or "", [])} & walkable(cur_set)
         acts = []
         for c in s["on_screen"]:
+            at = str(c.get("at") or "").lower()
+            if at in places and place_of.get(c["name"]) not in (None, at) and c.get("do") not in ("walk", "run", "sprint", "sneak", "enter", "exit"):
+                acts.append({"who": c["name"], "do": "walk", "to": at})       # the move is visible, never a teleport
+            if at in places:
+                place_of[c["name"]] = at
             if not c.get("do"):
                 continue
             a = {"who": c["name"], "do": c["do"]}
             if c.get("to"):
                 a["to"] = c["to"]
-            if c.get("emote"):
-                a["expr"] = c["emote"]
+            if c.get("item"):
+                a["item"] = c["item"]
+            emote = c.get("emote") or ((ln or {}).get("emote") if (ln or {}).get("who") == c["name"] else None)
+            if emote:
+                a["expr"] = emote
+            if c["do"] in ("walk", "run", "sprint", "sneak") and not a.get("to") and at in places:
+                a["to"] = at
             acts.append(a)
+        for a in acts:   # who holds what after this shot (a give hands it over)
+            if a.get("item"):
+                holder_of[a["item"]] = a["to"] if a.get("do") == "give" and a.get("to") else a["who"]
+        held = {a.get("item") for a in acts if a.get("item")}
         for p in s.get("props") or []:
-            if p.get("mode") == "item":
+            if p.get("mode") == "item" and p["value"] not in held and p["value"] not in holder_of:
                 holder = (ln or {}).get("who") if (ln or {}).get("who") not in (None, "narrator") else (acts[0]["who"] if acts else None)
                 if holder:
                     acts.insert(0, {"who": holder, "do": "show", "item": p["value"]})
+                    holder_of[p["value"]] = holder
         cam = s.get("camera") or {}
         sc = {"set": s.get("set"), "lines": [{"who": ln["who"], "say": ln["say"]}] if ln else [], "actions": acts[:4],
-              "shot": {"type": cam.get("framing"), "subject": cam.get("subject") or (acts[0]["who"] if acts else None), "camera": cam.get("move")}}
-        if s.get("text") and hud_kinds:
-            kind = "location" if s.get("transition") == "cut" and "location" in hud_kinds else ("objective" if "objective" in hud_kinds else hud_kinds[0])
-            sc["hud"] = {"kind": kind, "text": s["text"]}
+              "shot": {"type": cam.get("framing"), "subject": cam.get("subject") or (acts[0]["who"] if acts else None), "camera": cam.get("move"),
+                       **({"intent": cam["intent"]} if cam.get("intent") else {}), **({"angle": cam["angle"]} if cam.get("angle") else {})}}
+        if s.get("text"):
+            tk = s.get("text_kind") or ""
+            if tk == "sticker" or (not tk and not hud_kinds):
+                sc["sticker"] = s["text"]
+            elif tk in hud_kinds:
+                sc["hud"] = {"kind": tk, "text": s["text"]}
+            elif hud_kinds:
+                kind = "location" if s.get("transition") == "cut" and "location" in hud_kinds else ("objective" if "objective" in hud_kinds else hud_kinds[0])
+                sc["hud"] = {"kind": kind, "text": s["text"]}
+        if s.get("sfx"):
+            sc["sfx"] = s["sfx"]
+        if s.get("duck"):
+            sc["duck"] = True
         if not sc["lines"]:
             if not scenes:
                 continue
             scenes[-1]["actions"] = (scenes[-1]["actions"] + acts)[:5]   # a silent shot rides on the previous line
+            for k in ("sfx", "duck", "sticker", "hud"):
+                if sc.get(k) and not scenes[-1].get(k):
+                    scenes[-1][k] = sc[k]
             continue
         scenes.append(sc)
     seen, props = set(), []
@@ -877,4 +1176,180 @@ def compile_lowpoly(card, beats, shots, cat, hud_kinds=()):
                 props.append(dict(p, who=next((c["name"] for c in s["on_screen"]), None)))
     cast = [{"name": c["name"], "preset": c.get("kind") or "npc", "role": "hero" if i == 0 else "support", **({"voice": c["voice"]} if c.get("voice") else {})}
             for i, c in enumerate(card.get("cast") or [])]
-    return {"title": card.get("title"), "cast": cast, "set": shots[0].get("set") if shots else None, "scenes": scenes}, props
+    out = {"title": card.get("title"), "cast": cast, "set": shots[0].get("set") if shots else None, "scenes": scenes}
+    if card.get("crowd_rule"):
+        out["crowd_rule"] = card["crowd_rule"]
+    return out, props
+
+
+def apply_story_extras(spec_scenes, script, duck_volume=0.25):
+    """After stage3d.stage: a script scene marked "duck" dips the music bed for the staged scene(s) that carry its line
+    (scene-level "musicVolume"). stage() splits long scenes, so the match is by spoken text. -> number of scenes ducked."""
+    ducked = 0
+    for sc in script.get("scenes") or []:
+        if not sc.get("duck"):
+            continue
+        says = {S3._norm(l.get("say")) for l in sc.get("lines") or [] if l.get("say")}
+        for out in spec_scenes:
+            if any(S3._norm(l.get("say")) in says or any(S3._norm(l.get("say")) and S3._norm(l.get("say")) in x for x in says)
+                   for l in out.get("lines") or []):
+                out["musicVolume"] = duck_volume
+                ducked += 1
+    return ducked
+
+
+# ---------------------------------------------------------------------------------------------- staged files -> video (CLI)
+# The story-writer agent (agents/story-writer.md) writes premise.json / beats.json / shots.json into <project>/director/;
+# these commands validate them against the kit and compile them exactly like the API path does.
+#
+#   python -m director.story kit <style>                         the kit + house guide the writer must use
+#   python -m director.story check <project> --style <style>     every deterministic check, the kit mappings, the length
+#   python -m director.story compile <project> --style <style>   -> video.json (+ director/script.json, motion.json, readthrough.txt)
+
+def catalog_for(style):
+    from . import presets as PR
+    if style in ("duo", "inkstory"):
+        return Catalog(style), None
+    p = PR.get_lowpoly(style)
+    if not p:
+        raise SystemExit(f"unknown style '{style}' (duo, inkstory or a low-poly preset id)")
+    return Catalog(style, p), p
+
+
+def load_staged(pd):
+    dd = Path(pd) / "director"
+    try:
+        pj = json.loads((dd / "premise.json").read_text())
+        bj = json.loads((dd / "beats.json").read_text())
+        sj = json.loads((dd / "shots.json").read_text())
+    except FileNotFoundError as e:
+        raise SystemExit(f"missing staged file: {e.filename}")
+    return pj.get("premise") or (pj.get("card") or {}).get("title"), pj.get("card") or {}, bj.get("beats") or [], sj.get("shots") or []
+
+
+def check_project(pd, style, seconds=None, speed=None, quiet=False):
+    """-> report dict (and printed unless quiet): premise, beats and shot problems, length, kit mappings."""
+    from . import length as Lm
+    cat, p = catalog_for(style)
+    premise, card, beats_in, raw = load_staged(pd)
+    cat.cast = [c for c in card.get("cast") or [] if isinstance(c, dict) and c.get("name")]
+    seconds = float(seconds or (p or {}).get("default_seconds") or 40)
+    narr = ((p or {}).get("voices") or {}).get("narrator") if p else None
+    speed = float(speed or (narr or {}).get("speed") or 1.1) if isinstance(narr, dict) or speed else 1.1
+    beats, bprobs = check_beats(beats_in)
+    shots = normalize_shots(raw, cat, card)
+    det = check_shots(shots, cat, card, beats, speed)
+    rate_key = style if style in Lm.RATES else ("lowpoly" if p else style)
+    target = Lm.target_words(seconds, rate_key, speed)
+    lst = Lm.status(Lm.count([s["line"] for s in shots if s.get("line")]), target)
+    rep = {"premise": check_premise(card, cat), "beats": bprobs, "shots": det, "length": lst, "kit_mappings": list(dict.fromkeys(cat.notes)),
+           "seconds_est": round(sum(s.get("secs") or shot_seconds(s, speed) for s in shots), 1)}
+    if not quiet:
+        print(f"premise: {rep['premise'] or 'ok'}")
+        print(f"beats:   {bprobs or 'ok'} ({len(beats)} beats)")
+        print(f"shots:   {len(shots)} shots, ~{rep['seconds_est']} s; " + ("ok" if not det else f"{len(det)} problems"))
+        for d in det:
+            print(f"   shot {d['n']}: [{d['code']}] {d['msg']}")
+        print(f"length:  {lst['words']} words for a {lst['target']}-word target ({lst['ratio']:.0%})" + (f"  {lst['flag']}" if lst.get("flag") else ""))
+        print("kit:     " + ("every value is in the kit" if not cat.notes else f"{len(cat.notes)} mappings:"))
+        for n in dict.fromkeys(cat.notes):
+            print(f"   {n}")
+    return rep, (card, beats, shots, cat, p, premise, seconds, speed)
+
+
+class _AgentLLM:
+    """Stand-in for the director's llm when the script was written by the story-writer agent (no model is called)."""
+    name, stats = "claude-agent", {}
+
+    def describe(self):
+        return "story-writer agent (Claude Code)"
+
+    def model(self, *a):
+        return "story-writer"
+
+
+def compile_project(pd, style, seconds=None, speed=None, fmt=None):
+    """Staged files -> video.json through the same builders as the automatic pipeline. -> (spec path, report)."""
+    pd = Path(pd).expanduser().resolve()
+    rep, (card, beats, shots, cat, p, premise, seconds, speed) = check_project(pd, style, seconds, speed, quiet=True)
+    if not shots:
+        raise SystemExit("shots.json has no shots")
+    dd = pd / "director"
+    (dd / "shots.compiled.json").write_text(json.dumps({"title": card.get("title"), "shots": shots, "kit_mappings": rep["kit_mappings"],
+                                                        "problems": rep["shots"], "length": rep["length"]}, indent=1, ensure_ascii=False))
+    (dd / "readthrough.txt").write_text(read_through(shots, card.get("title") or "", card))
+    if p:   # low-poly preset
+        from . import lowpoly as LP
+        lp = LP.LowPoly(pd, {"short_style": style, "seconds": seconds}, _AgentLLM(), out=lambda *a: None, vocab=cat.vocab)
+        hud = cat.vocab.extra.get("hud") or []
+        script, props = compile_lowpoly(card, beats, shots, cat, hud_kinds=[h for h in (cat.hud_kinds or hud) if h not in S3.FULLSCREEN_HUD])
+        script["caption"] = card.get("want")
+        spec, castinfo, report = lp.build_spec(premise or card.get("title"), script, props=props)
+        rep["ducked_scenes"] = apply_story_extras(spec["scenes"], script)
+        (dd / "script.json").write_text(json.dumps(script, indent=1, ensure_ascii=False))
+        (dd / "motion.json").write_text(json.dumps(report, indent=1))
+        lp.write_brief(premise or card.get("title"), spec, None, report)
+        lp.write_caption(script, spec)
+    elif style == "duo":
+        from . import duo
+        cast = card.get("cast") or []
+        if len(cast) < 2:
+            raise SystemExit("duo needs two cast members (host first, sidekick second)")
+        host, bot = cast[0]["name"], cast[1]["name"]
+        lines = compile_duo(card, shots, host, bot)
+        spec = duo.make_spec({"topic": premise or card.get("title"), "title": card.get("title"), "host": host, "sidekick": bot,
+                              "format": fmt or next(iter(duo.FORMATS)), "lines": lines}, 0)
+        print("note: the duo fact gate (director/facts.py) runs only in `studio auto`; check every factual line against the fact sheet yourself")
+    else:   # inkstory
+        from . import inkstory
+        ink_beats, props = compile_ink(card, beats, shots, cat)
+        cast = [{"name": c["name"], **({"role": "hero"} if i == 0 else {})} for i, c in enumerate(card.get("cast") or [])]
+        outline = {"title": card.get("title"), "set": {"kind": card.get("setting") or "town", "time": "day"}, "cast": cast,
+                   "hero": cast[0]["name"] if cast else None, "beats": ink_beats}
+        spec = inkstory.make_spec(outline, 0)
+        place_ink_props(spec, props, cat, outline.get("hero"))
+        print("note: the inkstory fact gate (director/facts.py) runs only in `studio auto`; check every factual line against the fact sheet yourself")
+    (pd / "video.json").write_text(json.dumps(spec, indent=1, ensure_ascii=False))
+    return pd / "video.json", rep
+
+
+def _main(argv):
+    import argparse
+    ap = argparse.ArgumentParser(prog="python -m director.story", description="Story kit, checks and compile for staged story files.")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    k = sub.add_parser("kit", help="print the kit and the house guide for a style")
+    k.add_argument("style")
+    k.add_argument("--no-guide", action="store_true")
+    for name in ("check", "compile"):
+        c = sub.add_parser(name)
+        c.add_argument("project")
+        c.add_argument("--style", required=True)
+        c.add_argument("--seconds", type=float)
+        c.add_argument("--speed", type=float)
+        c.add_argument("--format", help="duo format id")
+    a = ap.parse_args(argv)
+    if a.cmd == "kit":
+        cat, p = catalog_for(a.style)
+        if not a.no_guide:
+            print(P("claude_guide"))
+        print(cat.kit_text())
+        if p:
+            print(f"\n=== FORMAT: {p['name']} ({a.style}) ===\n{p.get('description', '')}\nlength: {p.get('length_s')} s (default {p.get('default_seconds')})"
+                  f"\nbeats: " + " | ".join(f"{b['beat']} {b['start']}-{b['end']}s: {b['purpose']}" for b in p.get("structure", []))
+                  + f"\nhook rule: {p.get('hook_rule', '')}\nending rule: {p.get('ending_rule', '')}\nHUD: {p.get('hud_beats', '')}"
+                  + f"\ndo: {'; '.join(p.get('do', []))}\ndon't: {'; '.join(p.get('dont', []))}"
+                  + f"\ncast presets: hero {p['cast']['hero'].get('preset')}; others " + ", ".join(o.get("preset", "?") for o in p["cast"].get("others", [])))
+        return 0
+    pd = Path(a.project).expanduser()
+    if a.cmd == "check":
+        rep, _ = check_project(pd, a.style, a.seconds, a.speed)
+        return 1 if (rep["premise"] or rep["beats"] or rep["shots"] or not rep["length"]["ok"]) else 0
+    path, rep = compile_project(pd, a.style, a.seconds, a.speed, a.format)
+    n = len(rep["shots"])
+    print(f"compiled -> {path}" + (f"  ({n} remaining problems: run `check`)" if n else "") + (f"; {len(rep['kit_mappings'])} kit mappings" if rep["kit_mappings"] else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    import sys as _sys
+    _sys.exit(_main(_sys.argv[1:]))

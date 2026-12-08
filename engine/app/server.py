@@ -427,7 +427,8 @@ def r_voices(h, q):
     if not kv:  # Kokoro voice file missing: at least list the catalog voices
         kv = [{"id": k, "lang": "American English" if k[0] == "a" else "British English", "english": True,
                "featured": True, **v} for k, v in cat.items()]
-    return {"kokoro": kv, "premium": core.premium_voices(), "kokoro_installed": (core.MODELS / "kokoro-v1.0.onnx").exists()}
+    return {"kokoro": kv, "presets": core.voice_presets(), "premium": core.premium_voices(),
+            "kokoro_installed": (core.MODELS / "kokoro-v1.0.onnx").exists()}
 
 
 VOICE_RE = re.compile(r"^[a-z]{2}_[a-z]+(\+[a-z]{2}_[a-z]+)?$")
@@ -435,6 +436,13 @@ VOICE_RE = re.compile(r"^[a-z]{2}_[a-z]+(\+[a-z]{2}_[a-z]+)?$")
 
 def r_voice_sample(h, q):
     v = q.get("voice", "")
+    if core.PRESET_NAME_RE.match(v) and not VOICE_RE.match(v):  # a named preset: play its Kokoro voice
+        pr = next((x for x in core.voice_presets() if x["id"] == v), None)
+        if not pr:
+            raise HTTPError(400, "unknown voice")
+        if not pr.get("sample_voice"):
+            raise HTTPError(400, f"the {v} preset uses the {pr.get('engine') or 'other'} engine: no sample here")
+        v = pr["sample_voice"]
     if not VOICE_RE.match(v):
         raise HTTPError(400, "bad voice")
     names = {x["id"] for x in h.app.voices.kokoro_voices()}
@@ -462,7 +470,7 @@ def r_system(h, q):
         code, out, err = core.run_studio("models", "list", timeout=25)
         mcli = (out or err).strip()[:6000]
     return {"doctor": a.doctor, "models": core.local_models(), "models_cli": mcli, "disk": library.disk(), "commands": sorted(core.commands()),
-            "directors": core.directors(), "home": str(core.HOME)}
+            "directors": core.directors(), "home": str(core.HOME), "writer": core.writer_check()}
 
 
 def r_draft(h, q, did):
@@ -754,7 +762,7 @@ def build_auto(d):
         raise HTTPError(400, "unknown theme")
     put("--theme", theme)
     voice = d.get("voice") or None
-    if voice and not VOICE_RE.match(str(voice)):
+    if voice and not VOICE_RE.match(str(voice)) and str(voice) not in {x["id"] for x in core.voice_presets()}:
         raise HTTPError(400, "bad voice")
     put("--voice", voice)
     llm = d.get("director", "local")

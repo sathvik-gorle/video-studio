@@ -5,20 +5,12 @@
   -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent), linear-gradient(180deg, transparent, #000 3%, #000 97%, transparent); mask-composite: intersect; }
 .ms-cam > .m3-lab { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .m3-root .m3-err { position: absolute; left: 6%; right: 6%; top: 40%; text-align: center; font: italic 400 calc(var(--k)*36) / 1.2 var(--ms-serif); color: var(--muted); }
-/* vertical: the 3D stage is the hero. A one-line title band on top (y 112), then the stage, then readout / state / note
-   directly under it, ending at y 1386 — just above the spoken captions (1394–1534). The text boxes under the stage get a
-   fixed height for the whole scene (the tallest step's text, measured at build), so the stage never resizes mid-scene. */
-.ms-vert.m3-root { top: calc(var(--k)*112); bottom: calc(var(--k)*534); gap: calc(var(--k)*8); }
-.ms-vert.m3-root .ms-title { font-size: calc(var(--k)*76); }
-.ms-vert.m3-root .ms-sub { font-size: calc(var(--k)*40); margin-top: calc(var(--k)*4); }
-.ms-vert.m3-root .ms-ts-rule .ms-title, .ms-vert.m3-root.ms-ts-rule .ms-title { padding-bottom: calc(var(--k)*8); }
+/* vertical: the shared mathshort column (48-mathshort.css: y 100–1528, title fitted to one line, fixed-height text
+   under the stage); the 3D stage sits right under the title, readout / state / note under it */
 .ms-vert.m3-root .ms-head { order: 1; } .ms-vert.m3-root .ms-stage { order: 2; } .ms-vert.m3-root .ms-read { order: 3; }
 .ms-vert.m3-root .ms-state { order: 4; } .ms-vert.m3-root .ms-note { order: 5; margin-top: calc(var(--k)*-4); }
-.m3-root.m3-has-read .ms-read { display: block; min-height: var(--m3-read); }
-.m3-root.m3-has-cap .ms-state { display: block; min-height: var(--m3-cap); }
-.m3-root.m3-has-note .ms-note { display: block; min-height: var(--m3-note); }
-.ms-vert.m3-root .ms-read { font-size: calc(var(--k)*48); line-height: 1.2; }
-.ms-vert.m3-root .ms-state { font-size: calc(var(--k)*56); line-height: 1.12; }
+.ms-vert.m3-root .ms-read { font-size: max(calc(var(--k)*38), calc(var(--k)*48*var(--ms-ts, 1))); line-height: 1.2; }
+.ms-vert.m3-root .ms-state { font-size: max(calc(var(--k)*46), calc(var(--k)*56*var(--ms-ts, 1))); line-height: 1.12; }
 /* landscape: a wide stage (1300 × 680) under the title band; the readout is a column in the left margin, state + note
    under the stage */
 .ms-land.m3-root .ms-head { top: calc(var(--k)*28); }

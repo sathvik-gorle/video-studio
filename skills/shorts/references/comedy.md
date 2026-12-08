@@ -1,5 +1,14 @@
 # Comedy pipeline
 
+**Who writes the script.** `studio auto` for a comedy short (every low-poly preset, duo, inkstory) uses the Claude writer
+(`--writer auto`, the default) when an Anthropic key is set up, else the local models; mathshort always stays local. The run
+prints `Claude writer unavailable (<reason>), using local model` once when it falls back. When you (Claude in this session)
+write the script yourself, use the `story-writer` agent: it follows the same house guide
+(`engine/director/prompts/story/claude_guide.txt`) and kit (`python -m director.story kit <style>`), writes the staged files and
+validates them with `python -m director.story check|compile`. Schema: [story-script.md](../../video-studio/references/story-script.md).
+The steps below are the human-side method; the guide encodes the same rules (one game, escalation, specifics, play it
+straight, show the joke, the button calls back line 1, one object keeps one name, a third-person narrator).
+
 Language models converge on the same few jokes: over 90% of 1,008 sampled ChatGPT jokes were the same 25. So: anchor on a human seed, generate many angles, judge them pairwise, then punch up. Write each step's output into `brief.md`.
 
 1. **Seed (from the user, required).** One real, specific observation, rule, character or frustration. Example: "my dorm's laundry room only works at 3 a.m."
@@ -36,7 +45,9 @@ Language models converge on the same few jokes: over 90% of 1,008 sampled ChatGP
    - the length is within the preset;
    - no cloned meme, catchphrase or character;
    - nothing mean-spirited about real groups.
-7. **Stage.** Convert lines into `scene3d` shots and actions, with SFX on contact frames (2D `rig2d` skits are retired).
+7. **Stage.** Write the shot script (per shot: set, place, characters with a kit verb, item and emotion, camera framing + move +
+   intent, the line with speaker and delivery, sticker or HUD text, a sound on the contact frame, the music duck on the
+   punchline, seconds), then `director.story check` and `compile` (2D `rig2d` skits are retired).
 8. **Human gate.** Show the premise, the script and the frame-0 preview still, then render.
 
 ## Example skeletons (structures, not scripts)

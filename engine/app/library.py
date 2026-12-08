@@ -101,10 +101,21 @@ def summary(pd, running=()):
             "thumb": _rel(pd, thumb), "mtime": mtime}
 
 
+def is_empty_project(pd):
+    """An empty/aborted folder (no video.json and nothing in out/): a skipped batch item, a run killed before its spec."""
+    if (pd / "video.json").exists():
+        return False
+    o = pd / "out"
+    try:
+        return not (o.is_dir() and any(f.is_file() for f in o.iterdir()))
+    except OSError:
+        return True
+
+
 def list_projects(running=()):
     out = []
     for pd in core.PROJECTS.iterdir():
-        if pd.is_dir() and not pd.name.startswith("."):
+        if pd.is_dir() and not pd.name.startswith(".") and (pd.name in running or not is_empty_project(pd)):
             try:
                 out.append(summary(pd, running))
             except Exception as e:
@@ -192,8 +203,39 @@ def detail(slug, running=()):
               "chapters": chapters(pd, spec), "files": files, "voice": voice,
               "scenes": len(spec.get("scenes") or []) or sum(len(c.get("scenes") or []) for c in spec.get("chapters") or [] if isinstance(c, dict)),
               "qa": (pd / "qa" / "report.md").read_text()[:4000] if (pd / "qa" / "report.md").exists() else "",
-              "feedback": [core.read_json(f, {}) for f in fb[-10:]], "path": str(pd)})
+              "feedback": [core.read_json(f, {}) for f in fb[-10:]], "path": str(pd), "story": story_files(pd)})
     return s
+
+
+def story_files(pd):
+    """The staged story pipeline's read-through (plain text) and critic verdict (summarised), from the project folder or
+    its director/ subfolder; None when the project has neither."""
+    out = {}
+    for base in (pd, pd / "director"):
+        f = base / "readthrough.txt"
+        if "readthrough" not in out and f.is_file():
+            try:
+                out["readthrough"] = f.read_text(errors="replace")[:20000]
+                out["readthrough_url"] = _rel(pd, f)
+            except OSError:
+                pass
+        f = base / "critic.json"
+        if "critic" not in out and f.is_file():
+            d = core.read_json(f, None)
+            if isinstance(d, dict):
+                drafts = [x for x in d.get("drafts") or [] if isinstance(x, dict)]
+                picked = d.get("picked_round")
+                best = next((x for x in drafts if x.get("round") == picked), None)
+                rem = [x for x in d.get("remaining") or [] if isinstance(x, dict)]
+                out["critic"] = {
+                    "picked_round": picked, "rounds": len(drafts),
+                    "score": best.get("score") if best else None,
+                    "scores": best.get("scores") if best and isinstance(best.get("scores"), dict) else None,
+                    "notes": [str(x)[:300] for x in (d.get("notes") or [])][:20],
+                    "remaining": [{"n": x.get("n"), "code": x.get("code"), "msg": str(x.get("msg") or "")[:400]} for x in rem][:30],
+                }
+                out["critic_url"] = _rel(pd, f)
+    return out or None
 
 
 def sources_zip(slug):

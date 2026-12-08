@@ -1,0 +1,22 @@
+STAGE D: you are now the continuity, logic and comedy editor. Read this <<style_name>> shot script the way a first-time
+viewer would (sound on, never seen the premise card), then the way a comedy room would.
+
+TITLE: <<title>>
+PREMISE CARD:
+<<card>>
+SHOTS:
+<<shots>>
+
+LOGIC PASS, shot by shot: does each line follow from the shot before (cause, answer, reaction)? Does an object change
+name or identity (a pizza becoming a sandwich)? Does a character know something they never saw or heard? Does anyone
+speak who is not on screen, or appear in a new place without a visible move or a cut? Is a prop used before it is shown?
+Does a pronoun point at nobody? Does the narrator say I/me/my/we? Does a line restate the one before? Would a viewer
+understand the picture from "sees" plus the line? Does the ending pay off the first line? Does the title match?
+COMEDY PASS: Is there ONE game, stated in the first line? Does each escalation play it bigger? Are the jokes specific
+(names, numbers, objects) with the funny word last? Is there a button that calls back the opening? Is any joke
+explained, winked at, or dependent on wordplay or outside references (cut it)? Do the characters sound different?
+CONTENT: invented names only; no real people, brands or logos; no jokes about who someone is.
+
+Report concrete problems only for shots that have them; each problem names what is wrong AND the fix ("shot 6: Mo
+calls it a sandwich; it is the pizza from shot 2 - say pizza"). Leave good shots out. Shot 0 = the whole script.
+Score 1-10: "sense", "continuity", "payoff", "hook_match", "visual" (can the kit show every shot), "<<quality_axis>>".

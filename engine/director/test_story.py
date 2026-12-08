@@ -5,10 +5,16 @@ loop with canned model outputs (no LLM, no network, no render).
 """
 import copy
 import json
+import os
+import stat
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+os.environ["STUDIO_WRITER"] = "local"     # the tests never reach the real API (a mocked client is injected where Claude is tested)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -316,10 +322,6 @@ class NoRig2d(unittest.TestCase):
             self.assertNotIn("rig2d", f.read_text(), f)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class VocabAndSettings(unittest.TestCase):
     def test_sets_are_places_not_vehicles(self):
         from director import stage3d as S3
@@ -340,3 +342,385 @@ class VocabAndSettings(unittest.TestCase):
         self.assertEqual(S3.map_prop("latte", v)["value"], "coffee")
         self.assertEqual(S3.map_prop("pigeon", v)["mode"], "animal")
         self.assertFalse(S3.map_prop("plutonium rod", v).get("exact", True))
+
+
+# ================================================================================================ Claude writer (mocked client)
+from director import claude_writer as CW  # noqa: E402
+
+FAKE_KEY = "sk-ant-api03-" + "TESTONLY" * 6           # an invented test value: never a real key, never sent anywhere
+
+
+def usage(i=1000, o=500, cw=0, cr=0):
+    return SimpleNamespace(input_tokens=i, output_tokens=o, cache_creation_input_tokens=cw, cache_read_input_tokens=cr)
+
+
+def reply(obj, stop="end_turn", u=None, text=None):
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=text if text is not None else json.dumps(obj))],
+                           usage=u or usage(), stop_reason=stop, model="claude-opus-5-5")
+
+
+def job_of(kw):
+    """Which stage a request is, from its structured-output schema."""
+    props = kw["output_config"]["format"]["schema"].get("properties", {})
+    for k, job in (("scores", "critique"), ("ok", "check"), ("beats", "beats"), ("shots", "shots"), ("title", "premise")):
+        if k in props:
+            return job
+    return "?"
+
+
+class FakeClient:
+    """Stands in for anthropic.Anthropic: messages.create(**kw) answers from a table by stage (or raises)."""
+
+    def __init__(self, table=None, raise_=None):
+        self.table, self.raise_, self.requests = table or {}, raise_, []
+        self.messages = SimpleNamespace(create=self.create)
+
+    def create(self, **kw):
+        self.requests.append(kw)
+        if self.raise_ is not None:
+            raise self.raise_
+        v = self.table[job_of(kw)]
+        v = v.pop(0) if isinstance(v, list) and len(v) > 1 else (v[0] if isinstance(v, list) else v)
+        return v if isinstance(v, SimpleNamespace) else reply(copy.deepcopy(v))
+
+
+def api_error(cls, code, msg="boom"):
+    import anthropic
+    import httpx
+    req = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    if cls in (anthropic.APITimeoutError,):
+        return cls(request=req)
+    return cls(msg, response=httpx.Response(code, request=req), body=None)
+
+
+def no_local(*a, **k):
+    raise AssertionError("the local writer must not be called")
+
+
+RICH_CARD = dict(CARD, game="Every purchase is taxed in lemonade, and the tax is taxed too.", crowd_rule="")
+
+
+class ClaudeBase(Fixture):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ledger = CW.Ledger(Path(self.tmp.name) / "writer_usage.json")
+        self.logs = []
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def writer(self, client, **kw):
+        kw.setdefault("budget_usd", 40.0)
+        kw.setdefault("run_token_cap", 400_000)
+        return CW.ClaudeWriter(client=client, log=self.logs.append, ledger=self.ledger, prefs={}, **kw)
+
+    def story(self, claude, ask=no_local):
+        return ST.Story("town-rule-story", self.cat, ask, log=self.logs.append, seconds=20, rate_key="town-rule-story", claude=claude)
+
+    def good_table(self):
+        raw = [dict(s, props=[p["name"] for p in s["props"]]) for s in good_shots()]
+        return {"premise": RICH_CARD, "check": {"ok": True, "problems": []}, "beats": {"beats": BEATS}, "shots": {"shots": raw},
+                "critique": {"shots": [], "scores": {k: 9 for k in ST.CRIT + ["funny"]}}}
+
+
+class ClaudeSuccess(ClaudeBase):
+    def test_whole_story_through_claude(self):
+        client = FakeClient(self.good_table())
+        st = self.story(self.writer(client))
+        self.assertEqual(st.writer, "claude")
+        card, beats, shots, best = st.run("lemonade tax", rounds=1)
+        self.assertEqual(card["game"], RICH_CARD["game"])                 # the rich card fields survive cleaning
+        self.assertEqual(len(shots), 7)
+        self.assertTrue(all(c["writer"] == "claude" for c in st.record["writer_calls"]))
+        r0 = client.requests[0]
+        self.assertEqual(r0["model"], CW.DEFAULT_MODEL)
+        self.assertNotIn("cache_control", r0["system"][0])                # the guide block
+        self.assertEqual(r0["system"][-1]["cache_control"], {"type": "ephemeral"})   # cache breakpoint on the last static block
+        self.assertIn("KIT", r0["system"][-1]["text"])
+        self.assertEqual(r0["output_config"]["format"]["type"], "json_schema")
+        self.assertFalse(r0["output_config"]["format"]["schema"]["additionalProperties"])
+        self.assertTrue(all(r["system"] == r0["system"] for r in client.requests))   # identical prefix -> cache hits
+        self.assertGreater(self.ledger.spent(), 0)
+        with tempfile.TemporaryDirectory() as d:
+            st.save(d, card, beats, shots, best)
+            crit = json.loads((Path(d) / "critic.json").read_text())
+            self.assertIn("claude", json.dumps(crit))
+
+    def test_critic_model_is_used_for_critique(self):
+        client = FakeClient(self.good_table())
+        st = self.story(self.writer(client, model="claude-opus-5-5", critic_model="claude-sonnet-5-5"))
+        st.run("lemonade tax", rounds=1)
+        by_job = {job_of(r): r["model"] for r in client.requests}
+        self.assertEqual(by_job["critique"], "claude-sonnet-5-5")
+        self.assertEqual(by_job["shots"], "claude-opus-5-5")
+
+    def test_prefs_choose_models_and_budget(self):
+        s = CW.settings({"writer": {"model": "claude-sonnet-5-5", "monthly_budget_usd": 12, "effort": "bogus"}})
+        self.assertEqual((s["model"], s["critic_model"], s["monthly_budget_usd"], s["effort"]), ("claude-sonnet-5-5", "claude-sonnet-5-5", 12.0, "high"))
+        d = CW.settings({})
+        self.assertEqual((d["model"], d["monthly_budget_usd"]), ("claude-opus-5-5", 40.0))
+
+
+class ClaudeFallback(ClaudeBase):
+    def local(self):
+        raw = [dict(s, props=[p["name"] for p in s["props"]]) for s in good_shots()]
+        return FakeAsk({"premise": CARD, "check": {"ok": True, "problems": []}, "draft": [{"beats": BEATS}, {"shots": raw}],
+                        "critique": {"shots": [], "scores": {k: 8 for k in ST.CRIT + ["funny"]}}, "rewrite": {"shots": raw[:1]}})
+
+    def assert_falls_back(self, exc, reason_part):
+        import anthropic  # noqa: F401
+        client = FakeClient(raise_=exc)
+        local = self.local()
+        st = self.story(self.writer(client), ask=local)
+        card, beats, shots, best = st.run("lemonade tax", rounds=1)
+        self.assertEqual(len(client.requests), 1)                          # fatal: Claude is not tried again this run
+        self.assertIn("premise", local.calls)
+        msg = [m for m in self.logs if "Claude writer unavailable" in m]
+        self.assertEqual(len(msg), 1, self.logs)
+        self.assertTrue(msg[0].startswith("Claude writer unavailable (") and msg[0].endswith("), using local model"), msg[0])
+        self.assertIn(reason_part, msg[0])
+        self.assertEqual(st.writer, "local (Claude fell back)")
+        self.assertEqual(len(shots), 7)
+
+    def test_401(self):
+        import anthropic
+        self.assert_falls_back(api_error(anthropic.AuthenticationError, 401), "401")
+
+    def test_timeout(self):
+        import anthropic
+        self.assert_falls_back(api_error(anthropic.APITimeoutError, 0), "timed out")
+
+    def test_overload(self):
+        import anthropic
+        self.assert_falls_back(api_error(anthropic.APIStatusError, 529, "Overloaded"), "overloaded")
+
+    def test_overload_without_sdk_types(self):
+        self.assert_falls_back(RuntimeError("upstream overloaded_error"), "overloaded")
+
+    def test_no_key(self):
+        with tempfile.TemporaryDirectory() as d:
+            w, note = CW.for_story("town-rule-story", "claude", log=self.logs.append, prefs={}, env={}, secret_file=Path(d) / "none", ledger=self.ledger)
+        self.assertIsNone(w)
+        self.assertTrue(note.startswith("Claude writer unavailable (no API key") and note.endswith(", using local model"), note)
+
+    def test_story_logs_the_no_key_line_and_runs_local(self):
+        with mock.patch.object(CW, "find_key", return_value=(None, None, CW.NO_KEY_HINT)):
+            st = ST.Story("town-rule-story", self.cat, self.local(), log=self.logs.append, seconds=20, rate_key="town-rule-story", writer="claude")
+        self.assertEqual(st.writer, "local")
+        self.assertTrue(any(m.startswith("Claude writer unavailable (no API key") for m in self.logs))
+
+    def test_refusal_and_bad_json_fall_back_for_one_step_only(self):
+        t = self.good_table()
+        t["premise"] = [reply({}, stop="refusal"), reply(None, text="not json at all"), reply(RICH_CARD)]
+        client = FakeClient(t)
+        local = self.local()
+        st = self.story(self.writer(client), ask=local)
+        st.run("lemonade tax", rounds=1)
+        self.assertEqual(st.writer, "claude")                              # non-fatal: Claude keeps writing
+        self.assertTrue(any("for this step" in m for m in self.logs))
+        self.assertIn("shots", [job_of(r) for r in client.requests])
+
+    def test_local_requested_and_math_stays_local(self):
+        self.assertEqual(CW.wants_claude("town-rule-story", "local"), "local")
+        self.assertEqual(CW.wants_claude("mathshort", "claude"), "local")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("STUDIO_WRITER", None)
+            self.assertEqual(CW.wants_claude("duo", None, prefs={}), "claude")              # auto is the default for comedy
+            self.assertEqual(CW.wants_claude("inkstory", "auto", prefs={}), "claude")
+            self.assertEqual(CW.wants_claude("duo", None, prefs={"writer": {"mode": "local"}}), "local")
+        self.assertEqual(CW.for_story("town-rule-story", "local"), (None, None))
+
+
+class ClaudeSpendGuard(ClaudeBase):
+    def test_monthly_budget_blocks_before_any_call(self):
+        self.ledger.add("claude-opus-5-5", usage(i=2_000_000, o=0))          # $8 this month
+        client = FakeClient(self.good_table())
+        w, note = CW.for_story("town-rule-story", "claude", client=client, prefs={}, ledger=self.ledger, budget_usd=5.0)
+        self.assertIsNone(w)
+        self.assertIn("monthly writer budget reached", note)
+        self.assertTrue(note.endswith("using local model"))
+        self.assertEqual(client.requests, [])
+
+    def test_budget_reached_mid_run_falls_back(self):
+        client = FakeClient(dict(self.good_table(), premise=reply(RICH_CARD, u=usage(i=1_000_000, o=100_000))))  # $6 in one call
+        st = self.story(self.writer(client, budget_usd=5.0), ask=ClaudeFallback.local(self))
+        st.run("lemonade tax", rounds=1)
+        self.assertTrue(any("monthly writer budget reached" in m for m in self.logs))
+        self.assertEqual(len(client.requests), 1)
+
+    def test_run_token_cap(self):
+        client = FakeClient(self.good_table())
+        w = self.writer(client, run_token_cap=1000)
+        w.ask("premise", [("guide", False), ("kit", True)], "u", ST.PREMISE_SCHEMA)        # 1500 tokens: over the cap afterwards
+        with self.assertRaises(CW.Unavailable) as cm:
+            w.ask("premise", [("guide", False), ("kit", True)], "u", ST.PREMISE_SCHEMA)
+        self.assertIn("token cap", cm.exception.reason)
+        self.assertTrue(cm.exception.fatal)
+        self.assertEqual(len(client.requests), 1)
+
+    def test_ledger_is_per_month_and_costs_cache(self):
+        t = [1_796_000_000.0]                                            # Dec 2026
+        led = CW.Ledger(Path(self.tmp.name) / "u.json", clock=lambda: t[0])
+        usd = led.add("claude-opus-5-5", usage(i=1000, o=1000, cw=1000, cr=10_000))
+        self.assertAlmostEqual(usd, (1000 * 4 + 1000 * 20 + 1000 * 4 * 1.25 + 10_000 * 0.20) / 1e6)
+        t[0] += 40 * 86400
+        self.assertEqual(led.spent(), 0.0)                               # a new month starts at zero
+        self.assertEqual(CW.price("claude-mystery-9"), CW.UNKNOWN_PRICE)
+
+
+class ClaudeSecrets(ClaudeBase):
+    def test_key_never_in_output(self):
+        import anthropic
+        with tempfile.TemporaryDirectory() as d:
+            w = CW.ClaudeWriter(log=self.logs.append, ledger=self.ledger, prefs={}, env={"ANTHROPIC_API_KEY": FAKE_KEY}, secret_file=Path(d) / "x")
+            self.assertTrue(w.available()[0])
+            self.assertNotIn(FAKE_KEY, repr(w))
+            self.assertNotIn(FAKE_KEY, json.dumps(w.report()))
+            leaky = api_error(anthropic.BadRequestError, 400, f"invalid x-api-key {FAKE_KEY}")
+            w._client = FakeClient(raise_=leaky)
+            st = self.story(w, ask=ClaudeFallback.local(self))
+            card, beats, shots, best = st.run("lemonade tax", rounds=1)
+            st.save(d, card, beats, shots, best)
+            files = " ".join(f.read_text() for f in Path(d).glob("*") if f.is_file())
+            self.assertNotIn(FAKE_KEY, files)
+            self.assertNotIn(FAKE_KEY, " ".join(map(str, self.logs)))
+            self.assertNotIn(FAKE_KEY, self.ledger.path.read_text() if self.ledger.path.exists() else "")
+            self.assertTrue(any("400" in m for m in self.logs))
+        self.assertEqual(CW.redact(f"bad key {FAKE_KEY}!"), "bad key sk-ant-[redacted]!")
+        self.assertEqual(CW.redact("token abc123", key="abc123"), "token [redacted]")
+
+    def test_unavailable_reason_is_redacted_without_sdk_types(self):
+        w = self.writer(FakeClient(raise_=RuntimeError(f"weird failure with {FAKE_KEY}")))
+        with self.assertRaises(CW.Unavailable) as cm:
+            w.ask("premise", [("g", False)], "u", ST.PREMISE_SCHEMA)
+        self.assertNotIn(FAKE_KEY, cm.exception.reason)
+        self.assertNotIn(FAKE_KEY, str(cm.exception))
+        self.assertIsNone(cm.exception.__context__)                       # not raised inside the except: no chained SDK error
+
+    def test_key_file_permissions(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "secrets" / "anthropic_api_key"
+            CW.save_key(FAKE_KEY, f)
+            self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(f.parent.stat().st_mode), 0o700)
+            self.assertEqual(CW.find_key({}, f)[:2], (FAKE_KEY, "file"))
+            os.chmod(f, 0o644)
+            key, src, prob = CW.find_key({}, f)
+            self.assertIsNone(key)
+            self.assertIn("chmod 600", prob)
+            self.assertNotIn(FAKE_KEY, prob)
+            self.assertEqual(CW.find_key({"ANTHROPIC_API_KEY": FAKE_KEY}, f)[1], "env")     # env wins
+
+    def test_check_cli_never_prints_the_key(self):
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": FAKE_KEY}), mock.patch.object(CW, "Ledger", lambda *a, **k: self.ledger), redirect_stdout(buf):
+            CW._check(ping=False)
+        out = buf.getvalue()
+        self.assertIn("found", out)
+        self.assertNotIn(FAKE_KEY, out)
+        self.assertNotIn(FAKE_KEY[:20], out)
+
+
+class KitValidation(Fixture):
+    def test_rich_fields_are_validated_against_the_kit(self):
+        self.cat.notes = []
+        raw = [{"n": 1, "beat": 1, "set": "town", "transition": "cut",
+                "on_screen": [{"name": "Pip", "at": "plaza", "do": "dance wildly", "item": "plutonium", "emote": "ecstatic"}],
+                "props": ["cup"], "camera": {"framing": "wide", "move": "push", "subject": "Pip", "intent": "establishing"},
+                "line": {"who": "Pip", "say": "One cup please.", "emote": "happy"}, "text": "TOWN", "text_kind": "banner",
+                "sfx": "kaboom_xyz", "duck": True, "secs": 2.1, "sees": "Pip stands on the plaza holding a cup."},
+               {"n": 2, "beat": 2, "set": "moon_base", "transition": "continue",
+                "on_screen": [{"name": "Pip", "do": "talk", "item": "cup"}], "props": ["cup"], "camera": {"framing": "close", "move": "static"},
+                "line": {"who": "Pip", "say": "Two cups please."}, "text": "TRY 1", "text_kind": "objective", "sfx": "ding", "sees": "Pip holds up two cups."}]
+        a, b = ST.normalize_shots(raw, self.cat, CARD)
+        c = a["on_screen"][0]
+        self.assertIn(c.get("do"), (None, *self.cat.verbs))
+        self.assertIsNone(c.get("item"))                                 # an item the kit lacks is dropped
+        self.assertEqual(a["text_kind"], "sticker")                       # not a HUD kind of this format
+        self.assertNotIn("sfx", a)                                        # unknown sound dropped
+        self.assertTrue(a["duck"])
+        self.assertEqual(b["set"], "town")                                # unknown set repaired to the previous shot's set
+        self.assertEqual(b["text_kind"], "objective")
+        self.assertEqual(b["on_screen"][0]["item"], "cup")
+        notes = " | ".join(self.cat.notes)
+        for w in ("dance wildly", "plutonium", "banner", "kaboom_xyz", "moon_base"):
+            self.assertIn(w, notes)
+
+    def test_kit_text_lists_the_real_kit(self):
+        t = self.cat.kit_text()
+        for w in ("HUD KINDS", "plaza", "fish", "NARRATOR"):
+            self.assertIn(w, t)
+        self.assertIn("SOUND", t.upper())
+
+    def test_strict_schema(self):
+        s = CW.strict_schema(ST.shots_schema(7, 12, rich=True))
+        self.assertFalse(s["additionalProperties"])
+        shot_ = s["properties"]["shots"]["items"]
+        self.assertFalse(shot_["additionalProperties"])
+        self.assertFalse(shot_["properties"]["camera"]["additionalProperties"])
+        self.assertNotIn("minItems", json.dumps(s))
+
+
+class NewChecks(Fixture):
+    def test_narrator_first_person(self):
+        s = good_shots()
+        s[2]["line"] = {"who": "narrator", "say": "I always sell two cups and keep one cup."}
+        self.assertIn("narrator_person", self.codes(s))
+        s[2]["line"]["say"] = "Pip sells two cups and keeps one cup."
+        self.assertNotIn("narrator_person", self.codes(s))
+
+    def test_object_swap(self):
+        card = dict(CARD, props=["cup", "pizza"])
+        s = good_shots()
+        s[3]["line"]["say"] = "The tax cup owes a sandwich too."
+        self.assertIn("object_swap", self.codes(s, card=card))
+        s[3]["line"]["say"] = "The tax cup owes a pizza too."
+        self.assertNotIn("object_swap", self.codes(s, card=card))
+
+    def test_callback_must_change_a_word(self):
+        s = good_shots()
+        s[6]["line"]["say"] = s[0]["line"]["say"]
+        self.assertIn("verbatim", self.codes(s))
+        s[6]["line"]["say"] = "Would you pay a cup of lemonade to watch one?"
+        c = self.codes(s)
+        self.assertNotIn("verbatim", c)
+        self.assertNotIn("repeat", c)                                     # a deliberate callback is not a restatement
+
+
+class CompileRich(Fixture):
+    def shots(self):
+        s = good_shots()
+        s[0]["on_screen"] = [{"name": "Pip", "at": "plaza", "do": "talk", "item": "cup", "emote": "happy"}]
+        s[1]["on_screen"] = [{"name": "Mo", "at": "town hall", "do": "point", "to": "Pip"}, {"name": "Pip", "at": "plaza", "do": "look"}]
+        s[2]["on_screen"] = [{"name": "Pip", "at": "crosswalk", "do": "talk", "emote": "proud"}]
+        s[3]["duck"], s[3]["sfx"], s[3]["text"], s[3]["text_kind"] = True, "bonk", "TRY 2", "objective"
+        return s
+
+    def test_walks_holders_hud_and_duck(self):
+        script, _ = ST.compile_lowpoly(CARD, BEATS, self.shots(), self.cat, hud_kinds=["objective", "location"])
+        sc = script["scenes"]
+        self.assertIn({"who": "Pip", "do": "walk", "to": "crosswalk"}, sc[2]["actions"])        # place change -> visible walk
+        self.assertFalse(any(a.get("do") == "walk" for a in sc[1]["actions"]))                 # first placement: no walk
+        shows = [a for x in sc for a in x["actions"] if a.get("do") == "show" and a.get("item") == "cup"]
+        self.assertEqual(shows, [])                                                          # Pip already holds the cup
+        self.assertEqual(sc[0]["actions"][0].get("expr"), "happy")
+        self.assertEqual(sc[3]["hud"], {"kind": "objective", "text": "TRY 2"})
+        self.assertEqual((sc[3]["sfx"], sc[3]["duck"]), ("bonk", True))
+        spec = [{"lines": [{"say": x["lines"][0]["say"]}]} for x in sc] + [{"lines": []}]
+        self.assertEqual(ST.apply_story_extras(spec, script), 1)
+        self.assertEqual(spec[3]["musicVolume"], 0.25)
+        self.assertNotIn("musicVolume", spec[2])
+
+    def test_silent_shot_rides_on_the_previous_line(self):
+        s = self.shots()
+        s.insert(4, shot(5, 4, "Pip", "", on=[{"name": "Pip", "do": "fall"}], props=["cup"]))
+        s[4]["sfx"] = "bonk"
+        script, _ = ST.compile_lowpoly(CARD, BEATS, s, self.cat)
+        self.assertEqual(len(script["scenes"]), 7)
+        self.assertTrue(any(a.get("do") == "fall" for a in script["scenes"][3]["actions"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

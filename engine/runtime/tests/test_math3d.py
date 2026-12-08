@@ -86,7 +86,7 @@ SIZES = """() => { const out = [], root = document.querySelector('.ms-root');
   for (const c of ['ms-title', 'ms-sub', 'ms-read', 'ms-state', 'ms-note']) { const e = root.querySelector('.' + c); if (e && e.textContent.trim()) out.push([c, parseFloat(getComputedStyle(e).fontSize)]); }
   for (const e of root.querySelectorAll('.m3-lab text')) { const m = e.getScreenCTM(); out.push(['label', parseFloat(e.style.fontSize || getComputedStyle(e).fontSize) * Math.hypot(m.a, m.b)]); }
   return out; }"""
-MINPX = {"ms-title": 60, "ms-sub": 38, "ms-read": 44, "ms-state": 52, "ms-note": 30, "label": 40}
+MINPX = {"ms-title": 60, "ms-sub": 34, "ms-read": 38, "ms-state": 46, "ms-note": 28, "label": 40}   # shared mathshort floors (msFitVert)
 MINPX_LAND = {"ms-title": 60, "ms-sub": 32, "ms-read": 30, "ms-state": 40, "ms-note": 28, "label": 28}
 
 
@@ -175,7 +175,7 @@ def main():
             if errs:
                 bad(tag, "runtime errors", errs[:3])
             head = pg.evaluate(HEAD)
-            capTop = h * (1394 / 1920) if fmt == "vertical" else h * .86
+            capTop = h * (.84 - 70 / 1920) if fmt == "vertical" else h * .86   # captionY .84: two caption lines from y 1543
             # dense sampling: probe checks at every frame, pops from the frame-to-frame difference
             seek(0)
             pr = pg.evaluate(PROBE)
@@ -184,6 +184,13 @@ def main():
                 pg.close()
                 return
             st = pr["stage"]
+            if fmt == "vertical":
+                checks += 1
+                if st[3] - st[1] < h * .55 - .5:
+                    bad(tag, f"stage only {(st[3] - st[1]) / h:.1%} of the frame height (< 55 %)")
+                txt = pg.evaluate("() => Math.max(...['ms-head','ms-read','ms-stage','ms-state','ms-note'].map(c => { const e = document.querySelector('.' + c); return e && e.textContent.trim() || c === 'ms-stage' ? e.getBoundingClientRect().bottom : 0; }))")
+                if txt > capTop + 1:
+                    bad(tag, f"layout reaches y {txt:.0f}, into the captions band (from {capTop:.0f})")
             clip = {"x": st[0], "y": st[1], "width": st[2] - st[0], "height": st[3] - st[1]}
             diffs, prev, t0, nfr, fills = [], None, time.time(), 0, []
             fps = 15

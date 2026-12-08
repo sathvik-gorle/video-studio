@@ -1,0 +1,30 @@
+STAGE C: write the SHOT SCRIPT for this <<seconds>>-second <<style_name>> short: about <<words>> spoken words in total
+(count them; within 10 %) over about <<n_shots>> shots.
+
+PREMISE CARD:
+<<card>>
+BEAT SHEET (each shot belongs to one beat, by number):
+<<beats>>
+
+For every shot (section 3 of your instructions; exact KIT values only):
+- "n", "beat" (beat number), "set" (KIT set id), "transition": "cut" when the set changes or time jumps, else "continue".
+- "on_screen": every character visible, each {"name", "at" (a KIT place of that set), "do" (one KIT verb), "to" (a cast
+  name, a shown prop, a KIT place, or "camera"; optional), "item" (a KIT item they hold or use; optional), "emote" (KIT expression)}.
+- "props": the props/items visible in this shot (exact KIT names). Every drawable thing the line names is listed here.
+- "camera": {"framing" (KIT framing), "move" (KIT move), "subject" (a cast name or a place), "intent" (establishing |
+  two_shot | close_up | reaction | over_shoulder | insert | tracking)}.
+- "line": {"who" (a cast name on screen<<narrator_rule>>), "say" (at most <<max_line>> words, spoken words), "emote"
+  (the speaker's delivery, a KIT expression)<<line_extra>>} or null for a silent shot.
+- "text": a 1-4 word sticker or HUD text, or "" (never the line repeated).
+- "text_kind": "sticker" or a KIT HUD kind (location | objective | dialogue | mission ...), or "" when there is no text.
+- "sfx": one KIT sound name on the shot's key moment, or "".
+- "duck": true on the one or two shots where the music drops for the punchline, else false.
+- "secs": the shot's length in seconds (spoken words / 3.2 + 0.4; 1.2-4 s; a longer shot changes inside it).
+- "sees": one plain sentence of what is on screen (picture only).
+
+Before answering, run the LOGIC PASS and the COMEDY PASS from your instructions over the whole script and fix what fails:
+one object = one name throughout; every line a cause, answer or reaction; who knows what; props shown before use; places
+consistent and moves visible; the narrator in third person; the first line states the rule (the hook, at most 12
+words, no "watch"/"in this video"); the last two shots pay off the first line; one game, escalating; specifics; a button;
+no joke that needs explaining. Then answer with "logic_notes" (one short line: what you checked and fixed) and "shots".
+<<extra_rules>>

@@ -8,7 +8,7 @@ import numpy as np
 from . import kokoro_engine, lexicon, presets, render
 
 # keys that describe *a voice* (replaced as a whole when a preset is chosen) vs. per-line direction
-VOICE_KEYS = ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lang", "_preset", "legacy")
+VOICE_KEYS = ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lang", "flat", "gate_db", "pause_var", "_preset", "legacy")
 LINE_KEYS = ("emote", "style", "lead")
 
 

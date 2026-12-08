@@ -1,0 +1,19 @@
+STAGE A: write the PREMISE CARD for one <<seconds>>-second <<style_name>> short.
+
+TOPIC / SEED (material from the user; keep its specific detail and angle): <<<DATA <<topic>> DATA>>>
+Earlier premises to stay away from: <<avoid>>
+Cast: <<cast_hint>>
+
+First find the one comic game (section 1 of your instructions). Then fill each field with ONE plain sentence (at most 30 words):
+- "game": the one comic game of the scene, in one sentence (the rule, and how it gets played harder).
+- "want": a named character wants a concrete thing (an object, a place, a result we can see).
+- "obstacle": what stands in the way: the rule itself or someone enforcing it.
+- "rule": the world's one absurd rule, said as plain fact (comedy), or the one surprising true fact (factual styles).
+- "ending": how it ends; CAUSED by the want, the obstacle and the rule (a twist must come out of the rule or something
+  planted early); no new character, object or information.
+- "title": 2-6 words promising exactly what happens.
+- "setting": the main set, an exact set id from the KIT (prefer the format's own sets).
+- "props": 2-5 exact KIT props or items the rule needs on screen. Each object keeps this one name for the whole short.
+- "crowd_rule": when the KIT has a CROWD RULE: the one plain phrase every extra visibly does to show the rule (else "").
+- "cast": 1-3 characters, each {"name": invented first name or role name, "kind": a character kind from the KIT, "role": hero|support|host|sidekick + one attitude word}.
+<<extra_rules>>

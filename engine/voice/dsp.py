@@ -283,4 +283,144 @@ def radio(x, sr):
     return (np.tanh(2.0 * y / pk) * pk / np.tanh(2.0)).astype(np.float32)
 
 
-FX = {"robot": robot, "radio": radio}
+# ----------------------------------------------------------------------------- "PS2-era" / shorts colour
+# All of these are pure functions of the input with no noise source: digital silence in stays digital silence out
+# (apart from a reverb's decaying tail), so they cannot add hiss between words. The reverb impulse response is
+# built from seeded noise once (deterministic), and only ever convolved with the voice.
+_IR = {}
+
+
+def _room_ir(sr, rt60, predelay_ms, seed, lp_hz=5200.0):
+    key = (sr, rt60, predelay_ms, seed, lp_hz)
+    if key not in _IR:
+        rng = np.random.default_rng(seed)
+        n = int(sr * rt60)
+        t = np.arange(n) / sr
+        ir = rng.standard_normal(n) * 10 ** (-3 * t / rt60)  # -60 dB at rt60
+        ir = _apply(ir, [_biquad("lp", lp_hz, sr), _biquad("hp", 250, sr)], sr)
+        er = 6 * np.sqrt(np.mean(ir[:max(1, int(0.03 * sr))] ** 2))
+        for i, (d_ms, g) in enumerate(((5.3, 0.9), (9.7, -0.7), (14.1, 0.55), (21.4, -0.4), (27.9, 0.3))):
+            k = int(d_ms * sr / 1000)  # discrete early reflections (small hard room)
+            if k < n:
+                ir[k] += g * er
+        ir = np.concatenate([np.zeros(int(predelay_ms * sr / 1000)), ir])
+        _IR[key] = ir / math.sqrt(np.sum(ir ** 2))  # unit energy: wet RMS ~ dry RMS before `wet`
+    return _IR[key]
+
+
+def room(x, sr, rt60=0.3, wet=0.12, predelay_ms=10.0, seed=7, lp_hz=5200.0, duck_db=30.0, release_ms=70.0):
+    """Short room: dry + wet * (x convolved with a decaying, darkened, seeded-noise impulse response). The wet
+    signal is keyed by the dry voice (gated reverb): it is open while the voice is within duck_db of its peak and
+    closes over release_ms after, so the room colours the words without a noise-like wash filling the gaps between
+    them. The output is longer than the input by the release, so the last word's tail is not cut."""
+    x = np.asarray(x, dtype=np.float64)
+    if not len(x) or wet <= 0:
+        return x.astype(np.float32)
+    ir = _room_ir(sr, float(rt60), float(predelay_ms), int(seed), float(lp_hz))
+    n = len(x) + len(ir) - 1
+    m = _nfft(n)
+    w = np.fft.irfft(np.fft.rfft(x, m) * np.fft.rfft(ir, m), m)[:n]
+    env = np.concatenate([_env(x, sr, 10), np.zeros(n - len(x))])
+    top = env.max() or 1.0
+    key = np.clip((20 * np.log10(env / top + 1e-12) + duck_db) / 6.0, 0.0, 1.0)  # 6 dB soft knee
+    rel = max(1, int(release_ms * sr / 1000))
+    key = _smooth(_movmax(key, rel), rel // 2)  # hold, then a smooth release
+    y = w * wet * key
+    y = y[:min(n, len(x) + rel)]
+    y[:len(x)] += x
+    return y.astype(np.float32)
+
+
+def band_limit(x, sr, rate=22050):
+    """What a voice sample stored at `rate` Hz sounds like: brick-wall low-pass at rate/2 (FFT resample down and
+    back up, no aliasing). 22050 Hz is the common PS2-era streamed-voice rate."""
+    x = np.asarray(x, dtype=np.float64)
+    if rate >= sr or not len(x):
+        return x.astype(np.float32)
+    return resample(resample(x, sr, rate), rate, sr)[:len(x)]
+
+
+def crush(x, sr=24000, bits=12, keep_db=24.0):
+    """Bit-depth reduction relative to the clip's peak (mid-tread: zero stays exactly zero). Quantisation error
+    is white, so on quiet word tails it would read as hiss: the error is only let through where the voice is within
+    keep_db of its peak (fading out over the next 10 dB), giving grit on the words and clean decays between them."""
+    x = np.asarray(x, dtype=np.float64)
+    pk = np.abs(x).max()
+    if pk <= 0 or bits >= 24:
+        return x.astype(np.float32)
+    q = 2.0 ** (int(bits) - 1)
+    err = np.round(x / pk * q) / q * pk - x
+    env_db = 20 * np.log10(_env(x, sr, 10) / pk + 1e-12)
+    key = np.clip((env_db + keep_db + 10.0) / 10.0, 0.0, 1.0)
+    return (x + err * key).astype(np.float32)
+
+
+def saturate(x, drive=1.5):
+    """Soft tanh saturation normalised to the peak (odd harmonics, a little 'cheap mic / console DAC' edge)."""
+    x = np.asarray(x, dtype=np.float64)
+    pk = np.abs(x).max()
+    if pk <= 0 or drive <= 0:
+        return x.astype(np.float32)
+    return (np.tanh(drive * x / pk) / math.tanh(drive) * pk).astype(np.float32)
+
+
+def eq(x, sr, bands):
+    """bands: [(kind, f0, q, gain_db)] RBJ biquads, zero-phase (power response, so gains/slopes are doubled)."""
+    return _apply(np.asarray(x, dtype=np.float64), [_biquad(k, f, sr, q, g) for k, f, q, g in bands], sr).astype(np.float32)
+
+
+def ps2(x, sr):
+    """PS2-era game voice line: 22.05 kHz band-limit, gentle 12-bit crush, light saturation, small hard room."""
+    y = band_limit(x, sr, 22050)
+    y = eq(y, sr, [("hp", 90, 0.707, 0), ("peak", 2500, 0.8, 1.0)])
+    y = crush(saturate(y, 1.3), sr, 12)
+    return room(y, sr, rt60=0.28, wet=0.11, predelay_ms=8, seed=11, duck_db=22, release_ms=50)
+
+
+def cutscene(x, sr):
+    """PS2 cutscene narrator: 22.05 kHz band-limit, warm low end, subtle 12-bit crush, a slightly bigger room."""
+    y = band_limit(x, sr, 22050)
+    y = eq(y, sr, [("hp", 60, 0.707, 0), ("peak", 140, 0.9, 1.2), ("peak", 3000, 0.9, 0.6)])
+    y = crush(saturate(y, 1.15), sr, 12)
+    return room(y, sr, rt60=0.42, wet=0.13, predelay_ms=14, seed=23, lp_hz=4500, duck_db=22, release_ms=60)
+
+
+def npc(x, sr):
+    """Background-NPC bark: 16 kHz band, 300 Hz-6 kHz 'console speaker' EQ, 10-bit crush, tiny room."""
+    y = band_limit(x, sr, 16000)
+    y = eq(y, sr, [("hp", 300, 0.707, 0), ("lp", 6000, 0.707, 0), ("peak", 1500, 0.9, 1.5)])
+    y = crush(saturate(y, 1.8), sr, 10)
+    return room(y, sr, rt60=0.18, wet=0.07, predelay_ms=4, seed=5)
+
+
+def doc(x, sr):
+    """Mockumentary interview room: slight warmth, a dry small room, no lo-fi."""
+    y = eq(x, sr, [("peak", 160, 0.9, 0.8), ("peak", 4200, 1.0, 0.5)])
+    return room(y, sr, rt60=0.22, wet=0.06, predelay_ms=6, seed=31)
+
+
+def bro(x, sr):
+    """Podcast / phone-in-hand 'finance bro': close, saturated, forward presence, no room."""
+    y = eq(x, sr, [("hp", 110, 0.707, 0), ("peak", 200, 0.9, 0.8), ("peak", 4000, 0.9, 1.5)])
+    return saturate(y, 1.9)
+
+
+def dry(x, sr):
+    """'AI-video cutscene' dialogue colour: dull and dry, no room. Matched to the spectral tilt measured on three
+    reference shorts (99.9 % of the voice energy below 4.3-5.5 kHz, 4-8 kHz about 24-27 dB under the total, almost
+    nothing above 8 kHz): 16 kHz band-limit, a gentle low-pass at 5 kHz, a little low-mid body."""
+    y = band_limit(x, sr, 16000)
+    return eq(y, sr, [("hp", 70, 0.707, 0), ("lp", 5200, 0.6, 0), ("peak", 220, 0.9, 1.0)])
+
+
+FX = {"robot": robot, "dry": dry, "radio": radio, "ps2": ps2, "cutscene": cutscene, "npc": npc, "doc": doc, "bro": bro,
+      "room": lambda x, sr: room(x, sr)}
+
+
+def apply_fx(x, sr, spec):
+    """Apply an fx name or a chain 'a+b' (left to right). Unknown names are ignored."""
+    for name in str(spec or "").split("+"):
+        f = FX.get(name.strip())
+        if f:
+            x = f(x, sr)
+    return x

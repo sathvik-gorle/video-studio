@@ -265,7 +265,13 @@ function apply(t) {
     const tr = s.spec.transition || SPEC.transition || 'fade';
     if (tr === 'slide') tf = `translateX(${((1 - pin) * 6 - (1 - pout) * 6).toFixed(3)}%)`;
     else if (tr === 'zoom') tf = `scale(${(lerp(1.06, 1, pin) * lerp(.97, 1, pout)).toFixed(5)})`;
-    else if (tr === 'cut') op = (step(t, a) && !step(t, b)) || s.i === last ? pout : 0;
+    else if (tr === 'cut') {
+      // rounding can leave a hair of time between this scene's end and the next one's start: hold this scene until
+      // the next one is really on, so a cut never shows one empty frame
+      const nx = SCN[s.i + 1], bEff = nx && Math.abs(nx.a - b) < 1e-3 ? Math.max(b, nx.a) : b;
+      step(t, b);
+      op = (step(t, a) && t < bEff) || s.i === last ? pout : 0;
+    }
     else if (tr === 'up') tf = `translateY(${((1 - pin) * 3).toFixed(3)}%)`;
     if (SPEC.drift === true) { live(a, b + T); tf += ` scale(${(1 + .02 * clamp(lt / Math.max(1, s.sc.dur))).toFixed(5)})`; }
     setOp(el, op);

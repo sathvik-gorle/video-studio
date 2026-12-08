@@ -203,7 +203,9 @@ function voiceOptions() {
   const list = (S.voices && S.voices.kokoro) || (S.catalog.voices || []).map((v) => ({ id: v.id, english: true }));
   const eng = list.filter((v) => v.english !== false), other = list.filter((v) => v.english === false);
   const label = (v) => `${v.id}${v.character ? " — " + v.character : ""}`;
-  return [...eng.map((v) => [v.id, label(v)]), ...other.map((v) => [v.id, `${v.id} (${v.lang})`])];
+  // named voice presets (engine/voice/presets.py describe(), listed by the server: never hard-coded here)
+  const pres = ((S.voices && S.voices.presets) || []).map((p) => [p.id, `${p.id} — preset${p.about ? ": " + p.about : ""}`]);
+  return [...pres, ...eng.map((v) => [v.id, label(v)]), ...other.map((v) => [v.id, `${v.id} (${v.lang})`])];
 }
 async function ensureVoices() { if (!S.voices) S.voices = await api("/api/voices"); }
 
@@ -619,6 +621,9 @@ async function pageJob(id) {
         h("div", { class: "bar " + (j.status === "done" ? "ok" : j.status === "failed" ? "bad" : "") }, h("i", { style: { width: (j.status === "done" ? 100 : j.pct || 0) + "%" } }))),
       h("div", { class: "mono small muted" }, elapsed ? "elapsed " + fmtT(elapsed) : "")),
       j.error ? h("div", { class: "note", style: { marginTop: "16px", whiteSpace: "pre-wrap", fontFamily: "var(--mono)", fontSize: "12px" } }, j.error) : null,
+      j.summary ? h("p", { class: "small", style: { marginTop: "14px" } }, h("b", null, "Summary: "), `${j.summary.made} made` + (j.summary.skipped ? `, ${j.summary.skipped} skipped` : "") + (j.summary.failed ? `, ${j.summary.failed} failed` : "")) : null,
+      (j.skipped || []).length ? h("div", { class: "note", style: { marginTop: "10px" } }, h("b", null, `Skipped (${j.skipped.length})`),
+        h("ul", { style: { margin: "6px 0 0", paddingLeft: "18px" } }, j.skipped.map((s) => h("li", null, (s.topic ? s.topic + " — " : "") + (s.reason || "no reason given"))))) : null,
       j.status === "interrupted" ? h("p", { class: "small muted" }, "The job stopped without finishing (the Mac slept, the app was force-quit, or the process was killed). Resume re-runs it; finished stages are cached by the engine.") : null);
   }
   function appendLog(txt, newOffset) {
@@ -789,6 +794,18 @@ async function pageProject(slug) {
       h("div", { class: "stills" + (p.format === "vertical" ? " vertical" : "") }, [...sheets, ...singles].map((x) => h("a", { href: x.url, target: "_blank", rel: "noopener", title: x.label }, h("img", { src: x.url, alt: x.label, loading: "lazy" }))))));
   }
   if (p.qa) left.append(h("details", { class: "qa", style: { marginTop: "22px" } }, h("summary", null, "QA report"), h("pre", null, p.qa)));
+  // the staged story pipeline's script read-through and critic verdict (readthrough.txt / critic.json)
+  const story = p.story || {};
+  if (story.readthrough) left.append(h("details", { class: "qa", style: { marginTop: "22px" } }, h("summary", null, "Script read-through"), h("pre", null, story.readthrough)));
+  if (story.critic) {
+    const c = story.critic;
+    left.append(h("details", { class: "qa", style: { marginTop: "22px" } },
+      h("summary", null, `Story critic — picked draft ${c.picked_round != null ? c.picked_round : "?"} of ${c.rounds || 0}` + (c.score != null ? ` · score ${c.score}` : "") + (c.remaining && c.remaining.length ? ` · ${c.remaining.length} open note${c.remaining.length > 1 ? "s" : ""}` : "")),
+      c.scores ? h("p", { class: "small" }, Object.entries(c.scores).map(([k, v]) => `${k.replace(/_/g, " ")} ${v}`).join(" · ")) : null,
+      (c.notes || []).length ? h("ul", { class: "small" }, c.notes.map((n) => h("li", null, n))) : null,
+      (c.remaining || []).length ? h("ul", { class: "small" }, c.remaining.map((r) => h("li", null, (r.n != null ? `shot ${r.n}` : "") + (r.code ? ` [${r.code}] ` : " ") + r.msg))) : h("p", { class: "small muted" }, "No open notes."),
+      story.critic_url ? h("p", { class: "tiny" }, h("a", { href: story.critic_url, target: "_blank", rel: "noopener" }, "critic.json")) : null));
+  }
   function seek(t) { if (video) { video.currentTime = t; video.play().catch(() => {}); } }
   function currentChapter(t) { let c = null; for (const x of p.chapters || []) if (x.t <= t) c = x; return c; }
   if (video) video.addEventListener("timeupdate", () => {
@@ -974,6 +991,14 @@ async function pageVoices() {
     playBtn(() => [v.id, st.speed, st.text], "Play " + v.id),
     h("div", null, h("div", null, h("span", { class: "vn" }, v.name || v.id), " ", h("span", { class: "vi" }, v.id)), v.character || v.good_for ? h("div", { class: "vc" }, [v.character, v.good_for].filter(Boolean).join(" — ")) : null),
     h("button", { class: "btn ghost", type: "button", onclick: () => useVoice(v.id, st.speed) }, "Use…"));
+  const presets = V.presets || [];
+  if (presets.length) page.append(h("section", { class: "vgroup" }, h("h3", null, "Voice presets"),
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "Named roles from the engine (voice, pace, pitch and pauses together). A spec can say \"voice\": \"<preset>\"."),
+    h("div", { class: "vlist" }, presets.map((p) => h("div", { class: "vrow" + (defaults.has(p.id) ? " def" : "") },
+      p.sample_voice ? playBtn(() => [p.id, st.speed, st.text], "Play " + p.id) : h("span", { class: "muted small", title: `${p.engine} engine — no sample here` }, "—"),
+      h("div", null, h("div", null, h("span", { class: "vn" }, p.id), " ", h("span", { class: "vi" }, [p.voice, p.engine !== "kokoro" ? p.engine : null, p.grade ? "grade " + p.grade : null].filter(Boolean).join(" · "))),
+        p.about ? h("div", { class: "vc" }, p.about) : null),
+      h("button", { class: "btn ghost", type: "button", onclick: () => useVoice(p.id, p.speed || 1.0) }, "Use…"))))));
   const featured = V.kokoro.filter((v) => v.featured);
   if (featured.length) page.append(h("section", { class: "vgroup" }, h("h3", null, "Recommended for narration"), h("div", { class: "vlist" }, featured.map(row))));
   // blend
@@ -1125,6 +1150,21 @@ async function pageLearned() {
 }
 
 /* ================================================================== 07 SYSTEM */
+// Claude story writer status: the output of `python -m director.claude_writer --check` (never the key). Read-only on purpose:
+// there is no field to type a key here; it is set in a terminal with --set-key.
+function writerPanel(w) {
+  if (!w) return null;
+  const f = w.fields || {};
+  const row = (label, k) => (f[k] ? h("tr", null, h("th", null, label), h("td", null, f[k])) : null);
+  return h("section", { class: "panel" },
+    h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Story writer (Claude)"),
+      h("span", { class: "badge " + (w.key_found ? "ok" : "warn") }, h("span", { class: "dot " + (w.key_found ? "ok" : "warn") }), w.key_found ? "API key found" : "No API key — local models write the stories")),
+    h("table", { class: "t" }, h("tbody", null, row("Key", "key"), row("Mode", "mode"), row("Model", "model"), row("Month spend", "month spend"), row("Run cap", "run cap"), row("SDK", "sdk"))),
+    h("p", { class: "small muted", style: { marginBottom: 0 } }, "Shorts use ", h("code", null, "--writer auto"), " by default: Claude writes the comedy/cartoon story stages when a key works, otherwise the local models. To add a key, run ",
+      h("code", null, "python -m director.claude_writer --set-key"), " in a terminal from the engine folder (the app never asks for or shows the key)."),
+    w.ok ? null : h("details", { class: "qa", style: { marginTop: "10px" } }, h("summary", null, "check output"), h("pre", null, w.output || "")));
+}
+
 async function pageSystem() {
   const page = h("div", { class: "page", "data-title": "System" });
   page.append(pageHead("11 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
@@ -1163,6 +1203,7 @@ async function pageSystem() {
       h("section", { class: "panel" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Doctor"), h("span", { class: "muted small" }, doc.t ? "last run " + ago(doc.t) : ""), h("span", { style: { marginLeft: "auto" } }, docBtn)),
         h("pre", { class: "doctor" }, doc.output || (doc.status === "running" ? "Checking ffmpeg, the browser renderer, voice models…" : "Not run yet."))),
       speedSlot,
+      writerPanel(d.writer),
       h("section", { class: "panel" }, h("h2", null, "Directors and local models"),
         h("div", { class: "row", style: { marginBottom: "12px" } },
           h("span", { class: "badge " + (d.directors.local.ok ? "ok" : "warn") }, "Local model — " + d.directors.local.note),

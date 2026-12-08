@@ -63,7 +63,10 @@ SIZES = """() => { const out = [], root = document.querySelector('.ms-root');
     const m = e.getScreenCTM(); out.push(['svg', t.slice(0, 14), parseFloat(getComputedStyle(e).fontSize) * Math.hypot(m.a, m.b)]); }
   for (const c of ['ms-title', 'ms-sub', 'ms-kick', 'ms-read', 'ms-state', 'ms-note']) { const e = root.querySelector('.' + c); if (e && e.textContent.trim()) out.push([c, e.textContent.trim().slice(0, 14), parseFloat(getComputedStyle(e).fontSize)]); }
   return out; }"""
-MINPX = {"svg": 30, "ms-title": 84, "ms-sub": 40, "ms-kick": 30, "ms-read": 44, "ms-state": 52, "ms-note": 30}
+# minimums at 1080 wide: msFitVert may fit a long title / subtitle to one line and scale the text under the stage down
+# (never below these floors) so the stage keeps >= 55 % of the frame
+MINPX = {"svg": 30, "ms-title": 60, "ms-sub": 34, "ms-kick": 26, "ms-read": 38, "ms-state": 46, "ms-note": 28}
+CAP_TOP = 1920 * .84 - 70   # captionY .84 (director make_spec): two 66 px caption lines span y 1543-1683; bottom 12 % stays clear
 HOSTILE = "<img src=x onerror=\"window.__pwned=1\"><script>window.__pwned=1</script>"
 
 def main():
@@ -101,21 +104,25 @@ def main():
             pg.evaluate("async()=>{await window.seek(2.5)}")
             checks += 1
             if pg.evaluate("document.querySelector('.ms-svg').innerHTML + '|' + document.querySelector('.ms-state').textContent") != frames[2.5]: bad(name, "not deterministic")
-            # layout: important text out of the bottom 20 % and the right 10 % (vertical)
+            # layout: everything above the spoken captions (which end above the bottom 12 %) and out of the right 10 % (vertical)
             box = pg.evaluate("""() => { const o = {}; for (const c of ['ms-head','ms-read','ms-stage','ms-state','ms-note']) { const e = document.querySelector('.'+c); const r = e.getBoundingClientRect(); o[c] = [r.left, r.top, r.right, r.bottom, e.textContent.trim().length]; } return o; }""")
             checks += 1
             for k, (l, t_, r_, bt, ln) in box.items():
-                if r_ > 1080 * .9 + 1 or bt > 1920 * .8 + 1: bad(name, "safe zone", k, (l, t_, r_, bt))
+                if r_ > 1080 * .9 + 1 or bt > CAP_TOP + 1: bad(name, "safe zone", k, (l, t_, r_, bt))
             # phone legibility (px at 1080 wide): diagram text ≥ 30, title ≥ 84, subtitle ≥ 40, state ≥ 52, readout ≥ 44, note/kicker ≥ 30
             for t in (1.5, 5.0):
                 pg.evaluate(f"async()=>{{await window.seek({t})}}")
                 checks += 1
                 for kind, txt, px in pg.evaluate(SIZES):
                     if px < MINPX.get(kind, 30) - .5: bad(name, "text too small", t, kind, repr(txt), round(px, 1))
-            # the diagram is the hero: its stage spans ≥ 83 % of the width and ≥ 33 % of the height
+            # the diagram is the hero: its stage spans ≥ 83 % of the width and ≥ 55 % of the height, and the SVG's design box has
+            # the stage's aspect (the drawing fills the stage, no letterbox)
             st_w, st_h = pg.evaluate("(() => { const r = document.querySelector('.ms-stage').getBoundingClientRect(); return [r.width, r.height]; })()")
             checks += 1
-            if st_w < 1080 * .83 or st_h < 1920 * .33: bad(name, "diagram stage too small", round(st_w), round(st_h))
+            if st_w < 1080 * .83 or st_h < 1920 * .55: bad(name, "diagram stage too small", round(st_w), round(st_h))
+            vbw, vbh = pg.evaluate("(() => { const b = document.querySelector('.ms-svg').viewBox.baseVal; return [b.width, b.height]; })()")
+            checks += 1
+            if abs(vbw / vbh - st_w / st_h) > .02: bad(name, "viewBox aspect differs from the stage (letterbox)", round(vbw / vbh, 3), round(st_w / st_h, 3))
             errs = pg.evaluate("window.__errors")
             checks += 1
             if errs: bad(name, "errors", errs)

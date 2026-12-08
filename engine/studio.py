@@ -1011,8 +1011,27 @@ def load_timeline(pd, spec, check=True):
             if tl.get("wordTiming") != "model" and all(p.get("job") for row in plan for p in row):
                 log("re-voicing with the v2 voice pipeline (project was voiced by the previous engine)")
                 return cmd_tts(pd, spec)
-            die("timeline is stale (narration changed) — run `studio tts` again")
+            if os.environ.get("STUDIO_NO_AUTO_TTS") == "1":
+                die("timeline is stale (narration changed) — run `studio tts` again")
+            # narration text changed after the last voicing (a preview/balance repair, an edit in the app): re-voice the
+            # changed phrases now so nothing downstream is built on stale audio
+            log("narration changed since the last voicing — re-running tts (only changed phrases are synthesized)")
+            return cmd_tts(pd, spec)
     return tl
+
+
+def narration_stale(pd, spec, tl=None):
+    """Why the voiced timeline / rendered video no longer match the spec's narration (None when they do)."""
+    tl = tl if tl is not None else read_json(pd / "timeline.json")
+    if not tl:
+        return "no narration yet"
+    tts, plan = tts_plan(spec)
+    if len(tl.get("scenes", [])) != len(spec["scenes"]) or tl.get("key") != _tl_key(spec, tts, plan):
+        return "the narration text or voice changed after the voice was made"
+    rp = read_json(pd / "render" / "plan.json") or {}
+    if rp.get("tl_key") and rp.get("tl_key") != tl.get("key"):
+        return "the rendered video was made for an older narration"
+    return None
 
 
 # ----------------------------------------------------------------------------- build
@@ -1275,6 +1294,10 @@ def cmd_build(pd, spec=None, quiet=False):
         overrides += f"--font-display:{th['font']};"
     css = (RUNTIME / "themes.css").read_text()
     js = (RUNTIME / "runtime.js").read_text()
+    bad = unknown_visuals(s["scenes"], known_visual_types(js))
+    if bad:  # the runtime would silently draw a plain statement card for these: stop before anything renders
+        die("unknown visual type: " + "; ".join(f"scene {i}: {t!r}" for i, t in bad[:6])
+            + f" — the runtime knows: {', '.join(sorted(known_visual_types(js)))}")
     full = {k: v for k, v in s.items() if not k.startswith("_") or k in ("_w", "_h", "_fps", "_theme")}
     (rd / "index.html").write_text(_page_html(css, js, overrides, name, full, tl))  # whole video, absolute clock (players)
     enc = encoder_cfg(spec)
@@ -1343,11 +1366,100 @@ def launch_browser(pw, gpu=None):
     die(f"could not start a browser renderer: {str(err)[:200]}\nfix: python -m playwright install chromium")
 
 
+class PageError(RuntimeError):
+    """A render/preview page failed (uncaught JS error, a scene's build/update threw, init failed): stop, don't render blanks."""
+
+
+# window.__errors entries that mean frames would be blank or broken (everything else there is an authoring warning):
+# init/preload failures, a scene whose build threw ("scene N (type): …", the runtime then draws an error card) and a
+# scene whose per-frame update threw ("scene N update: …"); uncaught page exceptions ("Uncaught …" from the page's
+# error listener, "page error: …" from the browser)
+FATAL_PAGE_ERR = re.compile(r"^(?:init|preload): |^scene \d+ \([^)]*\): (?!js ignored)|^scene \d+ update: |^page error: |^Uncaught ")
+
+
+def fatal_page_errors(errs, scene0=0):
+    """The fatal entries of a page's error list, with page-local scene numbers mapped to the video's (scene0 = first
+    scene index of the page)."""
+    out = []
+    for e in errs or []:
+        e = str(e)
+        if FATAL_PAGE_ERR.match(e):
+            out.append(re.sub(r"^scene (\d+)", lambda m: f"scene {int(m.group(1)) + scene0}", e) if scene0 else e)
+    return list(dict.fromkeys(out))
+
+
+def page_errors(pg):
+    """window.__errors plus uncaught exceptions seen on this page."""
+    try:
+        errs = list(pg.evaluate("window.__errors || []") or [])
+    except Exception as e:  # the page itself crashed
+        errs = [f"page error: {str(e)[:300]}"]
+    return errs + list(getattr(pg, "_studio_errs", []))
+
+
+def check_page(pg, scene0=0, where=""):
+    """Raise PageError if the page has a fatal error (STUDIO_ALLOW_PAGE_ERRORS=1 only warns)."""
+    bad = fatal_page_errors(page_errors(pg), scene0)
+    if bad:
+        msg = (f"{where}: " if where else "") + "; ".join(bad[:4])
+        if os.environ.get("STUDIO_ALLOW_PAGE_ERRORS") == "1":
+            log("warning (page error ignored):", msg[:600]); return
+        raise PageError(msg[:1500])
+
+
+_KNOWN = {}
+
+
+def known_visual_types(js=None):
+    """Visual types the bundled runtime implements (`S.<type> = …` in runtime.js); empty set if it can't be read."""
+    if js is None:
+        try:
+            js = (RUNTIME / "runtime.js").read_text()
+        except OSError:
+            return set()
+    k = hashlib.sha1(js.encode()).hexdigest()
+    if k not in _KNOWN:
+        _KNOWN.clear()
+        _KNOWN[k] = set(re.findall(r"\bS\.([A-Za-z_]\w*)\s*=(?!=)", js)) | set(re.findall(r"\bS\[['\"]([\w-]+)['\"]\]\s*=(?!=)", js))
+    return _KNOWN[k]
+
+
+def unknown_visuals(scenes, known):
+    """[(scene number, type)] for visuals whose type the runtime doesn't implement (it would silently draw a statement)."""
+    if not known:
+        return []
+    out = []
+    for i, sc in enumerate(scenes or []):
+        v = sc.get("visual") if isinstance(sc, dict) else None
+        t = v.get("type") if isinstance(v, dict) else None
+        if t is not None and t not in known:
+            out.append((i + 1, t))
+    return out
+
+
 def open_page(index, w, h, pw, browser=None):
     b = browser or launch_browser(pw)
     pg = b.new_page(viewport={"width": w, "height": h}, device_scale_factor=1)
+    errs = []
+    try:
+        pg._studio_errs = errs
+    except Exception:
+        pass
+    pg.on("pageerror", lambda e: errs.append(f"page error: {str(e)[:300]}"))
     pg.goto(Path(index).resolve().as_uri())
-    pg.wait_for_function("window.__ready === true", timeout=120000)
+    # wait for the runtime, but stop at once on an uncaught error (a syntax error in runtime.js never becomes ready)
+    t_end = time.time() + 120
+    while True:
+        try:
+            pg.wait_for_function("window.__ready === true", timeout=500)
+            break
+        except Exception as e:
+            if type(e).__name__ != "TimeoutError":
+                raise
+        if errs:
+            raise PageError(f"{Path(index).name} failed to load: " + "; ".join(errs[:3]))
+        if time.time() > t_end:
+            raise PageError(f"{Path(index).name}: the runtime did not become ready in 120 s")
     pg.evaluate("document.fonts.ready.then(() => true)")
     return b, pg
 
@@ -1411,11 +1523,23 @@ def cmd_preview(pd, scenes=None, quiet=False, chapters=None):
             mine = [i for i in picks if pg_["scenes"][0] <= i < pg_["scenes"][1]]
             if not mine:
                 continue
-            _, pg = open_page(pd / "render" / "pages" / f"p{pg_['i'] + 1:02d}.html", w, h, pw, browser=b)
+            where = f"preview of {pd.name}, chapter page {pg_['i'] + 1}"
+            try:
+                _, pg = open_page(pd / "render" / "pages" / f"p{pg_['i'] + 1:02d}.html", w, h, pw, browser=b)
+                check_page(pg, pg_["scenes"][0], where)
+            except PageError as e:
+                b.close(); die(f"page error, stopping: {e}")
             for i in mine:
                 sc = tl["scenes"][i]
                 t = sc["start"] - pg_["start"] + max(0.3, sc["dur"] * 0.82 - 0.2)
-                seek(pg, t)
+                try:
+                    seek(pg, t)
+                except Exception as e:
+                    b.close(); die(f"page error, stopping: {where}: scene {i + 1}: seek failed: {str(e)[:400]}")
+                try:
+                    check_page(pg, pg_["scenes"][0], where)
+                except PageError as e:
+                    b.close(); die(f"page error, stopping at scene {i + 1}: {e}")
                 f = qd / f"scene{i+1:02d}.png"
                 pg.screenshot(path=str(f))
                 shots[i] = (f, f"{i+1}. {spec['scenes'][i].get('visual', {}).get('type', '?')}  {sc['dur']:.1f}s")
@@ -1425,6 +1549,12 @@ def cmd_preview(pd, scenes=None, quiet=False, chapters=None):
                 progress("preview", done / max(1, len(picks)), f"still {done}/{len(picks)}")
             errs += pg.evaluate("window.__errors")
             pg.close()
+        if report_scenes(spec) and not scenes and not chapters:  # whole-video preview: lip sync / motion / framing reports
+            progress("preview", 1, "scene3d quality reports")
+            srep = scene_reports(pd, spec, tl, plan, force=True, browser=b, pw=pw)
+            for k, val, ok in scene_gates(srep, spec):
+                if not ok:
+                    issues.append(f"{k}: {val}")
         b.close()
     issues += [f"js error: {e}" for e in dict.fromkeys(errs)]
     sheet = _sheets(shots, tl, qd, "contact", w, h)
@@ -1435,6 +1565,327 @@ def cmd_preview(pd, scenes=None, quiet=False, chapters=None):
         for x in issues:
             log("  ⚠", x)
     return sheet, issues
+
+
+# ----------------------------------------------------------------------------- scene quality reports (scene3d)
+REPORT_TYPES = ("scene3d",)   # visual types whose page exposes __s3FaceReport / __s3MotionReport / __s3FrameReport
+REPORT_FPS = 10               # seek rate through those scenes before reading the reports (the face log fills per drawn frame)
+# Gates, measured on 16 good scene3d shorts (duo, inkstory, ps2, town-rule, bake, leaf-blower, wire, mockumentary …)
+# sampled at REPORT_FPS — numbers in engine/tests/test_qa_gates.py. Judged speaking stretches there: corr 0.54–0.80
+# (a stretch with corr exactly 0 has a flat speech envelope: nothing to compare, not judged), mouthVar ≥ 0.019,
+# median face-to-lens yaw ≤ 88°; frame report: speakers ≤ 87° from the lens, subject head centres at most 158 px
+# (of 1080) outside the safe box mid-shot; frozen time per shot ≤ 44 % (ink looks excepted: still cards by design).
+# The thresholds sit well outside those ranges so good videos pass and only clearly broken ones fail.
+GATE = {
+    "corr_min": 0.25,        # envelope↔mouth correlation of a visible speaking stretch (lip sync)
+    "mouthvar_min": 0.002,   # mouth-opening variance while speaking (a frozen mouth)
+    "min_frames": 8,         # stretches shorter than this (sampled frames) are too short to judge
+    "onscreen_min": 0.3,     # stretches mostly off screen are not judged
+    "back_yaw": 110.0,       # speaker's face-to-lens angle (deg) above this = talking with the back to the camera
+    "safe_off": 0.2,         # a subject's head centre more than this share of the frame width outside the safe box
+    "static_frac": 0.6,      # a shot frozen (no camera or body motion) for more than this share of its length …
+    "static_min": 1.5,       # … and at least this many seconds
+    "jerk_max": None,        # if the runtime reports a per-shot jerk value (not yet): flag above this
+}
+
+
+def report_scenes(spec):
+    return [i for i, sc in enumerate(spec.get("scenes") or []) if isinstance(sc.get("visual"), dict) and sc["visual"].get("type") in REPORT_TYPES]
+
+
+_REPORT_JS = """() => ({
+  face: typeof window.__s3FaceReport === 'function' ? (() => { try { return window.__s3FaceReport(); } catch (e) { return {error: String(e && e.message || e)}; } })() : null,
+  motion: typeof window.__s3MotionReport === 'function' ? (() => { try { return window.__s3MotionReport(); } catch (e) { return {error: String(e && e.message || e)}; } })() : null,
+  frame: typeof window.__s3FrameReport === 'function' ? (() => { try { return window.__s3FrameReport(); } catch (e) { return {error: String(e && e.message || e)}; } })() : null,
+})"""
+
+
+def _num(v, d=None):
+    try:
+        v = float(v)
+        return v if math.isfinite(v) else d
+    except (TypeError, ValueError):
+        return d
+
+
+def _globalize(items, scene0, t0):
+    """Page-local scene indices / times in report items -> the video's (scene numbers stay 0-based here)."""
+    out = []
+    for x in items or []:
+        if not isinstance(x, dict):
+            continue
+        y = dict(x)
+        if isinstance(y.get("scene"), (int, float)) and y["scene"] >= 0:
+            y["scene"] = int(y["scene"]) + scene0
+        for k in ("t0", "t1", "t"):
+            if _num(y.get(k)) is not None:
+                y[k] = round(float(y[k]) + t0, 3)
+        out.append(y)
+    return out
+
+
+def collect_scene_reports(pd, spec, tl, plan, browser=None, pw=None):
+    """Open each render page that has scene3d scenes, seek through them, read the face / motion / frame reports.
+    Returns {"key", "scenes", "face": [...stretches], "motion": [...shots], "frame": [...], "notes": [...]} with the
+    video's scene indices (0-based) and times; reports a page lacks are noted, never fatal."""
+    scenes = report_scenes(spec)
+    rep = {"key": plan.get("video_key"), "fps": REPORT_FPS, "scenes": scenes, "face": None, "motion": None, "frame": None, "notes": []}
+    if not scenes:
+        rep["notes"].append("no scene3d scenes: face/motion/frame reports not applicable")
+        return rep
+    own = None
+    try:
+        if browser is None:
+            from playwright.sync_api import sync_playwright
+            own = sync_playwright().start(); pw = own
+            browser = launch_browser(pw)
+        have = {"face": False, "motion": False, "frame": False}
+        face, motion, frame = [], [], []
+        for pg_ in plan["pages"]:
+            mine = [i for i in scenes if pg_["scenes"][0] <= i < pg_["scenes"][1]]
+            if not mine:
+                continue
+            _, pg = open_page(pd / "render" / "pages" / f"p{pg_['i'] + 1:02d}.html", plan["w"], plan["h"], pw, browser=browser)
+            try:
+                for i in mine:
+                    sc = tl["scenes"][i]
+                    a = sc["start"] - pg_["start"]
+                    n = max(2, int(sc["dur"] * REPORT_FPS))
+                    pg.evaluate("async ts => { for (const t of ts) await window.seek(t); }", [round(a + k / REPORT_FPS, 4) for k in range(n)])
+                r = pg.evaluate(_REPORT_JS) or {}
+            finally:
+                pg.close()
+            s0, t0 = pg_["scenes"][0], pg_["start"]
+            for k, acc, field in (("face", face, "stretches"), ("motion", motion, "shots"), ("frame", frame, None)):
+                v = r.get(k)
+                if v is None:
+                    continue
+                if isinstance(v, dict) and v.get("error"):
+                    rep["notes"].append(f"{k} report failed on page {pg_['i'] + 1}: {str(v['error'])[:200]}"); continue
+                have[k] = True
+                if field:
+                    acc += _globalize(v.get(field) if isinstance(v, dict) else None, s0, t0)
+                else:  # frame report: shape not fixed yet — accept a list or {shots|items|scenes|frames: [...]}
+                    lst = v if isinstance(v, list) else next((v[q] for q in ("shots", "items", "scenes", "checks", "frames") if isinstance(v, dict) and isinstance(v.get(q), list)), None)
+                    if isinstance(v, dict) and "frame_meta" not in rep:
+                        rep["frame_meta"] = {q: v[q] for q in ("canvas", "ref", "safe", "vertical", "letterbox") if q in v}
+                    if lst is None:
+                        rep["notes"].append(f"frame report on page {pg_['i'] + 1} has an unknown shape (keys: {', '.join(list(v)[:8]) if isinstance(v, dict) else type(v).__name__}); skipped")
+                    else:
+                        acc += _globalize(lst, s0, t0)
+        for k, acc in (("face", face), ("motion", motion), ("frame", frame)):
+            if have[k]:
+                rep[k] = acc
+            else:
+                rep["notes"].append(f"{k} report not available in this runtime (window.__s3{k.title()}Report missing): skipped")
+    except SystemExit:
+        raise
+    except PageError as e:  # the page itself is broken: that is a QA failure, not a missing report
+        rep["error"] = str(e)[:500]
+    except Exception as e:  # QA reports must never break a build
+        rep["notes"].append(f"scene reports failed: {type(e).__name__}: {str(e)[:300]}")
+    finally:
+        if own:
+            try:
+                browser.close()
+            except Exception:
+                pass
+            own.stop()
+    return rep
+
+
+def _who(x):
+    for k in ("who", "name", "character", "speaker", "subject"):
+        if x.get(k):
+            return str(x[k])
+    return "?"
+
+
+def _scenes_txt(ns):
+    ns = sorted({n + 1 for n in ns})
+    return ("scene " if len(ns) == 1 else "scenes ") + ", ".join(map(str, ns))
+
+
+def _ink_scenes(spec):
+    """Scene indices drawn as ink cards (look/castStyle "ink"): still panels by design, so no motion gate."""
+    out = set()
+    spec = spec or {}
+    look = [str(spec.get("look") or "").lower(), str(spec.get("castStyle") or "").lower()]  # video level
+    cur = list(look)
+    for i, sc in enumerate(spec.get("scenes") or []):
+        v = sc.get("visual") if isinstance(sc, dict) else None
+        if not isinstance(v, dict) or v.get("type") not in REPORT_TYPES:
+            cur = list(look); continue
+        for k, key in ((0, "look"), (1, "castStyle")):  # a scene3d chain keeps its look until a visual sets another
+            if v.get(key) is not None:
+                cur[k] = str(v[key]).lower()
+        if "ink" in cur:
+            out.add(i)
+    return out
+
+
+FRAME_WIDE = ("wide", "iso", "top_down", "aftermath", "insert")              # shots where a head may sit anywhere
+FRAME_BACK_OK = ("over_shoulder", "third_person", "top_down", "iso", "insert")  # shots allowed to see a back
+
+
+def _safe_px(meta):
+    """The frame report's safe box in its reference pixels (vertical: runtime S3_SAFE; landscape: 8 % margins)."""
+    ref = meta.get("ref") or {}
+    w, h = _num(ref.get("w"), 1080), _num(ref.get("h"), 1920)
+    sf = meta.get("safe") or {}
+    if h > w and all(k in sf for k in ("x0", "x1", "y0", "y1")):
+        return {"w": w, "h": h, "x0": sf["x0"], "x1": sf["x1"], "y0": sf["y0"], "y1": min(sf["y1"], h * 0.8)}
+    return {"w": w, "h": h, "x0": w * 0.08, "x1": w * 0.92, "y0": h * 0.08, "y1": h * 0.81}
+
+
+def _head_off(hd, sb):
+    """How far (px) a head box's centre lies outside the safe box (0 inside); None without a box."""
+    if not isinstance(hd, dict) or any(_num(hd.get(k)) is None for k in ("x0", "x1", "y0", "y1")):
+        return None
+    cx, cy = (hd["x0"] + hd["x1"]) / 2, (hd["y0"] + hd["y1"]) / 2
+    return math.hypot(max(sb["x0"] - cx, cx - sb["x1"], 0), max(sb["y0"] - cy, cy - sb["y1"], 0))
+
+
+def _at(x):
+    t = _num(x.get("t0", x.get("t")))
+    return f" @{fmt_ts(t)}" if t is not None else ""
+
+
+def scene_gates(rep, spec=None, g=None):
+    """Checklist lines [(name, value, ok)] from collect_scene_reports output. A missing report gives a passing line that
+    says so (not every runtime has every report); a page that failed to load fails."""
+    g = dict(GATE, **(g or {}))
+    out = []
+    if not rep or not rep.get("scenes"):
+        return out
+    if rep.get("error"):
+        return [("scene3d reports", f"page failed: {rep['error']}", False)]
+    # lip sync
+    face = rep.get("face")
+    if face is None:
+        out.append(("lip sync", "not measured (no __s3FaceReport)", True))
+    else:
+        judged, flat, bad = [], 0, []
+        for s in face:
+            if (_num(s.get("frames"), 0) or 0) < g["min_frames"] or (_num(s.get("onScreen"), 1) or 0) <= g["onscreen_min"]:
+                continue
+            c, mv = _num(s.get("corr")), _num(s.get("mouthVar"))
+            if c == 0 and (mv is None or mv >= g["mouthvar_min"]):
+                flat += 1; continue  # flat speech envelope: no signal to correlate with
+            judged.append(s)
+            why = []
+            if c is not None and c < g["corr_min"]:
+                why.append(f"mouth doesn't follow the voice (corr {c:.2f} < {g['corr_min']})")
+            if mv is not None and mv < g["mouthvar_min"]:
+                why.append(f"mouth barely moves while talking (variance {mv:.4f})")
+            if why:
+                bad.append((s, why))
+        if bad:
+            val = "; ".join(f"scene {(s.get('scene') or 0) + 1} {_who(s)}{_at(s)}: {', '.join(w)}" for s, w in bad[:5])
+            out.append(("lip sync", f"badly off in {_scenes_txt([s.get('scene') or 0 for s, _ in bad])} — {val}", False))
+        else:
+            cs = [_num(s.get("corr")) for s in judged if _num(s.get("corr")) is not None]
+            out.append(("lip sync", f"{len(judged)} speaking stretch(es) checked" + (f", worst corr {min(cs):.2f}" if cs else "")
+                        + (" (none long enough to judge)" if not judged else "") + (f"; {flat} with a flat voice envelope not judged" if flat else ""), True))
+    # motion
+    mot = rep.get("motion")
+    ink = _ink_scenes(spec)
+    if mot is None:
+        out.append(("motion", "not measured (no __s3MotionReport)", True))
+    else:
+        bad, skipped = [], 0
+        for x in mot:
+            if (x.get("scene") or 0) in ink:
+                skipped += 1; continue
+            ln, dead = _num(x.get("len"), 0), _num(x.get("dead"), 0)
+            why = []
+            if dead > max(g["static_min"], ln * g["static_frac"]):
+                why.append(f"frozen for {dead:.1f}s of a {ln:.1f}s shot (no camera or body motion)")
+            j = next((_num(x.get(k)) for k in ("jerk", "maxJerk", "jerkiness") if _num(x.get(k)) is not None), None)
+            if x.get("jerky") is True or (j is not None and g["jerk_max"] is not None and j > g["jerk_max"]):
+                why.append("jerky camera/body motion" + (f" (jerk {j:.2f})" if j is not None else ""))
+            if why:
+                bad.append((x, why))
+        if bad:
+            val = "; ".join(f"scene {(x.get('scene') or 0) + 1} shot {(x.get('shot') or 0) + 1} ({x.get('type', '?')} {x.get('subject', '')}): {', '.join(w)}" for x, w in bad[:5])
+            out.append(("motion", f"jerky or frozen in {_scenes_txt([x.get('scene') or 0 for x, _ in bad])} — {val}", False))
+        else:
+            out.append(("motion", f"{len(mot) - skipped} shot(s) checked, none frozen or jerky" + (f" ({skipped} ink-card shot(s) not judged)" if skipped else ""), True))
+    # framing: a named character's head outside the safe box, or speaking with the back to the camera
+    fr, bad, src = rep.get("frame"), [], []
+    if fr is not None:
+        src.append("frame report")
+        sb = _safe_px(rep.get("frame_meta") or {})
+        for x in fr:
+            if isinstance(x.get("chars"), list):  # runtime shape: one item per shot, per-character records inside
+                why = []
+                for c in x["chars"]:
+                    if not isinstance(c, dict) or c.get("nearShoulder") or not c.get("subject"):
+                        continue
+                    who = str(c.get("name") or "?")
+                    off = _head_off(c.get("head"), sb)
+                    if c.get("inSafe") is False and x.get("type") not in FRAME_WIDE and off is not None and off > g["safe_off"] * sb["w"]:
+                        why.append(f"{who}'s head is outside the safe area ({off:.0f}px off at mid-shot)")
+                    sf = _num(c.get("speakFacing"))
+                    if c.get("speaking") and sf is not None and sf > g["back_yaw"] and x.get("type") not in FRAME_BACK_OK:
+                        why.append(f"{who} speaks with the back to camera ({sf:.0f}° from the lens)")
+                if why:
+                    bad.append((x, why))
+                continue
+            who = _who(x)  # flat shape (one item per character): be lenient about key names
+            named = who != "?" and not x.get("extra")
+            safe = next((x[k] for k in ("inSafe", "insideSafe", "inSafeArea", "safe", "headInSafe") if isinstance(x.get(k), bool)), None)
+            yaw = next((_num(x.get(k)) for k in ("speakFacing", "yaw", "facing", "faceAngle", "speakerYaw") if _num(x.get(k)) is not None), None)
+            why = []
+            if named and safe is False:
+                why.append(f"{who}'s head outside the safe area")
+            if named and x.get("speaking") and yaw is not None and yaw > g["back_yaw"]:
+                why.append(f"{who} speaks with the back to camera ({yaw:.0f}°)")
+            if why:
+                bad.append((x, why))
+    if face is not None:  # the face report's median face-to-lens angle per speaking stretch
+        src.append("face report")
+        for s in face:
+            y = _num(s.get("yaw"))
+            if (_num(s.get("frames"), 0) or 0) >= g["min_frames"] and (_num(s.get("onScreen"), 1) or 0) > g["onscreen_min"] and y is not None and y > g["back_yaw"]:
+                bad.append((s, [f"{_who(s)} speaks with the back to camera (face {y:.0f}° from the lens)"]))
+    if not src:
+        out.append(("framing", "not measured (no __s3FrameReport / __s3FaceReport)", True))
+    elif bad:
+        val = "; ".join(f"scene {(x.get('scene') or 0) + 1}{_at(x)}: {', '.join(w)}" for x, w in bad[:5])
+        out.append(("framing", f"problems in {_scenes_txt([x.get('scene') or 0 for x, _ in bad])} — {val}", False))
+    else:
+        out.append(("framing", "speakers face the camera" + (", heads in the safe area" if fr is not None else " (head safe-area check needs __s3FrameReport: not in this runtime yet)"), True))
+    return out
+
+
+def scene_report_md(rep):
+    """A short markdown section for qa/report.md."""
+    if not rep or not rep.get("scenes"):
+        return []
+    lines = ["", "## scene3d quality reports", f"scenes checked: {', '.join(str(i + 1) for i in rep['scenes'])} (sampled at {rep.get('fps', REPORT_FPS)} fps)"]
+    for s in (rep.get("face") or [])[:40]:
+        lines.append(f"- face: scene {(s.get('scene') or 0) + 1} {_who(s)} {fmt_ts(_num(s.get('t0'), 0))}–{fmt_ts(_num(s.get('t1'), 0))}: corr {s.get('corr')}, "
+                     f"mouthVar {s.get('mouthVar')}, yaw {s.get('yaw')}, on screen {s.get('onScreen')}")
+    for x in (rep.get("motion") or [])[:60]:
+        lines.append(f"- motion: scene {(x.get('scene') or 0) + 1} shot {(x.get('shot') or 0) + 1} {x.get('type')} {x.get('subject', '')}: {x.get('len')}s, "
+                     f"dead {x.get('dead')}s" + (f", speaker {x.get('speaker')} yaw {x.get('speakerYaw')}" if x.get("speaker") else ""))
+    if rep.get("frame") is not None:
+        lines.append(f"- frame report: {len(rep['frame'])} item(s)")
+    lines += [f"- note: {n}" for n in rep.get("notes") or []]
+    return lines
+
+
+def scene_reports(pd, spec, tl, plan, force=False, **kw):
+    """Cached collect_scene_reports (qa/scene_reports.json, keyed by the render plan's video key)."""
+    f = pd / "qa" / "scene_reports.json"
+    old = read_json(f)
+    if not force and old and old.get("key") == plan.get("video_key") and old.get("scenes") == report_scenes(spec):
+        return old
+    rep = collect_scene_reports(pd, spec, tl, plan, **kw)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    write_json(f, rep, indent=1)
+    return rep
 
 
 def _sheets(shots, tl, qd, prefix, w, h):
@@ -1550,8 +2001,9 @@ def _rworker(tasks, results, counter, gpu, w, h):
                     if cur:
                         cur["pg"].close()
                     _, pg = open_page(task["html"], w, h, pw, browser=browser)
-                    cur = {"html": task["html"], "pg": pg, "cdp": pg.context.new_cdp_session(pg),
+                    cur = {"html": task["html"], "pg": pg, "cdp": pg.context.new_cdp_session(pg), "nerr": 0,
                            "static": pg.evaluate("typeof window.__staticUntil === 'function' ? 'until' : (typeof window.__isStatic === 'function' ? 'pair' : '')")}
+                    check_page(pg, task.get("scene0", 0), f"chapter page {task['page'] + 1}")
                 pg, cdp, fps = cur["pg"], cur["cdp"], task["fps"]
                 t_open = time.perf_counter() - tp
                 f0, f1 = task["f0"], task["f1"]
@@ -1600,6 +2052,13 @@ def _rworker(tasks, results, counter, gpu, w, h):
                     pf["pipe"] += pc() - a
                     prev = data
                     if (f - f0) % 10 == 9:
+                        # fail fast: a new error on the page (a scene's update threw, an uncaught exception) stops the
+                        # render here instead of encoding error cards / blank frames for the rest of the video
+                        ne = cdp.send("Runtime.evaluate", {"expression": "(window.__errors || []).length", "returnByValue": True})
+                        n_now = ((ne.get("result") or {}).get("value") or 0) + len(getattr(pg, "_studio_errs", []))
+                        if n_now != cur["nerr"]:
+                            cur["nerr"] = n_now
+                            check_page(pg, task.get("scene0", 0), f"chapter page {task['page'] + 1}, frame {f}")
                         with counter.get_lock():
                             counter.value += 10
                         if os.getppid() != ppid:  # parent died: stop instead of rendering orphaned work
@@ -1784,7 +2243,7 @@ def cmd_render(pd, workers=None, chapters=None, force=False, draft=False):
                                int(round((tl["chapters"][c - 1]["start"] + tl["chapters"][c - 1]["dur"]) * fps)) > u["g0"] for c in sel)
             if hit and (ud / f"{u['key']}.mp4").exists():
                 safe_rm(pd, ud / f"{u['key']}.mp4")
-    todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, enc=plan["encoder"]["args"], cap=plan["encoder"].get("capture", "jpeg"), scale=plan.get("scale", 1)) for k, u in enumerate(units)
+    todo = [dict(u, i=k, out=str(ud / f"{u['key']}.mp4"), fps=fps, scene0=(plan["pages"][u["page"]].get("scenes") or [0])[0], enc=plan["encoder"]["args"], cap=plan["encoder"].get("capture", "jpeg"), scale=plan.get("scale", 1)) for k, u in enumerate(units)
             if not (ud / f"{u['key']}.mp4").exists()]
     nframes = plan["frames"]
     tframes = sum(u["f1"] - u["f0"] for u in todo)
@@ -2162,8 +2621,66 @@ def _slug(spec, pd):
     return re.sub(r"[^a-zA-Z0-9]+", "-", spec.get("title", pd.name)).strip("-")[:60] or "video"
 
 
-LOUD_TARGET = -14.0  # LUFS integrated
+LOUD_TARGET = -14.0  # LUFS integrated (narrated videos: speech on platforms that normalize to -14)
+LOUD_MUSIC_ONLY = -16.0  # no narration, music bed only: a bed mastered as loud as speech is fatiguing
+LOUD_TOL = 2.5       # QA tolerance (LU) around the target
 LOUD_CEIL = -1.2     # limiter ceiling (dBFS at 4x oversampling) -> measures <= -1.0 dBTP after AAC
+
+
+_SOXR = {}
+
+
+def ffmpeg_has_soxr():
+    """True if this ffmpeg can resample with libsoxr (probed once by actually running it; STUDIO_SOXR=0/1 forces)."""
+    v = os.environ.get("STUDIO_SOXR")
+    if v in ("0", "1"):
+        return v == "1"
+    if "ok" not in _SOXR:
+        try:
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "0.05",
+                                "-af", "aresample=48000:resampler=soxr", "-f", "null", "-"], capture_output=True, timeout=20)
+            _SOXR["ok"] = r.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _SOXR["ok"] = False
+    return _SOXR["ok"]
+
+
+def resample_48k(soxr=None):
+    """The 48 kHz resampler filter: soxr (higher quality upsampling of the 24 kHz voice) when available, else swr."""
+    return "aresample=48000:resampler=soxr" if (ffmpeg_has_soxr() if soxr is None else soxr) else "aresample=48000"
+
+
+def has_narration(spec):
+    """True if any scene has text the voice actually speaks ("voice": "none" / silent lines don't count)."""
+    try:
+        return any(row for row in tts_plan(spec)[1])
+    except SystemExit:
+        raise
+    except Exception:
+        return any((sc.get("say") or "").strip() or sc.get("lines") for sc in spec.get("scenes") or []) and not _vglue().is_silent(voice_cfg(spec))
+
+
+def audio_mode(pd, spec):
+    """"narration" | "music" (music bed, no narration) | "effects" (sound effects only) | "silent" (no audio by design)."""
+    if has_narration(spec):
+        return "narration"
+    if not _music_off(spec.get("music", {"mood": "focus"})) and (pd / "audio" / "music.flac").exists():
+        return "music"
+    if _has_sfx(spec) and (pd / "audio" / "sfx.wav").exists():
+        return "effects"
+    return "silent"
+
+
+def loudness_check(mode, lufs):
+    """The QA loudness line (name, value, ok) for an audio mode and a measured integrated loudness (None = not measured)."""
+    if mode == "silent":
+        return ("loudness", "no audio by design (no narration, music or effects)", True)
+    if lufs is None:
+        return ("loudness", "not measured", mode != "narration")
+    if mode == "effects":  # ambience/effects-only loops are kept quiet on purpose (mix targets about -24 LUFS)
+        return ("loudness", f"{lufs:.1f} LUFS (effects only; no loudness target, must stay under -10)", lufs <= -10)
+    tgt = LOUD_TARGET if mode == "narration" else LOUD_MUSIC_ONLY
+    return ("loudness", f"{lufs:.1f} LUFS (target {tgt:g}{'' if mode == 'narration' else ', music only'})", abs(lufs - tgt) < LOUD_TOL)
 
 
 def _shift_inputs(fc, n):
@@ -2226,6 +2743,9 @@ def sfx_track(pd, spec, tl):
 def cmd_mix(pd, spec=None):
     spec = resolve_spec(pd, spec)
     tl = load_timeline(pd, spec, check=False)
+    why = narration_stale(pd, spec, tl)
+    if why:  # never put stale audio under new text (or new audio under a video timed for the old one)
+        die(f"not mixing: {why} — run `studio make` (re-voices, re-renders what changed, then mixes)")
     out = pd / "out"; out.mkdir(exist_ok=True)
     video = pd / "render" / "video.mp4"
     if not video.exists():
@@ -2280,12 +2800,19 @@ def cmd_mix(pd, spec=None):
     key = H("mix-7", tune, vkey, tl.get("key"), file_digest(voice), mkey, mvol, file_digest(sfx) if sfx else None,
             (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None, meta.read_text(), total)
     key = H(key, "duck", duck) if duck else key
+    narr = has_narration(spec)
+    tgt = LOUD_TARGET if narr or not use_music else LOUD_MUSIC_ONLY
+    rs48 = resample_48k()
+    if tgt != LOUD_TARGET:
+        key = H(key, "target", tgt)
+    if rs48 != "aresample=48000":
+        key = H(key, "resampler", rs48)
     kf = out / f".{slug}.mixkey"
     if final.exists() and kf.exists() and kf.read_text() == key:
         log("final: (cached)", final); progress("mix", 1, "mix cached"); return final
     progress("mix", 0.05, "measuring loudness")
     inputs = ["-i", str(voice)]
-    fc = "[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120"
+    fc = f"[0:a]{rs48},aformat=channel_layouts=stereo,highpass=f=70,acompressor=threshold=-20dB:ratio=3:attack=5:release=120"
     beds = []
     pt = (read_json(pd / "audio" / "sfx.json") or {}).get("punchline") if sfx else None
     if use_music:  # music ducks under the voice (sidechain), plus a short dip into a skit's punchline
@@ -2298,7 +2825,7 @@ def cmd_mix(pd, spec=None):
         if duck:  # per-scene / per-span music gain: each span is a trapezoid (0.25 s ramps) multiplied into the bed
             g = "*".join(f"(1-{1 - gg:.4f}*clip(min((t-{t0 - .25:.3f})/0.25,({t1 + .25:.3f}-t)/0.25),0,1))" for t0, t1, gg in duck)
             dip += f",volume='{g}':eval=frame"
-        fc += (f",asplit=2[v][sc];[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
+        fc += (f",asplit=2[v][sc];[1:a]{rs48},aformat=channel_layouts=stereo,volume={mvol}{dip}[m];"
                f"[m][sc]sidechaincompress={'threshold=0.05:ratio=3:attack=30:release=300' if tune else 'threshold=0.03:ratio=6:attack=20:release=800'}[md]")
         beds.append("[md]")
     else:
@@ -2310,7 +2837,7 @@ def cmd_mix(pd, spec=None):
     prog_inputs = list(inputs)
     if sfx:  # effects sit under the voice with no ducking
         inputs += ["-i", str(sfx)]
-        fc += f";[{len(inputs) // 2 - 1}:a]aresample=48000,aformat=channel_layouts=stereo[fx]"
+        fc += f";[{len(inputs) // 2 - 1}:a]{rs48},aformat=channel_layouts=stereo[fx]"
         beds.append("[fx]")
     fc += f";[v]{''.join(beds)}amix=inputs={1 + len(beds)}:duration=first:normalize=0,apad,atrim=0:{total}" if beds else f";[v]apad,atrim=0:{total}"
     # pass 1: integrated loudness of the pre-master (fast: ~10x cheaper than single-pass dynamic loudnorm)
@@ -2323,12 +2850,12 @@ def cmd_mix(pd, spec=None):
         return float(mI[-1]) if mI[-1] != "-inf" else -70.0
     I = _lufs(prog_inputs, prog_fc)
     if I > -50:
-        gain = max(-20.0, min(30.0, LOUD_TARGET - I))
+        gain = max(-20.0, min(30.0, tgt - I))
     else:  # no voice or music (ambience-only loops): keep the bed quiet instead of normalizing noise to full level
         gain = max(-20.0, min(12.0, -24.0 - _lufs(inputs, fc))) if sfx else 0.0
     # pass 2: linear gain, then a 4x-oversampled (true-peak) brickwall limiter; latency-compensated so A/V sync holds
     fc += (f",volume={gain:.2f}dB,aresample=192000,alimiter=limit={10 ** (LOUD_CEIL / 20):.4f}:attack=5:release=50:level=0:latency=1,"
-           f"aresample=48000[a]")
+           f"{rs48}[a]")
     mi = len(inputs) // 2 + 1
     tmp = out / f".{slug}.part.mp4"
     progress("mix", 0.4, f"mastering (gain {gain:+.1f} dB)")
@@ -2394,9 +2921,10 @@ def cmd_qa(pd):
     progress("qa", 0.2, "loudness + silence")
     r = subprocess.run(["ffmpeg", "-nostats", "-i", str(final), "-vn", "-af", "ebur128=framelog=quiet,silencedetect=noise=-45dB:d=6", "-f", "null", "-"],
                        capture_output=True, text=True)
-    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
-    if m:
-        checks.append(("loudness", f"{m[-1]} LUFS (target -14)", abs(float(m[-1]) + 14) < 2.5))
+    m = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", r.stderr)
+    amode = audio_mode(pd, spec) if a else "silent"
+    lufs = (float(m[-1]) if m[-1] != "-inf" else -70.0) if m else None
+    checks.append(loudness_check(amode, lufs))
     sil = [(float(s), float(e)) for s, e in zip(re.findall(r"silence_start: (-?[\d.]+)", r.stderr), re.findall(r"silence_end: ([\d.]+)", r.stderr))]
     planned = [(s["start"], s["start"] + s["dur"]) for s, sc in zip(tl["scenes"], spec["scenes"]) if not (sc.get("say") or "").strip() and not sc.get("lines")]
     # a scene with a deliberate `pause`/`hold` (quiz think-time, a beat after a reveal) is planned quiet too
@@ -2430,7 +2958,15 @@ def cmd_qa(pd):
     long_static = [(a_ / fpsq, b_ / fpsq) for a_, b_ in runs if (b_ - a_) / fpsq > float(spec.get("maxStatic", 20))]
     checks.append(("static stretches >20s", ("not measured (runtime has no __staticUntil)" if not measured else
                    (", ".join(f"{fmt_ts(a_)}–{fmt_ts(b_)} ({b_ - a_:.0f}s)" for a_, b_ in long_static[:6]) or "none")), not long_static))
-    checks.append(("unexpected silences ≥6s", ", ".join(f"{fmt_ts(s)}–{fmt_ts(e)}" for s, e in odd[:6]) or "none", not odd))
+    if amode == "narration":
+        checks.append(("unexpected silences ≥6s", ", ".join(f"{fmt_ts(s)}–{fmt_ts(e)}" for s, e in odd[:6]) or "none", not odd))
+    else:
+        checks.append(("unexpected silences ≥6s", f"not checked (no narration: {amode})", True))
+    srep = None
+    if report_scenes(spec) and plan.get("pages"):  # lip sync / motion / framing gates for scene3d videos
+        progress("qa", 0.25, "scene3d quality reports")
+        srep = scene_reports(pd, spec, tl, plan)
+        checks += scene_gates(srep, spec)
     qd = pd / "qa"; qd.mkdir(exist_ok=True)
     for p in _safe_listdir(pd, qd):
         if p.name.startswith("final_") and p.suffix == ".jpg":
@@ -2460,7 +2996,7 @@ def cmd_qa(pd):
     issues = (qd / "layout_issues.txt").read_text() if (qd / "layout_issues.txt").exists() else "(preview not run)"
     chap = (pd / "out" / "chapters.txt").read_text().strip() if (pd / "out" / "chapters.txt").exists() else "(none)"
     rep = (["# QA report", f"file: {final}", ""] + [f"- [{'x' if ok else ' '}] {k}: {val}" for k, val, ok in checks]
-           + ["", "## chapters", chap, "", "## layout check", issues, "", f"contact sheet: {sheet}"]
+           + ["", "## chapters", chap, "", "## layout check", issues] + scene_report_md(srep) + ["", f"contact sheet: {sheet}"]
            + ([f"per-chapter sheets: {qd}/final_ch*.jpg"] if nch > 1 else []))
     (qd / "report.md").write_text("\n".join(rep))
     print("\n".join(rep), flush=True)
@@ -2642,10 +3178,11 @@ def _last_activity(pd):
     return max([c.stat().st_mtime for c in cands if c.exists()] or [pd.stat().st_mtime])
 
 
-def clean_plan(pd, idle_days=None):
+def clean_plan(pd, idle_days=None, full=False):
     """[(path, reason)] of regenerable files. Never: out/ (finals), video.json, chapters/, assets/, sources, notes,
-    timeline.json, .studio-trust. Always-safe garbage, plus — for projects idle >= idle_days — every regenerable cache
-    except the TTS phrase cache (the expensive part; `make` rebuilds the rest from it)."""
+    timeline.json, .studio-trust. Always-safe garbage (temp files, draft/preview render units, units and phrases no
+    longer in the plan), plus — for projects idle >= idle_days, or with full=True — every regenerable cache except the
+    TTS phrase cache (the expensive part; `make` rebuilds the rest from it); full=True drops the phrase cache too."""
     pd = Path(pd)
     out = []
     add = lambda p, why: out.append((p, why)) if p.exists() or p.is_symlink() else None
@@ -2653,10 +3190,11 @@ def clean_plan(pd, idle_days=None):
         if ".part." in f.name and "out" not in f.relative_to(pd).parts[:1]:
             add(f, "interrupted temp file")
     add(pd / "audio" / "music_cache", "legacy raw music cache")
+    add(pd / "render" / "units-draft", "draft render units (`render --draft`)")
     rd, ud = pd / "render", pd / "render" / "units"
     plan = read_json(rd / "plan.json") or {}
     live = {u["key"] for u in plan.get("units", [])}
-    idle = idle_days is not None and (time.time() - _last_activity(pd)) >= idle_days * 86400
+    idle = full or (idle_days is not None and (time.time() - _last_activity(pd)) >= idle_days * 86400)
     if ud.exists():
         for f in _safe_listdir(pd, ud):
             if f.suffix in (".mp4", ".json") and (idle or not plan or f.stem not in live):
@@ -2685,14 +3223,65 @@ def clean_plan(pd, idle_days=None):
         add(pd / "qa", "QA frames/contact sheets")
         add(pd / "cache", "prebuild caches (manim/3d clips)")
         add(rd / "pages", "render pages"); add(rd / "assets", "render asset copies")
+    if full:
+        add(rd / "index.html", "render page (whole video)"); add(rd / "plan.json", "render plan")
+        add(cache, "narration phrase cache (re-synthesized by `studio tts`)")
     seen, res = set(), []
+    dirs = {p for p, _ in out if p.is_dir() and not p.is_symlink()}
     for p, why in out:
+        if any(d in p.parents for d in dirs):  # inside a directory that goes as a whole: don't count it twice
+            continue
         if p not in seen and _contained(pd, p) is not None:
             seen.add(p); res.append((p, why))
     return res
 
 
-def cmd_clean(project=None, older_than=None, dry=False):
+def empty_projects(root=None, min_age_h=1.0):
+    """Project folders that are empty/aborted: no video.json AND no files under out/. Returns (removable, recent) —
+    folders touched within min_age_h hours are reported but never removed (a job may be creating them right now)."""
+    root = Path(root or PROJECTS)
+    rem, recent = [], []
+    if not root.is_dir():
+        return rem, recent
+    now = time.time()
+    for d in sorted(root.iterdir()):
+        if d.is_symlink() or not d.is_dir() or d.name.startswith("."):
+            continue
+        if (d / "video.json").exists() or (d / "video.json").is_symlink():
+            continue
+        o = d / "out"
+        if o.is_symlink() or (o.is_dir() and any(f.is_file() or f.is_symlink() for f in o.rglob("*"))):
+            continue
+        try:
+            newest = max([d.lstat().st_mtime] + [f.lstat().st_mtime for f in _walk_files(d)])
+        except OSError:
+            continue
+        (recent if now - newest < min_age_h * 3600 else rem).append(d)
+    return rem, recent
+
+
+def cmd_clean_empty(dry=False, root=None, min_age_h=1.0):
+    """`studio clean --empty`: list, then delete, empty/aborted project folders under the projects folder."""
+    root = Path(root or PROJECTS)
+    rem, recent = empty_projects(root, min_age_h)
+    if not rem and not recent:
+        print(f"no empty project folders under {root}"); return []
+    print(f"empty or aborted project folders under {root} (no video.json and nothing in out/):")
+    for d in rem:
+        print(f"    {_human(_size(d)):>9}  {d.name}")
+    for d in recent:
+        print(f"    {_human(_size(d)):>9}  {d.name}   (kept: changed in the last {min_age_h:g} h, may be in progress)")
+    if dry:
+        print(f"dry run: {len(rem)} folder(s) would be removed"); return []
+    gone = []
+    for d in rem:
+        if safe_rm(root, d):
+            gone.append(d); print(f"removed {d}")
+    print(f"removed {len(gone)} empty project folder(s)" + (f"; kept {len(recent)} recent one(s)" if recent else ""))
+    return gone
+
+
+def cmd_clean(project=None, older_than=None, dry=False, full=False):
     idle_days = None
     if older_than:
         m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([dhw]?)", str(older_than).strip())
@@ -2704,7 +3293,7 @@ def cmd_clean(project=None, older_than=None, dry=False):
     for pd in projects:
         if not (pd / "video.json").exists():
             log(f"skip {pd}: not a project"); continue
-        items = clean_plan(pd, idle_days)
+        items = clean_plan(pd, idle_days, full=full)
         if not items:
             continue
         size = sum(_size(p) for p, _ in items)
@@ -2718,7 +3307,8 @@ def cmd_clean(project=None, older_than=None, dry=False):
         if not dry:
             for p, _ in items:
                 safe_rm(pd, p)
-    print(f"total: {_human(grand)} {'would be freed' if dry else 'freed'} across {len(projects)} project(s); finals, specs and sources untouched")
+    print(f"total: {_human(grand)} {'would be freed' if dry else 'freed'} across {len(projects)} project(s); finals, specs and sources untouched"
+          + ("" if full else "; narration cache kept (--all drops it)"))
     return grand
 
 
@@ -3014,9 +3604,26 @@ def main(argv=None):
     a = sp.add_parser("make", parents=[pj, ps]); a.add_argument("project"); a.add_argument("--workers", type=int); a.add_argument("--open", action="store_true")
     a.add_argument("--chapters", help="force re-render (and preview) of these chapters, e.g. 3,4; everything else comes from cache"); a.add_argument("--no-preview", action="store_true")
     a = sp.add_parser("status"); a.add_argument("project"); a.add_argument("--json", action="store_true")
-    a = sp.add_parser("clean", help="delete regenerable caches (never finals, specs or sources)")
-    a.add_argument("--project"); a.add_argument("--older-than", help="also drop every cache of projects idle this long, e.g. 30d")
-    a.add_argument("--dry-run", action="store_true")
+    a = sp.add_parser("clean", help="delete regenerable caches (never finals, specs or sources); --empty: remove empty project folders",
+                      formatter_class=argparse.RawDescriptionHelpFormatter,
+                      description="Delete what `studio make` can regenerate. Never touched: out/ (final videos, captions, thumbnails),\n"
+                                  "video.json, chapters/, assets/, sources/, notes, timeline.json.\n\n"
+                                  "  studio clean <project>             draft/preview render units, temp files, units and narration\n"
+                                  "                                     phrases no longer in the plan (keeps the narration cache)\n"
+                                  "  studio clean <project> --all       also every other regenerable cache: assembled video, render\n"
+                                  "                                     units/pages, music/sfx beds, QA frames, prebuild clips and the\n"
+                                  "                                     narration phrase cache (next make re-synthesizes the voice)\n"
+                                  "  studio clean                       the always-safe garbage of every project\n"
+                                  "  studio clean --older-than 30d      plus every cache (but narration) of projects idle that long\n"
+                                  "  studio clean --empty [--dry-run]   list, then delete, project folders with no video.json and\n"
+                                  "                                     nothing in out/ (folders changed in the last hour are kept)\n"
+                                  "Add --dry-run to any form to only list what would go.")
+    a.add_argument("project_pos", nargs="?", metavar="project", help="project folder name or path (default: every project)")
+    a.add_argument("--project", help=argparse.SUPPRESS)
+    a.add_argument("--all", action="store_true", help="drop every regenerable cache of the project, the narration cache too")
+    a.add_argument("--older-than", help="also drop every cache of projects idle this long, e.g. 30d")
+    a.add_argument("--empty", action="store_true", help="delete empty/aborted project folders (no video.json, nothing in out/)")
+    a.add_argument("--dry-run", action="store_true", help="only list what would be removed")
     a = sp.add_parser("learn", help='show [--json] | add "note" [--niche x] | edit <id> "text" | rm <id>')
     a.add_argument("action", choices=["show", "add", "edit", "rm"]); a.add_argument("note", nargs="?", help="note text (add) or note id (edit/rm)")
     a.add_argument("text", nargs="?", help="new text (edit)"); a.add_argument("--niche"); a.add_argument("--json", action="store_true")
@@ -3050,7 +3657,14 @@ def main(argv=None):
     if x.cmd == "learn":
         return cmd_learn(x.action, x.note, x.niche, x.json, x.text)
     if x.cmd == "clean":
-        return cmd_clean(proj_dir(x.project) if x.project else None, x.older_than, x.dry_run)
+        if x.empty:
+            if x.project_pos or x.project or x.all:
+                die("--empty works on the whole projects folder; don't combine it with a project or --all")
+            return cmd_clean_empty(x.dry_run)
+        pj_ = x.project_pos or x.project
+        if x.all and not pj_:
+            die("--all needs a project: studio clean <project> --all")
+        return cmd_clean(proj_dir(pj_) if pj_ else None, x.older_than, x.dry_run, full=x.all)
     pd = proj_dir(x.project)
     if x.cmd == "status":
         return cmd_status(pd, x.json)

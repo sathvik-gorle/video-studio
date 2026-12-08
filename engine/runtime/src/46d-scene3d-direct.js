@@ -196,9 +196,10 @@ function s3World(chain) {
     const g = s3Furn(K, sc, s3n(p.kind || p.type || p.item || 'box'), at.p[0] + s3num(p.dx, 0), at.p[1] + s3num(p.dz, 0), s3num(p.rot ?? p.ry, 0) * D2R, { text: p.text, color: p.color, y: s3num(p.y, at.y || 0) + Wd.groundY(at.p[0], at.p[1]) });
     if (p.scale) g.scale.setScalar(s3num(p.scale, 1));
   }));
-  // cast (definitions persist across chains by name)
+  // cast (definitions persist across chains by name: the look does; where someone stands belongs to its own set, so an
+  // "at": "street" from a town chain never reaches a cafe)
   const defs = new Map();
-  chain.scenes.forEach(s => asArr(s.spec.visual.cast).forEach(d => { if (typeof d === 'string') d = { name: d }; if (!d || typeof d !== 'object') return; const nm = String(d.name || d.id || `Person ${defs.size + 1}`); defs.set(s3n(nm), { ...(S3.cast.get(s3n(nm)) || {}), ...(defs.get(s3n(nm)) || {}), ...d, name: nm }); }));
+  chain.scenes.forEach(s => asArr(s.spec.visual.cast).forEach(d => { if (typeof d === 'string') d = { name: d }; if (!d || typeof d !== 'object') return; const nm = String(d.name || d.id || `Person ${defs.size + 1}`); defs.set(s3n(nm), { ...s3dLookOnly(S3.cast.get(s3n(nm))), ...(defs.get(s3n(nm)) || {}), ...d, name: nm }); }));
   defs.forEach((d, k) => S3.cast.set(k, d));
   let ci = 0;
   defs.forEach(d => { s3AddChar(Wd, d, false, ci++); });
@@ -211,6 +212,12 @@ function s3World(chain) {
   chain.W = Wd;
   return Wd;
 }
+// held props read in a vertical close-up: small things in the hand are drawn larger than life (a phone, a banana, a slice
+// stay legible at medium/close framing); big two-handed things only a little
+const S3D_HELD_SMALL = new Set(['phone', 'card', 'key', 'carkeys', 'marker', 'banana', 'apple', 'cup', 'coffee', 'energy', 'icecream', 'cash', 'mic', 'flower', 'shaker']);
+function s3dHeldBoost(item) { const k = typeof s3PropKind === 'function' ? s3PropKind(item) : item; return k === 'fish' ? 1 : S3D_HELD_SMALL.has(k) ? 1.6 : S3_TWO_HANDED.has(k) ? 1.3 : 1.4; }
+const S3D_PLACE_KEYS = ['at', 'place', 'start', 'to', 'facing', 'face', 'x', 'z', 'pos', 'seat', 'sit'];
+function s3dLookOnly(d) { const o = { ...(d || {}) }; S3D_PLACE_KEYS.forEach(k => { delete o[k]; }); return o; }
 function s3AddChar(Wd, d, extra, idx) {
   const K = Wd.K, kd = s3n(d.kind || d.species || d.type || 'person');
   const kind = /^(sidekick|robot|bot|drone|droid|assistant)/.test(kd) ? 'sidekick' : /gull|bird|pigeon|dove|duck|crow|chicken|parrot/.test(kd) ? 'bird' : /^cat|kitten/.test(kd) ? 'cat' : /dog|puppy/.test(kd) ? 'dog' : 'person';
@@ -443,7 +450,7 @@ function s3Act(raw, Wd) {
   if (typeof a.at === 'number') a.time = a.at;
   a.time = a.time ?? (typeof a.t === 'number' ? a.t : null) ?? (typeof a.start === 'number' ? a.start : null);
   a.item = a.item ?? a.prop ?? a.with ?? a.object ?? a.what ?? a.holding;
-  a.expr = a.expression ?? a.face ?? a.emotion ?? a.mood ?? a.feel ?? a.feeling;
+  a.expr = a.expr ?? a.expression ?? a.face ?? a.emotion ?? a.mood ?? a.feel ?? a.feeling;
   a.dur = a.dur ?? a.duration ?? a.for ?? a.seconds;
   a.text = a.text ?? a.say ?? a.line ?? a.words ?? a.label;
   return a;
@@ -515,7 +522,13 @@ function s3Move(Wd, c, a, t0, verb, tg) {
   asArr(a.path || a.via).forEach(p => { const tp = s3Target(Wd, p, c, t0); if (tp) pts.push(tp.p); });
   if (tg) {
     let p = tg.p.slice();
-    if (tg.c) { const dx = q.x - p[0], dz = q.z - p[1], L = Math.hypot(dx, dz) || 1; p = [p[0] + dx / L * 1.05, p[1] + dz / L * 1.05]; }
+    if (tg.c) {
+      // stop beside the target on the approach side, but never inside someone already standing there (swing round the target)
+      const dx = q.x - p[0], dz = q.z - p[1], L = Math.hypot(dx, dz) || 1, a0 = Math.atan2(dx / L, dz / L), cx = p[0], cz = p[1];
+      const taken = (x, z) => Wd.chars.some(o => o !== c && o !== tg.c && !o.extra && o.kind !== 'sidekick' && (() => { const r = s3PosAt(o, t0); return Math.hypot(r.x - x, r.z - z) < .75; })());
+      p = [cx + Math.sin(a0) * 1.05, cz + Math.cos(a0) * 1.05];
+      if (taken(p[0], p[1])) for (const da of [45, -45, 90, -90, 135, -135]) { const a1 = a0 + da * D2R, x = cx + Math.sin(a1) * 1.05, z = cz + Math.cos(a1) * 1.05; if (!taken(x, z)) { p = [x, z]; break; } }
+    }
     else if (tg.place) { const n = (tg.place.n = (tg.place.n || 0) + 1) - 1; if (n) { const a2 = n * 2.1; p = [p[0] + Math.sin(a2) * .9 * Math.ceil(n / 2), p[1] + Math.cos(a2) * .5]; } }
     pts.push(p);
   } else if (pts.length === 1) { const a2 = q.yaw; pts.push([q.x + Math.sin(a2) * 3, q.z + Math.cos(a2) * 3]); }
@@ -623,7 +636,7 @@ function s3dWarp(Wd) {
 }
 // "frame": "4:3" | 1.333 | {"aspect": "4:3"} → width / height of the visible picture
 function s3dAspect(f) {
-  if (f == null || f === false) return null;
+  if (f == null || f === false || VERT) return null;   // vertical output never insets (no letterbox): the picture is the page
   if (typeof f === 'number' && f > .2 && f < 5) return f;
   if (typeof f === 'object') return s3dAspect(f.aspect ?? f.ratio);
   const m = /^\s*(\d+(?:\.\d+)?)\s*[:x\/]\s*(\d+(?:\.\d+)?)\s*$/.exec(String(f)); if (m && +m[2] > 0) return +m[1] / +m[2];
@@ -760,7 +773,7 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'dj': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: 'dj', pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (!c.expr.some(e => e.t <= t0 && e.t + e.d > t0)) c.expr.push({ t: t0, name: 'happy', d: Math.min(t1 - t0, 1e6) }); return Math.min(t1, t0 + 1.5); }
     case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
     case 'sniff': { s3dSniff(c, t0, a.big ? 1 : 0, s3PropKind(a.item || '') === 'bag'); return t0 + .9; }
-    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1, life: a.cloud != null && Number.isFinite(+a.cloud) ? clamp(+a.cloud, .8, 6) : undefined });   // "cloud": seconds the sneeze cloud hangs (default ~3.2) c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 8, big: 1, head: 1, life: a.cloud != null && Number.isFinite(+a.cloud) ? clamp(+a.cloud, .2, .32) : .3 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }   // "cloud": a brief puff (clamped so the whole burst is gone within 0.4 s; never a whiteout)
     case 'dust': { (c.dusts = c.dusts || []).push({ a: t0, b: a.dur != null && Number.isFinite(+a.dur) ? t0 + Math.max(.1, +a.dur) : 1e9 }); return t0; }
     case 'still': { (c.stills = c.stills || []).push({ a: t0, b: t0 + dur }); if (!c.extra || !(Wd.hush || []).some(w => Math.abs(w.a - t0) < .05)) (Wd.hush = Wd.hush || []).push({ a: t0, b: t0 + dur }); return t0 + .1; }
   }
@@ -975,6 +988,105 @@ function s3dMotionReport(opt = {}) {
     avgShot: out.length ? +(tot / out.length).toFixed(2) : 0, total: +tot.toFixed(2) };
 }
 window.__s3MotionReport = opt => { const r = s3dMotionReport(opt); if (S3_DEBUG) r.shots.filter(x => x.static).forEach(x => (window.__errors || []).push(`scene3d motion: scene ${x.scene + 1} shot ${x.shot + 1} (${x.type} ${x.subject}) static for ${x.dead}s of ${x.len}s`)); return r; };
+
+// ---------- frame report (QA): per shot, every named character's head box on screen, facing vs the lens, safe-box fit ----------
+// Boxes are in reference pixels of a 1080-wide picture (1080x1920 vertical). The safe box for faces/heads (vertical): the
+// central 900x1400, minus the bottom 20% (captions) and the right 10% (platform buttons) → x 90..972, y 260..1536.
+// Rules checked per shot (see skills/video-studio/references/spec.md, "scene3d frame report"):
+//   headInSafe   the head of every named subject sits inside the safe box (the near shoulder of an over-the-shoulder is exempt)
+//   facing       a speaking subject faces the lens within 60° (over-the-shoulder / third-person / authored back angles exempt)
+//   fill         dialogue shots (close / medium / address / two-shot with a speaker): the subject spans >= 35% of the height
+//   clipped      no named character's head is cut by the picture edge; subjects' shoulders stay inside the picture
+//   letterbox    no inset bars / letterbox in vertical format
+const S3_SAFE = { x0: 90, x1: 972, y0: 260, y1: 1536 };
+function s3dSafeNdc(aspect) {   // the safe box in NDC of a picture of this aspect (vertical: the box above; otherwise 8% margins)
+  if (aspect >= 1) return { x0: -.84, x1: .84, y0: -.62, y1: .84 };
+  const RW = 1080, RH = RW / aspect; return { x0: S3_SAFE.x0 / RW * 2 - 1, x1: S3_SAFE.x1 / RW * 2 - 1, y1: 1 - S3_SAFE.y0 / RH * 2, y0: 1 - Math.min(S3_SAFE.y1, RH * .8) / RH * 2 };
+}
+// a character's head as an NDC box (8 corners of its head block), its shoulder line and full-body vertical extent
+function s3dHeadBox(Wd, c, tt, cam, V) {
+  const sp = s3dSubjPt(c, tt), R = c.rig, gy = Wd.groundY(sp.head[0], sp.head[2]), hy = gy + sp.head[1];
+  const hw = c.kind === 'person' && R.B ? R.B.head[0] * (R.sc || 1) / 2 : (R.headW || sp.hh) / 2, hh = sp.hh / 2;
+  let x0 = 9, x1 = -9, y0 = 9, y1 = -9, behind = false, nb = 0;
+  for (const dx of [-hw, hw]) for (const dy of [-hh, hh]) for (const dz of [-hw, hw]) { V.set(sp.head[0] + dx, hy + dy, sp.head[2] + dz).project(cam); if (V.z > 1) { behind = true; nb++; } x0 = Math.min(x0, V.x); x1 = Math.max(x1, V.x); y0 = Math.min(y0, V.y); y1 = Math.max(y1, V.y); }
+  // a head right at the lens (some corners behind it): it fills the picture rather than vanishing from the checks
+  if (nb && nb < 8) { x0 = y0 = -2; x1 = y1 = 2; behind = false; }
+  // shoulders: the body's width at chest height, across the lens's right vector
+  const right = new Wd.T3.Vector3().setFromMatrixColumn(cam.matrixWorld, 0), sw = c.kind === 'person' && R.B ? Math.max(R.B.head[0] / 2, (R.B.torTop || .54) / 2 + (R.B.armW || .14)) * (R.sc || 1) : hw * 1.2, by = gy + sp.y + sp.h * .7;
+  let sx0 = 9, sx1 = -9; for (const s of [-1, 1]) { V.set(sp.x + right.x * sw * s, by, sp.z + right.z * sw * s).project(cam); sx0 = Math.min(sx0, V.x); sx1 = Math.max(sx1, V.x); }
+  V.set(sp.x, gy + sp.y, sp.z).project(cam); const feet = V.y;
+  return { x0, x1, y0, y1, behind, sx0, sx1, feet, top: y1 };
+}
+function s3dFrameReport(opt = {}) {
+  const shots = [], RW = 1080;
+  const out = { canvas: { w: W, h: H }, ref: { w: RW, h: Math.round(RW * H / W) }, safe: { ...S3_SAFE }, vertical: VERT, letterbox: false, shots };
+  if (S3.err || !window.THREE) return { ...out, note: 'scene3d unavailable' };
+  const T3 = window.THREE, V = new T3.Vector3(), cam = new T3.PerspectiveCamera(45, 1, .1, 400);
+  // scenes are built lazily: build any scene3d scene not built yet (its shot solver and camera live in the scene's closure)
+  SCN.forEach(s => { const v = s.spec.visual; if (v && v.type === 'scene3d' && !(S3.camAtScene && S3.camAtScene[s.i]) && !s.built && typeof build === 'function') { try { build(s); } catch (e) { } } });
+  if (typeof evict === 'function' && typeof sceneAt === 'function' && typeof lastT === 'number') evict(sceneAt(lastT));
+  s3Chains().forEach(chain => {
+    let Wd; try { Wd = s3World(chain); } catch (e) { return; }
+    const camAt = S3.camAt && S3.camAt.get(chain);
+    chain.scenes.forEach(s => (s.s3shots || []).forEach((sh, k) => {
+      const a = Math.max(sh.t0, s.a), b = Math.min(sh.t1, s.b); if (b - a < .15) return;
+      const fi = (S3.frameInfo || {})[s.i] || { aspect: W / H, fr: null, bars: false }, aspect = fi.aspect, RH = RW / aspect;
+      if (VERT && (fi.fr || fi.bars)) out.letterbox = true;
+      const sn = s3dSafeNdc(aspect), toPx = (x, y) => [Math.round((x + 1) / 2 * RW), Math.round((1 - y) / 2 * RH)];
+      const subj = sh.subs.filter(x => x.c).map(x => x.c), near = sh.type === 'over_shoulder' && subj.length > 1 ? subj[0] : null;
+      const backOk = /^(over_shoulder|third_person|top_down|iso|insert)$/.test(sh.type) || (sh.ang != null && Math.abs(sh.ang) > 100);
+      const fillReq = /^(close|medium|address|over_shoulder)$/.test(sh.type);
+      const named = Wd.chars.filter(c => !c.extra && !c.crosser && (c.kind === 'person' || c.kind === 'sidekick' || subj.includes(c)));
+      const rec = new Map(), us = opt.samples || [.15, .5, .85];
+      us.forEach(u => {
+        const t = a + (b - a) * u, tw = Wd.warp ? Wd.warp(t) : t, cp = (camAt && camAt(t)) || s3CamPose(Wd, sh, t, aspect);
+        cam.fov = cp.fov; cam.aspect = aspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+        const seen = [];
+        named.forEach(c => {
+          if (s3dGone(c, tw)) return;
+          const hb = s3dHeadBox(Wd, c, tw, cam, V), isSub = subj.includes(c), q0 = s3PosAt(c, tw); hb.d = Math.hypot(q0.x - cp.pos.x, q0.z - cp.pos.z); seen.push([c, hb]);
+          const inFrame = !hb.behind && hb.x1 > -1 && hb.x0 < 1 && hb.y1 > -1 && hb.y0 < 1;
+          if (!isSub && !inFrame) return;
+          const r = rec.get(c) || { name: c.name, subject: isSub, nearShoulder: c === near, speaking: false, samples: 0, inSafe: true, clipped: false, shoulderCut: false, covered: 0, facing: 0, speakFacing: null, fill: 1, head: null };
+          r.samples++;
+          const inSafe = !hb.behind && hb.x0 >= sn.x0 && hb.x1 <= sn.x1 && hb.y0 >= sn.y0 && hb.y1 <= sn.y1;
+          if (!inSafe) r.inSafe = false;
+          if (inFrame && (hb.x0 < -1 || hb.x1 > 1 || hb.y0 < -1 || hb.y1 > 1)) r.clipped = true;
+          if (isSub && inFrame && (hb.sx0 < -.985 || hb.sx1 > .985)) r.shoulderCut = true;
+          const q = s3PosAt(c, tw), body = c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tw) : q.yaw;
+          let fa = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - body)) / D2R;
+          const sy = s3dSpeakFace(Wd, c, t, cp.pos), speaking = sy != null; if (speaking) fa = sy;
+          if (c._look && c._look.lk && c._look.lk.camera) fa = Math.min(fa, 20);
+          r.facing = Math.max(r.facing, Math.round(fa));
+          if (speaking) { r.speaking = true; r.speakFacing = Math.max(r.speakFacing || 0, Math.round(fa)); }
+          // vertical span of the body inside the picture (head top to feet, clipped to the frame)
+          const span = c.kind === 'sidekick' ? (Math.min(1, hb.y1) - Math.max(-1, hb.y0)) : (Math.min(1, hb.top) - Math.max(-1, hb.feet)) / 2; r.fill = Math.min(r.fill, +Math.max(0, span).toFixed(3));   // a floating sidekick is all face: its screen counts twice
+          if (Math.abs(u - .5) < 1e-6 || !r.head) { const p0 = toPx(hb.x0, hb.y1), p1 = toPx(hb.x1, hb.y0); r.head = { x0: p0[0], y0: p0[1], x1: p1[0], y1: p1[1] }; }
+          rec.set(c, r);
+        });
+        // a face covered by someone nearer the lens (head block or torso): the covered fraction of the head box
+        seen.forEach(([c, hb]) => { const r = rec.get(c); if (!r || hb.behind) return; const A = Math.max(1e-6, (hb.x1 - hb.x0) * (hb.y1 - hb.y0));
+          let cov = 0; seen.forEach(([o, ob]) => { if (o === c || ob.behind || ob.d > hb.d - .05) return; for (const bx of [[ob.x0, ob.x1, ob.y0, ob.y1], [ob.sx0, ob.sx1, ob.feet, ob.y0]]) { const w = Math.min(hb.x1, bx[1]) - Math.max(hb.x0, bx[0]), h2 = Math.min(hb.y1, bx[3]) - Math.max(hb.y0, bx[2]); if (w > 0 && h2 > 0) cov = Math.max(cov, w * h2 / A); } });
+          r.covered = Math.max(r.covered, +cov.toFixed(2)); });
+      });
+      const chars = [...rec.values()], problems = [];
+      chars.forEach(r => {
+        if (r.subject && !r.nearShoulder && !r.inSafe && !/^(wide|iso|top_down|aftermath|insert)$/.test(sh.type)) problems.push(`head of ${r.name} outside the safe box`);
+        if (r.clipped && !r.nearShoulder) problems.push(`head of ${r.name} cut by the frame edge`);
+        if (r.subject && !r.nearShoulder && r.covered > .4) problems.push(`face of ${r.name} ${Math.round(r.covered * 100)}% covered by someone nearer the lens`);
+        if (r.shoulderCut && !r.nearShoulder && /^(medium|full|address)$/.test(sh.type) && subj.length > 1) problems.push(`shoulder of ${r.name} at the frame edge`);
+        if (r.speaking && r.subject && !r.nearShoulder && !backOk && r.speakFacing > 60) problems.push(`${r.name} speaks ${r.speakFacing}° away from the lens`);
+        if (r.speaking && !r.subject && !backOk && !/^(wide|aftermath)$/.test(sh.type) && r.speakFacing > 100) problems.push(`the back of ${r.name}'s head while ${r.name} speaks`);
+      });
+      const spkSub = chars.filter(r => r.subject && !r.nearShoulder && r.speaking);
+      if (fillReq && spkSub.length && Math.max(...spkSub.map(r => r.fill)) < .35) problems.push(`speaker fills ${Math.round(Math.max(...spkSub.map(r => r.fill)) * 100)}% of the height`);
+      shots.push({ scene: s.i, shot: k, t0: +a.toFixed(2), t1: +b.toFixed(2), type: sh.type, move: sh.move, subjects: subj.map(c => c.name), fallback: !!sh._fb, solve: { zoom: +(sh.zoom || 1).toFixed(2), wider: sh._wideK ?? 1, higher: sh._elAdd ?? 0, az: sh._azOff == null ? null : Math.round(sh._azOff / D2R), fit: sh._fit ? { k: +sh._fit.k.toFixed(2), x: +sh._fit.x.toFixed(2), y: +sh._fit.y.toFixed(2), with: sh._fitInc } : null }, chars, ok: !problems.length, problems });
+    }));
+  });
+  out.bad = shots.filter(x => !x.ok).length;
+  return out;
+}
+window.__s3FrameReport = opt => s3dFrameReport(opt || {});
 
 // ---------- cutaway gags: spray streams, growing piles, group photos ----------
 const S3D_STUFF = {
@@ -1255,7 +1367,7 @@ function s3ApplyPerson(Wd, c, t, cam) {
     const key = slot + ':' + (item || ''); let cur = R.held[slot];
     if (cur && cur.key !== key) { cur.g.visible = false; cur = null; }
     if (!item) { R.held[slot] = null; return; }
-    if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1 }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
+    if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: (item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1) * (slot === 'head' || c.extra ? 1 : s3dHeldBoost(item)) }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
   };
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
   c._bagG = held.R === 'bag' && R.held.R ? R.held.R.g : null;   // posed after every limb is set (Wd.anims), so a seek never sees last frame's arm
@@ -1781,9 +1893,24 @@ function s3CamPose(Wd, sh, t, aspect) {
     const fy = Bp ? Math.atan2(Bp.x - A.x, Bp.z - A.z) : s3PosAt(A.c, tw).yaw, rgt = [Math.cos(fy), -Math.sin(fy)];
     const sd = sh.line ? -(sh.line.s) * (A.c === sh.line.A ? 1 : -1) : sh.side;
     const drift = mv === 'static' ? 0 : lerp(-.12, .12, e);
-    const lat = Math.max(.78, (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * 1.5);
-    pos.set(A.x - Math.sin(fy) * (1.6 + drift) + rgt[0] * lat * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * (1.6 + drift) + rgt[1] * lat * sd * -1);
+    // sideways offset: far enough that the near head (seen from behind) never covers the far face — angular separation of
+    // the two heads > both half-widths + 3° (big chunky heads need more; capped where the separation peaks)
+    const hwA = (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * .6, hwB = Bp && Bp.c && Bp.c.rig.B ? Bp.c.rig.B.head[0] * Bp.c.rig.sc * .6 : .3;
+    const Dp = 1.6 + drift, dAB = Bp ? Math.max(.8, Math.hypot(Bp.x - A.x, Bp.z - A.z)) : 3, latMax = Math.sqrt(Dp * (Dp + dAB));
+    let lat = Math.max(.78, (A.c.rig.B ? A.c.rig.B.head[0] * A.c.rig.sc : .4) * 1.5);
+    for (let i = 0; i < 40 && lat < latMax; i++) { const sep = Math.atan(lat / Dp) - Math.atan(lat / (Dp + dAB)), aA = Math.atan(hwA / Math.hypot(Dp, lat)), aB = Math.atan(hwB / Math.hypot(Dp + dAB, lat)); if (sep >= aA + aB + 3 * D2R) break; lat = Math.min(latMax, lat + .06); }
+    pos.set(A.x - Math.sin(fy) * Dp + rgt[0] * lat * sd * -1, A.y + A.h * 1.0, A.z - Math.cos(fy) * Dp + rgt[1] * lat * sd * -1);
     tgt.set(Bp ? Bp.x : A.x + Math.sin(fy) * 3, (Bp ? Bp.y + Bp.h * .82 : A.h * .8), Bp ? Bp.z : A.z + Math.cos(fy) * 3);
+  }
+  // framing fit (solved once per shot by the scene's pickAz): distance scale + a sideways/vertical shift in picture units, so
+  // every named subject's head sits in the safe box at a readable size for the whole shot
+  if (sh._fit) {
+    const f = sh._fit, d = pos.clone().sub(tgt); if (f.k !== 1) { d.multiplyScalar(f.k); pos.copy(tgt).add(d); }
+    if (f.x || f.y) {
+      const D = d.length() || 1, th = Math.tan(fov * D2R / 2), fw = d.clone().multiplyScalar(-1 / D), rt = new T3.Vector3(fw.z, 0, -fw.x); if (rt.lengthSq() < 1e-8) rt.set(1, 0, 0); rt.normalize().multiplyScalar(-1);
+      const upv = new T3.Vector3().crossVectors(rt, fw).normalize(), sx = -f.x * D * th * aspect, sy = -f.y * D * th;
+      pos.addScaledVector(rt, sx).addScaledVector(upv, sy); tgt.addScaledVector(rt, sx).addScaledVector(upv, sy);
+    }
   }
   // closed interiors: the lens stays inside the walls (pull in along the view line, widen the lens to keep the framing)
   if (Wd.room && !Wd.room.dio && sh.type !== 'iso' && sh.type !== 'top_down') {
@@ -1916,7 +2043,9 @@ function s3Comp(Wd, sh, tt, aspect, tcam, rays) {
     for (const b of Wd.solids) { if (b.max.y < Math.min(.9, hp.y + .05) || s3dEncl(b, hp) || b.containsPoint(hp)) continue; const tq = s3SegBox(cp.pos, hp, b); if (tq != null && tq < .94) { los++; break; } }
     // over-the-shoulder: the near shoulder must not cover the far subject's face
     if (sh.type === 'over_shoulder' && persons[0] && persons[0] !== c) { const a = s3dSubjPt(persons[0], tt), d = hp.clone().sub(cp.pos); for (let u = .1; u < .9; u += .05) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - a.head[0], pz - a.head[2]) < Math.max(.2, (persons[0].rig.B ? persons[0].rig.B.head[0] * persons[0].rig.sc : .4) * .55) && py < a.y + a.h + .05) { los++; break; } } }
-    if (c.kind === 'person' || c.kind === 'sidekick') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - (c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tt) : q.yaw))) * 180 / Math.PI; faceA = Math.max(faceA, dy); if (!noFace && dy > 100) face += 1 + (dy - 100) / 30; if (!noFace && dy > 55) soft += (dy - 55) / 60; }
+    if (c.kind === 'person' || c.kind === 'sidekick') { const dy = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - (c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tt) : q.yaw))) * 180 / Math.PI; faceA = Math.max(faceA, dy); if (!noFace && dy > 100) face += 1 + (dy - 100) / 30; if (!noFace && dy > 55) soft += (dy - 55) / 60;
+      // a speaking character faces the lens within ~60° (after the face module's head turn) in every shot but an over-the-shoulder / third-person / authored back angle
+      if (!(sh.type === 'over_shoulder' || sh.type === 'third_person' || (sh.ang != null && Math.abs(sh.ang) > 100))) { const sy = s3dSpeakFace(Wd, c, tt, cp.pos); if (sy != null && sy > 60) face += 1 + (sy - 60) / 30; } }
     const fp = new V(q.x, gy + h * .82, q.z), d = fp.clone().sub(cp.pos), L2 = d.lengthSq() || 1;
     for (const o of Wd.chars) {
       if (o === c || persons.includes(o) || o.walker) continue;   // walkers in the way are hidden at render
@@ -1924,13 +2053,24 @@ function s3Comp(Wd, sh, tt, aspect, tcam, rays) {
       if (u > .02 && u < .95) { const px = cp.pos.x + d.x * u, py = cp.pos.y + d.y * u, pz = cp.pos.z + d.z * u; if (Math.hypot(px - p.x, pz - p.z) < .45 && py < oy + o.rig.height + .05) occ += o.extra ? .5 : 2; }
     }
   }
+  // a named non-subject whose head is cut by the picture edge (half a face at the border reads as a framing mistake)
+  let clip = 0; const V2 = new V();
+  if (!/^(iso|top_down|insert|wide|aftermath)$/.test(sh.type)) for (const o of Wd.chars) { if (o.extra || o.crosser || persons.includes(o) || (o.kind !== 'person' && o.kind !== 'sidekick') || s3dGone(o, tt)) continue; const hb = s3dHeadBox(Wd, o, tt, tcam, V2); if (hb.behind) continue; const inF = hb.x1 > -1 && hb.x0 < 1 && hb.y1 > -1 && hb.y0 < 1; if (inF && (hb.x0 < -1 || hb.x1 > 1 || hb.y1 > 1 || hb.y0 < -1)) clip++;
+    // a speaking non-subject in the picture shows its face, not the back of its head (a reaction shot is not an over-the-shoulder)
+    if (inF && !/^(over_shoulder|third_person)$/.test(sh.type) && !(sh.ang != null && Math.abs(sh.ang) > 100)) { const sy = s3dSpeakFace(Wd, o, tt, cp.pos); if (sy != null && sy > 100) face += 1 + (sy - 100) / 30; }
+    // a named neighbour nearer the lens covering a subject's face (head or torso over the head box), as the frame report measures it
+    if (inF) { const qo = s3PosAt(o, tt), dO = Math.hypot(qo.x - cp.pos.x, qo.z - cp.pos.z);
+      for (const c of (sh.type === 'over_shoulder' ? persons.slice(1) : persons)) { if (s3dGone(c, tt) || (c.kind !== 'person' && c.kind !== 'sidekick')) continue; const qc = s3PosAt(c, tt); if (dO > Math.hypot(qc.x - cp.pos.x, qc.z - cp.pos.z) - .05) continue;
+        const h = s3dHeadBox(Wd, c, tt, tcam, new V()); if (h.behind) continue; const A = Math.max(1e-6, (h.x1 - h.x0) * (h.y1 - h.y0)); let cv = 0;
+        for (const bx of [[hb.x0, hb.x1, hb.y0, hb.y1], [hb.sx0, hb.sx1, hb.feet, hb.y0]]) { const w = Math.min(h.x1, bx[1]) - Math.max(h.x0, bx[0]), h2 = Math.min(h.y1, bx[3]) - Math.max(h.y0, bx[2]); if (w > 0 && h2 > 0) cv += w * h2 / A; }
+        if (cv > .25) occ += 2 * Math.min(1, cv); } } }
   // a named character right in front of the lens fills the frame (extras that close are hidden at render)
   for (const o of Wd.chars) { if (o.extra || persons.includes(o)) continue; const p = s3PosAt(o, tt); if (Math.hypot(p.x - cp.pos.x, p.z - cp.pos.z) < 1.8) { v.set(p.x, p.y + o.rig.height * .6, p.z).project(tcam); if (v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1) occ += 2; } }
   // the lens itself inside a wall / van / tall prop
   for (const b of Wd.solids) { const m = .15; if (b.max.y < .9 || s3dEncl(b, cp.tgt)) continue; if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y && cp.pos.y > b.min.y - m) { los++; break; } }
   // a wall / panel right in front of the lens covering most of the picture
   if (rays && sh.type !== 'over_shoulder') { let hit = 0; for (const gx of [-.6, 0, .6]) for (const gy of [-.6, 0, .6]) { v.set(gx, gy, .5).unproject(tcam); if (s3dRayHit(Wd, cp.pos, v.clone(), .6)) hit++; } if (hit >= 5) wall++; }
-  return { frame, face, occ, vis, size, los, faceA, n, soft, small, ctr, ray, wall, hf: hf === 9 ? null : hf };
+  return { frame, face, occ, vis, size, los, faceA, n, soft, small, ctr, ray, wall, clip, hf: hf === 9 ? null : hf };
 }
 
 // segment a→b vs box: entry parameter in [0,1] or null (slab method)
@@ -1943,6 +2083,12 @@ function s3SegBox(a, b, box) {
     t0 = Math.max(t0, u0); t1 = Math.min(t1, u1); if (t0 > t1) return null;
   }
   return t0;
+}
+// a character's face angle to the lens (degrees, after the face module's speaker head turn) while it speaks; null when silent
+function s3dSpeakFace(Wd, c, t, camPos) {
+  if (typeof s3FaceSpeech !== 'function' || (c.kind !== 'person' && c.kind !== 'sidekick')) return null;
+  const tk = c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1); if (!s3FaceSpeech(Wd, c, t, tk).spk) return null;
+  const y = typeof s3FaceSpeakerYaw === 'function' ? s3FaceSpeakerYaw(c.name, t, camPos) : null; return y == null ? null : y;
 }
 // ---------- the visual ----------
 S.scene3d = (root, v, sc, ctx) => {
@@ -1970,6 +2116,7 @@ S.scene3d = (root, v, sc, ctx) => {
   const fr = s.__frame || (() => { try { return typeof s3FrameRect === 'function' ? s3FrameRect(v, W, H) : typeof s3LookFrameOf === 'function' ? s3LookFrameOf(v) : null; } catch (e) { return null; } })();
   const aspect = fr && fr.w > 0 && fr.h > 0 ? fr.w / fr.h : (s3dAspect(v.frame ?? SPEC.frame) || W / H), vtmp = new T3.Vector3();
   if (Math.abs(aspect - W / H) > .05) Wd.inset = true;   // a small inset picture: people are framed tighter
+  S3.frameInfo = S3.frameInfo || {}; S3.frameInfo[s.i] = { aspect, fr: fr || null, bars: false };
   const rAspect = typeof S3.renderAspect === 'function' ? (S3.renderAspect(v, W, H) || aspect) : aspect;
   // per shot (once, so the camera never jumps mid-shot): swing the azimuth until the lens is outside buildings with a clear view
   // per shot (once, so the camera never jumps mid-shot): solve azimuth / height / width so the lens is outside buildings with
@@ -1977,6 +2124,7 @@ S.scene3d = (root, v, sc, ctx) => {
   const tcam = new T3.PerspectiveCamera(45, aspect, .1, 400);
   function pickAz(sh, k) {
     if (sh._azOff != null) return;
+    sh._fit = null; sh._reaim = false;
     const person = sh.subs.some(x => x.c) && sh.type !== 'wide' && sh.type !== 'top_down';
     const tight = sh.line || sh.type === 'address' || sh.type === 'third_person' || sh.move === 'lead' || sh.photoAz != null;
     const cands = (sh._fb && !sh._noFb ? [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180] : tight ? [0, 15, -15, 30, -30] : person ? [0, 30, -30, 55, -55, 85, -85, 115, -115] : [0, 30, -30, 60, -60, 95, -95, 135, -135, 180]).map(d => d * D2R * (sh.side || 1));
@@ -1984,7 +2132,7 @@ S.scene3d = (root, v, sc, ctx) => {
     const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35], [-4, .85], [24, 1.15], [4, .72], [10, .6], [40, 1.05]];
     const evalC = (off, vi, rays) => {
       sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
-      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, HF = 9;
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, Cl = 0, HF = 9;
       for (const u of [.04, .27, .5, .73, .96]) {   // start to end: lens and subject both move
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         if (cp.squeeze != null && cp.squeeze < .6) { sc += (.6 - cp.squeeze) * 12; Sq++; }   // an interior wall right behind the lens: turn instead
@@ -1994,10 +2142,10 @@ S.scene3d = (root, v, sc, ctx) => {
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
         const cm = s3Comp(Wd, sh, tt, aspect, tcam, rays); F += cm.frame; Fa += cm.face; O += cm.occ; Vi += cm.vis; Sz += cm.size; Lo += cm.los; FA = Math.max(FA, cm.faceA); Nn += cm.n; sc += cm.soft * .8;
-        Sm += cm.small; Ct += cm.ctr; Ray += cm.ray; Wall += cm.wall; if (cm.hf != null) HF = Math.min(HF, cm.hf);
+        Sm += cm.small; Ct += cm.ctr; Ray += cm.ray; Wall += cm.wall; Cl += cm.clip; if (cm.hf != null) HF = Math.min(HF, cm.hf);
       }
-      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4 + Sm * 2.5 + Ct * 2 + Ray * 5 + Wall * 6;
-      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, HF: HF === 9 ? null : HF, rays };
+      sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4 + Sm * 2.5 + Ct * 2 + Ray * 5 + Wall * 6 + Cl * 1.5;
+      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, Cl, HF: HF === 9 ? null : HF, rays };
     };
     const search = early => { const L = []; for (let vi = 0; vi < vars.length; vi++) for (const off of cands) { const c = evalC(off, vi, false); L.push(c); if (early && c.sc < .7 + vi * .35 && !(c.Sm || c.Ct || c.O >= 2)) return L; } return L; };
     // cheap pass (projections only), then real-geometry rays on the best few; widen to the full search if none is clear
@@ -2024,6 +2172,7 @@ S.scene3d = (root, v, sc, ctx) => {
       return;
     }
     sh._azOff = best.off; sh._elAdd = vars[best.vi][0]; sh._wideK = vars[best.vi][1];
+    try { fitShot(sh); } catch (e) { (window.__errors || []).push("fit: " + e.message + " " + (e.stack || "").slice(0, 300)); }
     sh._guard = { subjectVisible: best.Nn === 0 ? null : best.Vi === 0 && !best.Ray && !best.Wall && !best.Sm && !best.Ct && best.O < 2, faceAngle: Math.round(best.FA), occluded: best.Lo > 0 || best.Ray > 0 || best.Wall > 0 || best.O >= 2, fallback: !!sh._fb && !sh._noFb, headSize: +(best.Sz).toFixed(2), headFrac: best.HF == null ? null : +best.HF.toFixed(3), tooSmall: best.Sm > 0, offCentre: best.Ct > 0, wallOnLens: best.Wall > 0, _vi: best.Vi, _bad: badN(best) };
     const rep = { scene: s.i, shot: k, type: sh.type, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'), t0: +sh.t0.toFixed(2),
       score: +best.sc.toFixed(2), outOfSafeArea: best.F, facingAway: +best.Fa.toFixed(2), occluded: +best.O.toFixed(2), az: Math.round(best.off / D2R), higher: vars[best.vi][0], wider: vars[best.vi][1],
@@ -2031,6 +2180,106 @@ S.scene3d = (root, v, sc, ctx) => {
       ok: best.F === 0 && best.Fa === 0 && best.O < 2 };
     S3.comp.push(rep); if (typeof window !== 'undefined') window.__s3comp = S3.comp;   // read-only view for QA harnesses
     if (S3_DEBUG) { console.log('[scene3d] composition', JSON.stringify(rep)); if (!rep.ok) (window.__errors || []).push(`scene3d composition: scene ${s.i + 1} shot ${k + 1} (${rep.type} ${rep.subject}) safe-area misses ${rep.outOfSafeArea}, facing ${rep.facingAway}, occluded ${rep.occluded}`); }
+  }
+  // framing fit (after the azimuth / height solve): scale the lens distance and shift the picture so every named subject's
+  // head box stays inside the safe box (vertical: x 90..972, y 260..1536 of 1080x1920) for the whole shot, at a readable size
+  // for the shot type; a named neighbour cut by the picture edge is pushed out of frame or taken into the shot. Once per shot.
+  // sizes (vertical): close by the head box (fraction of the picture height); the rest by the whole body (head top to feet),
+  // so chunky big-headed casts and slim ps2 casts get the same cut (full: feet in, medium: cut near the hips)
+  const S3D_FIT = { close: ['h', .22, .3, .3], medium: ['b', .95, 1.25, .2], address: ['b', .95, 1.25, .2], full: ['b', .5, .64, .13], tracking: ['b', .45, .6, .12] };   // [by, lo, hi, head cap]
+  function fitShot(sh) {
+    sh._fit = null;
+    if (/^(iso|top_down|insert)$/.test(sh.type) || (sh.photoAz != null && !sh.duo) || sh.mont) return;
+    let subj = sh.subs.filter(x => x.c).map(x => x.c); if (sh.type === 'over_shoulder' && subj.length > 1) subj = subj.slice(1);
+    subj = subj.filter(c => c.kind === 'person' || c.kind === 'sidekick'); if (!subj.length) return;
+    const V2 = new T3.Vector3(), sn = s3dSafeNdc(aspect), m = .02, vert = aspect < 1, wideT = /^(wide|aftermath|third_person)$/.test(sh.type);
+    const botOnly = subj.every(c => c.kind === 'sidekick'), dlg0 = /^(close|medium|address)$/.test(sh.type);
+    // (a lone floating bot is all head: size it by that box, a little larger than a person's close-up head)
+    const rng0 = vert && subj.length <= 2 ? (botOnly && dlg0 ? ['h', .36, .44, .5] : S3D_FIT[sh.type]) : null, dlg = /^(close|medium|address)$/.test(sh.type), ots = sh.type === 'over_shoulder', feetT = /^(full|tracking)$/.test(sh.type) && vert;
+    const named = Wd.chars.filter(c => !c.extra && !c.crosser && !subj.includes(c) && (c.kind === 'person' || c.kind === 'sidekick') && !(sh.type === 'over_shoulder' && sh.subs[0] && sh.subs[0].c === c));
+    const us = [.06, .35, .65, .94];
+    // a speaking non-subject showing the back of its head to the lens (a reaction shot must not read as the speaker's back)
+    const s3dBackSpk = (c, tt, cpos) => { const y = s3dSpeakFace(Wd, c, tt, cpos); return y != null && y > 100; };
+    const measure = (f, inc) => {
+      sh._fit = f; let U = null, hf = 0, bf = 0, F = 9, cover = 0; const others = [];
+      for (const u of us) {
+        const tt = sh.t0 + (sh.t1 - sh.t0) * u, tw = Wd.warp ? Wd.warp(tt) : tt, cp = s3CamPose(Wd, sh, tt, aspect); s3Collide(Wd, cp.pos, cp.tgt);
+        tcam.fov = cp.fov; tcam.aspect = aspect; tcam.position.copy(cp.pos); tcam.up.set(0, 1, 0); tcam.lookAt(cp.tgt); tcam.updateProjectionMatrix(); tcam.updateMatrixWorld();
+        for (const c of subj.concat(inc)) { if (s3dGone(c, tw)) continue; const b = s3dHeadBox(Wd, c, tw, tcam, V2); if (b.behind) continue; U = U ? { x0: Math.min(U.x0, b.x0), x1: Math.max(U.x1, b.x1), y0: Math.min(U.y0, b.y0), y1: Math.max(U.y1, b.y1) } : { x0: b.x0, x1: b.x1, y0: b.y0, y1: b.y1 }; if (subj.includes(c)) { hf = Math.max(hf, (b.y1 - b.y0) / 2); bf = Math.max(bf, (b.top - b.feet) / 2); F = Math.min(F, b.feet); } }
+        const sb = subj.filter(c => !s3dGone(c, tw)).map(c => { const b = s3dHeadBox(Wd, c, tw, tcam, V2), q = s3PosAt(c, tw); b.d = Math.hypot(q.x - tcam.position.x, q.z - tcam.position.z); return b; });
+        for (const c of named) {
+          if (s3dGone(c, tw)) continue; const b = s3dHeadBox(Wd, c, tw, tcam, V2); if (b.behind || !(b.x1 > -1.02 && b.x0 < 1.02 && b.y1 > -1.02 && b.y0 < 1.02)) continue;
+          if (!inc.includes(c)) others.push({ c, b, back: dlg && s3dBackSpk(c, tt, tcam.position) });
+          // a subject's face covered by this neighbour's head or torso (when it stands nearer the lens), as the frame report measures it
+          const q = s3PosAt(c, tw), d = Math.hypot(q.x - tcam.position.x, q.z - tcam.position.z);
+          sb.forEach(h => { if (d > h.d - .05) return; const A = Math.max(1e-6, (h.x1 - h.x0) * (h.y1 - h.y0)); let cv = 0;
+            for (const bx of [[b.x0, b.x1, b.y0, b.y1], [b.sx0, b.sx1, b.feet, b.y0]]) { const w = Math.min(h.x1, bx[1]) - Math.max(h.x0, bx[0]), hh = Math.min(h.y1, bx[3]) - Math.max(h.y0, bx[2]); if (w > 0 && hh > 0) cv += w * hh / A; }
+            cover = Math.max(cover, Math.min(1, cv)); });
+        }
+      }
+      return { U, hf, bf, F, others, cover };
+    };
+    const solve = (inc, forceH) => {
+      let f = { k: 1, x: 0, y: 0 }; const rng = forceH ? ['h', forceH, forceH * 1.04, .42] : rng0;
+      for (let it = 0; it < 5; it++) {
+        const M = measure(f, inc); if (!M.U) { sh._fit = null; return null; }
+        const U = M.U, Uw = U.x1 - U.x0, Uh = U.y1 - U.y0, Sw = sn.x1 - sn.x0 - 2 * m, Sh = sn.y1 - sn.y0 - 2 * m;
+        let s = Math.min(1, Sw / Uw, Sh / Uh);
+        const sz = rng ? (rng[0] === 'h' ? M.hf : M.bf) : 0;
+        if (rng && sz > 0) { if (sz * s > rng[2]) s = rng[2] / sz; else if (sz < rng[1] && s >= 1) s = Math.min(rng[1] / sz, Sw / Uw, Sh / Uh); if (M.hf * s > rng[3]) s = rng[3] / M.hf; }
+        if (wideT || !vert) s = Math.min(s, 1);
+        if (ots) s = 1;   // over-the-shoulder: the lens rides the near shoulder; its distance is the shot
+        const k2 = clamp(f.k / s, .4, 2.4);
+        // where the union lands after the scale (about the picture centre, roughly): then shift into the safe box
+        const sc_ = f.k / k2, X0 = U.x0 * sc_, X1 = U.x1 * sc_, Y0 = U.y0 * sc_, Y1 = U.y1 * sc_;
+        let dx = 0, dy = 0;
+        if (dlg && vert) { dy = .34 - (Y0 + Y1) / 2; if (Y1 + dy > sn.y1 - .06) dy = sn.y1 - .06 - Y1; if (subj.length + inc.length > 1 || sh.type !== 'address') { const cx = (X0 + X1) / 2, sc0 = (sn.x0 + sn.x1) / 2; if (Math.abs(cx - sc0) > .12 || X0 < sn.x0 + m || X1 > sn.x1 - m) dx = sc0 - cx; } }
+        if (!dx) { if (X0 + dx < sn.x0 + m) dx = sn.x0 + m - X0; else if (X1 + dx > sn.x1 - m) dx = sn.x1 - m - X1; }
+        if (feetT && M.F < 9) { dy = -.56 - M.F * sc_; if (Y1 + dy > sn.y1 - m) dy = sn.y1 - m - Y1; }   // full: feet near the bottom of the safe box, not floating mid-frame
+        if (!(dlg && vert) && !feetT) { if (Y1 > sn.y1 - m) dy = sn.y1 - m - Y1; else if (Y0 < sn.y0 + m) dy = sn.y0 + m - Y0; }
+        const nf = { k: k2, x: clamp(f.x + dx, -1.2, 1.2), y: clamp(f.y + dy, -1.2, 1.2) };
+        const done = Math.abs(nf.k - f.k) < .01 && Math.abs(nf.x - f.x) < .01 && Math.abs(nf.y - f.y) < .01; f = nf; if (done) break;
+      }
+      sh._fit = f; return f;
+    };
+    let inc = [], f = solve(inc); if (!f) return;
+    // a named neighbour cut by the edge: slide it out of the picture if the subjects still fit, else take it into the shot
+    const cutOf = M => M.others.filter(o => o.back || o.b.x0 < -1 || o.b.x1 > 1 || o.b.y0 < -1 || o.b.y1 > 1);
+    for (let pass = 0; pass < 3; pass++) {
+      // (also: a subject's face mostly covered by a named neighbour nearer the lens → try the re-aim below)
+      const M = measure(f, inc), cut = cutOf(M), cov = M.cover > .4; if ((!cut.length && !cov) || !M.U) break;
+      const c0 = cut.length ? cut[0].c : null; let need = 0, dir = 0;
+      if (c0) cut.filter(o => o.c === c0).forEach(o => { if (o.b.x1 > 1 && o.b.x0 > -1 && dir >= 0) { dir = 1; need = Math.max(need, 1.03 - o.b.x0); } else if (o.b.x0 < -1 && o.b.x1 < 1 && dir <= 0) { dir = -1; need = Math.min(need, -1.03 - o.b.x1); } });
+      if (c0 && need && (dir > 0 ? M.U.x1 + need <= sn.x1 : M.U.x0 + need >= sn.x0)) {
+        const f2 = { ...f, x: clamp(f.x + need, -1.4, 1.4) }, M2 = measure(f2, inc);
+        if (M2.U && !cutOf(M2).some(o => o.c === c0) && M2.U.x0 >= sn.x0 - .02 && M2.U.x1 <= sn.x1 + .02) { f = f2; continue; }
+      }
+      // a single: tighten on the subject until the neighbour leaves the picture (a head no bigger than a close-up's)
+      if (c0 && !inc.length && subj.length === 1 && dlg && M.hf > 0) {
+        // (after the zoom the subject is re-centred: half its width plus the gap must reach past the picture edge)
+        const w = (M.U.x1 - M.U.x0) / 2; let z = 1;
+        cut.filter(o => o.c === c0).forEach(o => { const g = o.b.x0 >= M.U.x1 ? o.b.x0 - M.U.x1 : o.b.x1 <= M.U.x0 ? M.U.x0 - o.b.x1 : -1; z = g > 0 ? Math.max(z, 1.05 / (w + g)) : 9; });
+        // (the duo's bot floats at the host's shoulder: its singles go tighter)
+        if (z > 1 && M.hf * z <= (sh.duo ? .4 : .34)) { const f4 = solve(inc, Math.max(M.hf * z * 1.06, rng0 && rng0[0] === 'h' ? rng0[1] : 0)); if (f4) { const M4 = measure(f4, inc); if (!cutOf(M4).some(o => o.c === c0)) { f = f4; continue; } } }
+      }
+      // a single: swing the lens (up to 45°) until the neighbour leaves the picture, keeping the subject's face to the lens
+      if ((!inc.length || cov) && subj.length === 1 && dlg && sh._azOff != null && !sh._reaim) {
+        const az0 = sh._azOff, c = subj[0], tm = (sh.t0 + sh.t1) / 2; let hit = null;
+        for (const d of [15, -15, 25, -25, 45, -45]) {
+          sh._azOff = az0 + d * D2R; const f5 = solve(inc); if (!f5) continue; const M5 = measure(f5, inc); if (!M5.U || cutOf(M5).length || M5.cover > .25) continue;
+          const cp = s3CamPose(Wd, sh, tm, aspect), q = s3PosAt(c, tm), body = c.kind === 'sidekick' ? s3DuoBotYaw(Wd, c, tm) : q.yaw, fa = Math.abs(wrapA(Math.atan2(cp.pos.x - q.x, cp.pos.z - q.z) - body)) / D2R;
+          if (fa > (c.kind === 'sidekick' ? 70 : 55)) continue;
+          hit = f5; break;
+        }
+        if (hit) { sh._reaim = true; f = hit; continue; }
+        sh._azOff = az0; f = solve(inc) || f;
+      }
+      if (c0 && inc.length < 2) { const inc2 = inc.concat([c0]), f3 = solve(inc2); if (f3) { const M3 = measure(f3, inc2); if (!cutOf(M3).some(o => o.c === c0)) { inc = inc2; f = f3; continue; } } }
+      break;
+    }
+    // the subjects themselves come first: if the neighbour handling left a subject's head cut by the edge, frame the subjects alone
+    { const Ms = measure(f, []); if (Ms.U && (Ms.U.x0 < -1 || Ms.U.x1 > 1 || Ms.U.y1 > 1)) { const f0 = solve([]); if (f0) { f = f0; inc = []; } } }
+    sh._fit = f; sh._fitInc = inc.map(c => c.name);
   }
   function camAt(t) {
     let k = 0; for (let i = 0; i < shots.length; i++) if (t >= shots[i].t0 - 1e-6) k = i;
@@ -2083,8 +2332,8 @@ S.scene3d = (root, v, sc, ctx) => {
   const stkMemo = new Map();
   function overlays(t, lt) {
     if (top) { const p = E.outCubic(P(lt, .15, .45)); setOp(top, p); }
-    // cutscene letterbox (bars slide in/out), camera flash, freeze-frame grade
-    let lb = 0; for (const w of Wd.boxes) lb = Math.max(lb, Math.min(E.outCubic(clamp((t - w.a) / .35)), 1 - Math.pow(clamp((t - w.b + .35) / .35), 3)));
+    // cutscene letterbox (bars slide in/out; never in vertical: bars waste the phone screen), camera flash, freeze-frame grade
+    let lb = 0; if (!VERT) for (const w of Wd.boxes) lb = Math.max(lb, Math.min(E.outCubic(clamp((t - w.a) / .35)), 1 - Math.pow(clamp((t - w.b + .35) / .35), 3)));
     const bh = (fr ? fr.h : H) * .11 * lb; lbT.style.height = bh.toFixed(1) + 'px'; lbB.style.height = bh.toFixed(1) + 'px'; setOp(lbT, lb > 0 ? 1 : 0); setOp(lbB, lb > 0 ? 1 : 0);
     if (fr) { lbT.style.top = fr.y + 'px'; lbB.style.top = (fr.y + fr.h - bh).toFixed(1) + 'px'; lbT.style.left = lbB.style.left = fr.x + 'px'; lbT.style.width = lbB.style.width = fr.w + 'px'; }
     let fl = 0, frz = 0; for (const x of Wd.vfx) { if (x.kind === 'flash') fl = Math.max(fl, t >= x.a ? Math.max(0, 1 - (t - x.a) / .35) : 0); if (x.kind === 'freeze' && t >= x.a && t < x.b) frz = 1; }
@@ -2395,7 +2644,7 @@ function s3dSoftQuad(T3, tex, op) {
   const geo = S3.puffGeo || (S3.puffGeo = new T3.PlaneGeometry(1, 1));
   const m = new T3.Mesh(geo, new T3.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: op, color: new T3.Color('#ffffff'), fog: false }));
   m.castShadow = false; m.receiveShadow = false; m.userData.live = 1; m.userData.soft = 1;
-  m.onBeforeRender = (r, sc, cam) => { m.matrixWorld.compose(m.position, cam.quaternion, m.scale); };
+  m.onBeforeRender = (r, sc, cam) => { m.matrixWorld.compose(m.position, cam.quaternion, m.scale); if (m.userData.nearFade) { const d = m.position.distanceTo(cam.position); m.material.opacity = (m.userData.op || 0) * clamp((d - m.scale.x * .6 - .25) / .9, 0, 1); } };
   return m;
 }
 function s3dPuffInstall(Wd) {
@@ -2407,18 +2656,22 @@ function s3dPuffInstall(Wd) {
     Wd.anims.push(t => {
       const g = c.rig.held && c.rig.held.R && c.rig.held.R.key === 'R:bag' ? c.rig.held.R.g : null;
       let t0 = null, n = 0, big = 0, head = 0, life = null;
-      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + (b.life || LIFE * (1 + (b.big || 0) * .5)) + .1 * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; life = b.life || null; }
+      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + (b.life || LIFE * (1 + (b.big || 0) * .5)) + (b.head ? .01 : .1) * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; life = b.life || null; }
       if (t0 == null || !c.rig.root.visible || (!head && !(g && g.visible))) { sp.forEach(m => { m.visible = false; }); return; }
       const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = life || LIFE * (1 + big * .5);
       if (head) { c.rig.head.getWorldPosition(v); v.x += fx * .35; v.z += fz * .35; v.y -= .05; } else g.getWorldPosition(v);
       sp.forEach((m, i) => {
-        const te = t0 + i * (head ? .03 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }
+        const te = t0 + i * (head ? .01 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }
         const hsh = s3hash(c.name + ':' + i + ':' + t0.toFixed(2)), jx = ((hsh % 101) / 100 - .5), jz = (((hsh >> 7) % 101) / 100 - .5), k = u / LF;
         m.visible = true;
-        if (head) { const out = (.4 + 1.5 * E.outCubic(Math.min(1, k * 2.2))) * (.6 + .5 * ((hsh >> 9) % 10) / 10), sp2 = jx * 2.6; m.position.set(v.x + fx * out - fz * sp2 * E.outCubic(Math.min(1, k * 2)), v.y + (((hsh >> 3) % 100) / 100 - .3) * 1.1 * E.outCubic(Math.min(1, k * 2)) + .7 * k, v.z + fz * out + fx * sp2 * E.outCubic(Math.min(1, k * 2))); const s2 = (.55 + 2.3 * E.outCubic(Math.min(1, k * 2.4))) * (.8 + .4 * ((hsh >> 5) % 10) / 10); m.scale.set(s2, s2, s2); m.material.opacity = .95 * sst(u / .05) * Math.pow(1 - k, .75); return; }
+        if (head) {   // a sneeze: a short burst in front of the face (whole burst <= 0.4 s), soft and see-through; fades as it nears the lens
+          const out = (.25 + .55 * E.outCubic(Math.min(1, k * 1.8))) * (.7 + .4 * ((hsh >> 9) % 10) / 10), sp2 = jx * .9, ek = E.outCubic(Math.min(1, k * 2));
+          m.position.set(v.x + fx * out - fz * sp2 * ek, v.y + (((hsh >> 3) % 100) / 100 - .4) * .35 * ek + .1 * k, v.z + fz * out + fx * sp2 * ek);
+          const s2 = (.14 + .42 * E.outCubic(Math.min(1, k * 2))) * (.8 + .4 * ((hsh >> 5) % 10) / 10); m.scale.set(s2, s2, s2);
+          m.userData.op = .5 * sst(u / .04) * Math.pow(1 - k, 1.2); m.material.opacity = m.userData.op; m.userData.nearFade = 1; return; }   // (the lens fade runs at draw time; a culled quad keeps this value, so a seek is order-free)
         m.position.set(v.x + fx * (.05 + .16 * k) + jx * .22 * k - fz * jx * .05, v.y + .02 + .34 * E.outCubic(k) * sc, v.z + fz * (.05 + .16 * k) + jz * .22 * k + fx * jx * .05);
         const s2 = (.07 + .26 * E.outCubic(Math.min(1, k * 1.6))) * sc * (.85 + .3 * ((hsh >> 3) % 10) / 10); m.scale.set(s2, s2, s2);
-        m.material.opacity = .82 * sst(u / .07) * Math.pow(1 - k, 1.4);
+        m.userData.nearFade = 0; m.material.opacity = .82 * sst(u / .07) * Math.pow(1 - k, 1.4);
       });
     });
   });

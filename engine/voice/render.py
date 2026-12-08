@@ -98,9 +98,11 @@ def plan_line(text, cfg, lexicon=None, pauses_override=None, model_id=None, phra
         raise ValueError("phrases do not cover the line")
     words = [w for w in words if _speakable(w[0])]  # stray quotes/marks are not words the model can time
     say = model_text(say, [w[0] for w in words])
+    if cfg.get("flat"):  # monotone read: no question/exclamation intonation from the model (pauses stay per mark)
+        say = re.sub(r"[!?]+", ".", say)
     ipa = {i: w[2] for i, w in enumerate(words) if w[2]}
     used_lex = sorted({k for k in (lexicon or {}) if re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", clean)})
-    keycfg = {k: cfg[k] for k in ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lead", "lang") if cfg.get(k) is not None}
+    keycfg = {k: cfg[k] for k in ("engine", "voice", "speed", "pitch", "pause", "energy", "fx", "gain_db", "lead", "lang", "flat", "gate_db", "pause_var") if cfg.get(k) is not None}
     job = {"v": VERSION, "model": model_id, "cfg": keycfg, "say": say, "dmap": [w[1] for w in words], "ipa": ipa,
            "forced": {str(k): v for k, v in forced.items()}, "emph": sorted(emph), "counts": counts,
            "pauses": pause_table(cfg, pauses_override), "norm": normalize.VERSION, "master": dsp.MASTER_VERSION,
@@ -246,9 +248,13 @@ def render_line(job, threads=None, engine=None, raw_dir=None):
     for i, d in enumerate(dmap):
         first_of.setdefault(d, i)
     want = {}
+    var = float(cfg.get("pause_var") or 0)
     for k in range(n - 1):
         t = _target(items[k][1], table)
         if t is not None:
+            if var and t >= table["sentence"]:  # uneven sentence pauses (people don't pause on a metronome)
+                u = int(_h(job["say"], k)[:8], 16) / 0xFFFFFFFF * 2 - 1  # deterministic, -1..1
+                t *= 1 + var * u
             want[k] = t / max(0.6, speed) ** 0.5
     lead_extra = 0.0
     for d, sec in job["forced"].items():
@@ -309,12 +315,11 @@ def render_line(job, threads=None, engine=None, raw_dir=None):
     shift(0, -head)
     lead = float(cfg.get("lead") or 0) + lead_extra
     # ---- character fx, mastering, then gate pauses to digital silence
-    fx = dsp.FX.get(cfg.get("fx") or "")
-    if fx:
-        audio = fx(audio, SR)
+    if cfg.get("fx"):
+        audio = dsp.apply_fx(audio, SR, cfg["fx"])
     audio = dsp.master(audio, SR, energy=float(cfg.get("energy", 0.5)), gain_db=float(cfg.get("gain_db") or 0))
     gaps = [(0, spans[0][0])] + [(spans[k][1], spans[k + 1][0]) for k in range(n - 1)] + [(spans[-1][1], len(audio))]
-    audio = dsp.gate_spans(audio, gaps, SR)
+    audio = dsp.gate_spans(audio, gaps, SR, thresh_db=float(cfg.get("gate_db") or -48.0))
     f = int(0.004 * SR)
     audio[:f] *= dsp.fade(f); audio[-f:] *= dsp.fade(f, out=True)
     if lead > 0:

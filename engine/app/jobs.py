@@ -22,6 +22,25 @@ PROJ_RE = re.compile(r"project:\s+(/.+?)(?:\s{2,}\w+:.*)?$")
 PROG_RE = re.compile(r"^\[\[progress\]\]\s*(\{.*\})\s*$")
 DONE_RE = re.compile(r"^\[\[done\]\]\s*(\{.*\})\s*$")
 ITEM_RE = re.compile(r"^\[\[app\]\] item (\d+) (start|exit)(?: (-?\d+))?(?: ([0-9.]+))?\s*$")
+# batch runs of `studio auto` (engine/ext/auto.py): `[[skipped]] {"i","n","topic","reason"[,"project"]}` for an item
+# that was refused (i is 1-based), and one `[[summary]] {"summary": true, "project", "video", "videos", "projects", "items"}`
+SKIP_RE = re.compile(r"^\[\[skipped\]\]\s*(\{.*\})\s*$")
+SUMM_RE = re.compile(r"^\[\[summary\]\]\s*(\{.*\})\s*$")
+
+
+def summarize_batch(summary, skipped=()):
+    """Counts + per-item outcome from a [[summary]] payload (and the [[skipped]] lines seen): {made, skipped, failed, items}."""
+    rows = []
+    for k, it in enumerate((summary or {}).get("items") or []):
+        if not isinstance(it, dict):
+            continue
+        st = "made" if it.get("video") else ("skipped" if it.get("skipped") else ("failed" if it.get("error") else "no video"))
+        rows.append({"i": k, "status": st, "project": Path(str(it["project"])).name if it.get("project") else None,
+                     "title": it.get("title") or it.get("topic"), "reason": str(it.get("skipped") or it.get("error") or "")[:400] or None})
+    # every refused item prints a [[skipped]] line; the summary only lists items that got a project folder
+    sk = max(sum(1 for r in rows if r["status"] == "skipped"), len(list(skipped)))
+    return {"made": sum(1 for r in rows if r["status"] == "made"), "skipped": sk,
+            "failed": sum(1 for r in rows if r["status"] == "failed"), "items": rows}
 
 
 class Jobs:
@@ -92,11 +111,13 @@ class Jobs:
                       "result": st["result"] or j.get("result"), "project": j.get("project")})
             v["error"] = st["error"] if j["status"] in ("failed", "interrupted") else None
             v["stage_list"] = self.stage_list(j, st)
+            v["skipped"] = list(st.get("skipped") or [])
+            v["summary"] = summarize_batch(st["summary"], v["skipped"]) if st.get("summary") is not None else None
             if j.get("items") or j["meta"].get("engine_items"):
                 v["items"] = self._items_view(j, st)
                 n = len(v["items"])
                 if n and j["status"] != "done":
-                    v["pct"] = round(sum(100 if it["status"] == "done" else it["pct"] for it in v["items"]) / n, 1)
+                    v["pct"] = round(sum(100 if it["status"] in ("done", "skipped") else it["pct"] for it in v["items"]) / n, 1)
                 v["meta"] = {k: j["meta"].get(k) for k in ("style", "series", "look", "count", "retries", "director", "batch_mode")}
         if log:
             v["log"], v["log_offset"] = self.tail(jid, since)
@@ -228,7 +249,7 @@ class Jobs:
         off, st, rest = self._parse_cache.get(jid, (0, None, b""))
         if st is None:
             st = {"stage": "queued" if j["status"] == "queued" else "starting", "pct": 0, "msg": "", "stages": [], "engine_batch": bool(j["meta"].get("engine_items")),
-                  "result": None, "error": "", "structured": False, "frames": 0, "items": {}, "cur": None}
+                  "result": None, "error": "", "structured": False, "frames": 0, "items": {}, "cur": None, "skipped": [], "summary": None}
         try:
             size = f.stat().st_size
         except OSError:
@@ -259,6 +280,44 @@ class Jobs:
 
     def _line(self, st, line):
         line = _clean(line)
+        sk = SKIP_RE.match(line)
+        if sk:
+            try:
+                d = json.loads(sk.group(1))
+            except Exception:
+                d = {}
+            rec = {"i": d.get("i"), "n": d.get("n"), "topic": d.get("topic"), "reason": str(d.get("reason") or "skipped")[:400],
+                   "project": Path(str(d["project"])).name if d.get("project") else None}
+            st.setdefault("skipped", []).append(rec)
+            it = None
+            if st.get("engine_batch") and isinstance(d.get("i"), int):
+                it = self._item(st, max(0, d["i"] - 1))  # engine batch items are 0-based
+            elif st.get("cur") is not None:  # runner batch: one `studio auto` per item, the running one was skipped
+                it = self._item(st, st["cur"])
+            if it is not None:
+                it.update(status="skipped", stage="skipped", pct=100, ended=time.time(), reason=rec["reason"], skipped_topic=rec["topic"])
+                if rec["project"]:
+                    it["project"] = rec["project"]
+            return
+        sm = SUMM_RE.match(line)
+        if sm:
+            try:
+                d = json.loads(sm.group(1))
+            except Exception:
+                d = {}
+            d = d if isinstance(d, dict) else {}
+            if st.get("summary") and not st.get("engine_batch"):  # runner batch: one summary per item run; merge them
+                prev = st["summary"]
+                d = dict(prev, items=list(prev.get("items") or []) + list(d.get("items") or []),
+                         videos=list(prev.get("videos") or []) + list(d.get("videos") or []),
+                         projects=list(prev.get("projects") or []) + list(d.get("projects") or []))
+            st["summary"] = d
+            if not st.get("result") and isinstance(st["summary"], dict):
+                st["result"] = {k: st["summary"].get(k) for k in ("project", "video", "videos", "projects")}
+                rp = str(st["summary"].get("project") or "")
+                if rp and not st.get("project"):
+                    st["project"] = Path(rp).name
+            return
         im = ITEM_RE.match(line)
         if im:
             it = self._item(st, int(im.group(1)))
@@ -268,7 +327,7 @@ class Jobs:
                 it.update(status="running", stage="starting", pct=0, started=t, ended=None, exit=None, error="", stage_t={})
             else:
                 code = int(im.group(3) or 1)
-                it.update(status="done" if code == 0 else "failed", exit=code, ended=t)
+                it.update(status="skipped" if it["status"] == "skipped" else ("done" if code == 0 else "failed"), exit=code, ended=t)
                 if code == 0:
                     it["pct"] = 100
             return
@@ -300,7 +359,7 @@ class Jobs:
                 res = json.loads(dm.group(1))
             except Exception:
                 res = {}
-            if cur is None or cur["status"] == "done":
+            if cur is None or cur["status"] in ("done", "skipped"):
                 nxt = 0 if st.get("cur") is None else st["cur"] + 1
                 cur = self._item(st, nxt)
                 st["cur"] = nxt
@@ -380,6 +439,7 @@ class Jobs:
                 remaining_after += total
             it.pop("stage_t", None)
             it["error"] = it["error"] if it["status"] in ("failed", "interrupted") else ""
+            it.setdefault("reason", None)
             out.append(it)
         if total is not None:
             run = next((x for x in out if x["status"] == "running"), None)

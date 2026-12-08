@@ -57,8 +57,11 @@ function s3LookScene(s, Wd) {
   s.__look = { W: Wd, L }; return L;
 }
 // inset frame ("frame": "4:3" | "1:1" | "16:9" | {"aspect":"4:3","title":…,"sub":…}): the 3D sits centred, black bars around
+// (landscape / square output only: a vertical video ignores "frame" and fills the screen)
 function s3LookFrameOf(v) {
+  if (typeof s3CutFrame === 'function') { const cf = s3CutFrame(v); if (cf) return cf; }   // [cutscene hook] 46h-cutscene.js: "letterbox" band in a vertical video
   let f = v && v.frame != null ? v.frame : SPEC.frame; if (f == null || f === false) return null;
+  if (VERT) return null;   // vertical: no inset / letterbox — the picture always fills the phone screen
   const o = typeof f === 'object' && !Array.isArray(f) ? f : { aspect: f };
   const m = String(o.aspect ?? '').match(/^\s*(\d{1,2}(?:\.\d+)?)\s*[:x/]\s*(\d{1,2}(?:\.\d+)?)\s*$/);
   const a = m ? clamp(+m[1] / Math.max(.01, +m[2]), .4, 2.5) : clamp(s3num(o.aspect, 0), 0, 2.5);
@@ -325,9 +328,10 @@ function s3LookBlobs(T3, Wd) {
 .s3h{position:absolute;inset:0;pointer-events:none;overflow:hidden;--hs:calc(var(--u)*4);font-family:'Arial Black','Helvetica Neue',Arial,sans-serif;font-weight:900;color:#fff}
 .s3h .o{text-shadow:var(--hs) 0 0 #111,calc(var(--hs)*-1) 0 0 #111,0 var(--hs) 0 #111,0 calc(var(--hs)*-1) 0 #111,var(--hs) var(--hs) 0 #111,calc(var(--hs)*-1) var(--hs) 0 #111,var(--hs) calc(var(--hs)*-1) 0 #111,calc(var(--hs)*-1) calc(var(--hs)*-1) 0 #111}
 .s3h>div{opacity:0}
-.s3h-mission{position:absolute;left:0;right:0;top:31%;text-align:center}
+/* vertical: the card sits below the faces (dialogue framing keeps heads in 20-45% of the height) */
+.s3h-mission{position:absolute;left:0;right:0;top:47%;text-align:center}
 .s3h-mband{background:#15131c;border-top:calc(var(--u)*6) solid var(--hc,#ffc83a);border-bottom:calc(var(--u)*6) solid var(--hc,#ffc83a);padding:calc(var(--u)*26) calc(var(--u)*40);transform-origin:50% 50%}
-.s3h-mt{font-size:calc(var(--u)*84);line-height:1;color:var(--hc,#ffc83a);text-transform:uppercase;letter-spacing:.04em;font-style:italic}
+.s3h-mt{font-size:calc(var(--u)*72);line-height:1;color:var(--hc,#ffc83a);text-transform:uppercase;letter-spacing:.04em;font-style:italic}
 .s3h-ms{font:700 calc(var(--u)*36)/1.25 'Helvetica Neue',Arial,sans-serif;margin-top:calc(var(--u)*14);letter-spacing:.14em;text-transform:uppercase;font-variant:small-caps}
 .s3h-money{position:absolute;right:6%;top:calc(var(--u)*170);font-size:calc(var(--u)*78);line-height:1;color:var(--hc,#6fe36a);letter-spacing:.02em;font-variant-numeric:tabular-nums}
 .s3h-delta{position:absolute;right:6%;top:calc(var(--u)*262);font-size:calc(var(--u)*44);color:var(--hc,#6fe36a)}
@@ -585,6 +589,7 @@ const S3_HUD = {
     return lt => { const p = P(lt, C.t0, C.dur); setOp(el, p > 0 && p < 1 ? 1 - s3HudStp(P(lt, C.t0 + C.dur * .65, C.dur * .35), 3) : 0); setTf(el, `translateY(${(-s3HudStp(p, 8) * 60 * UNIT).toFixed(1)}px)`); };
   },
   letterbox(lay, it, C) {
+    if (VERT) return null;   // no bars in vertical
     const f = s3HudCl(it.size, .04, .25, .12), a = h('div', 's3h-box', lay), b = h('div', 's3h-box', lay);
     a.style.top = '0'; b.style.bottom = '0'; a.style.height = b.style.height = (f * 100) + '%';
     return lt => { const [pin, pout] = s3HudEnv(lt, C.t0, C.dur, .27, .27); const k = s3HudStp(pin, 8) * (1 - s3HudStp(pout, 8)); setTf(a, `translateY(${(-(1 - k) * 100).toFixed(1)}%)`); setTf(b, `translateY(${((1 - k) * 100).toFixed(1)}%)`); setOp(a, k > 0 ? 1 : 0); setOp(b, k > 0 ? 1 : 0); };

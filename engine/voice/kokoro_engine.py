@@ -68,8 +68,17 @@ class KokoroEngine:
         return sorted(self.k.voices.keys())
 
     def pack(self, spec):
-        """Style pack for a voice id or a blend 'a:0.6+b:0.4' / 'a+b' (weights normalised)."""
+        """Style pack for a voice id or a blend 'a:0.6+b:0.4' / 'a+b' (weights normalised). 'T/P' takes the timbre
+        half of the style (dims 0-127, read by the decoder) from blend T and the prosody half (dims 128-255, read by
+        the duration/pitch predictor: pitch level, intonation, rhythm) from blend P, e.g. 'am_liam/am_onyx' is
+        Liam's voice colour with Onyx's low, flat delivery. Stock voices only; nothing is cloned."""
         spec = str(spec or "am_michael")
+        if "/" in spec and spec not in self._packs:
+            t, p = spec.split("/", 1)
+            a, b = self.pack(t), self.pack(p)
+            out = a.copy()
+            out[..., 128:] = b[..., 128:]
+            self._packs[spec] = out
         if spec not in self._packs:
             parts = []
             for p in spec.split("+"):

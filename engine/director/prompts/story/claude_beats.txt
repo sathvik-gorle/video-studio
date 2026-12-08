@@ -1,0 +1,18 @@
+STAGE B: write the BEAT SHEET for this <<seconds>>-second <<style_name>> short (<<n_min>>-<<n_max>> beats).
+
+PREMISE CARD:
+<<card>>
+
+Beats in this order: hook (1), setup (1), escalation (2-3, each the SAME game at a bigger scale or a higher-status
+victim), turn (1), payoff (1), button (1). The format's own beat structure (in the style notes) shows how its beats map
+onto these kinds; follow its timings.
+For every beat:
+- "kind": hook | setup | escalation | turn | payoff | button
+- "happens": one plain sentence: who does what to what (a visible action), using the card's exact names for people and objects.
+- "changes": what is DIFFERENT afterwards (the situation, a goal, what someone knows). A beat that changes nothing is cut.
+- "joke": the beat's laugh in a few words (how it plays the game), or "" for a pure setup beat.
+- "setup_for": for hook/setup/escalation beats, the later beat kind that pays this off, or "".
+- "seconds": the beat's rough length; the beats add up to about <<seconds>> seconds.
+The hook states the rule in the first line. The payoff uses something the hook or setup planted. The button calls back
+the first line in 2-8 words.
+<<extra_rules>>

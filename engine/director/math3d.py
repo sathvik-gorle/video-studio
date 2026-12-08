@@ -14,7 +14,7 @@ import math
 
 TYPES3D = ("surface3d", "vectors3d", "neural_net3d", "points3d")
 FIELDS3D = {
-    "surface3d": {"fn", "a", "b", "rot", "domain", "height", "grid", "iters", "lr", "momentum", "noise", "seed", "start", "runs", "contours", "az", "el"},
+    "surface3d": {"fn", "a", "b", "rot", "domain", "height", "grid", "iters", "lr", "momentum", "noise", "seed", "start", "runs", "contours", "az", "el", "sequence"},
     "vectors3d": {"mode", "vectors", "matrix", "names", "az", "el"},
     "neural_net3d": {"layers", "input", "inputs", "outputs", "activation", "target", "lr", "seed", "mode", "az", "el"},
     "points3d": {"mode", "points", "clusters", "n", "seed", "k", "init", "sd", "query", "kn", "classes", "az", "el"},
@@ -224,7 +224,8 @@ def _d_gd(r):
 def _d_lr(r):
     small, good, big = r.choice([.03, .04]), r.choice([.3, .35, .4]), r.choice([.72, .75, .8])
     st = r.choice([[-2.0, 1.0], [-1.9, -1.2], [1.8, 1.4]])
-    cands = [{"fn": "bowl", "b": 3, "iters": 14, "start": st, "runs": [{"lr": small, "label": f"lr {num(small)}"}, {"lr": good, "label": f"lr {num(good)}"}, {"lr": bb, "label": f"lr {num(bb)}"}]}
+    # the three runs play one after another (too small -> about right -> too large), each pinned to the line that names it
+    cands = [{"fn": "bowl", "b": 3, "iters": 14, "start": st, "sequence": True, "runs": [{"lr": small, "label": f"lr {num(small)}"}, {"lr": good, "label": f"lr {num(good)}"}, {"lr": bb, "label": f"lr {num(bb)}"}]}
              for bb in (big, .8, .85)]
     v, sim = _pick_surface(r, cands, lambda s: [x["out"] for x in s] == ["moving", "minimum", "diverged"])
     return v, dict(small=num(small), good=num(good), big=num(v["runs"][2]["lr"]))
@@ -317,11 +318,11 @@ def _topics(topic):
                wrong=["You'd think bigger steps always train faster. Watch the red one.", "People crank the learning rate up to go faster. It backfires."],
                bet=["I bet the biggest step size never reaches the bottom.", "Three step sizes, one bowl. I bet only one lands."],
                wow=["Same bowl, same rule, three completely different endings.", "Change only the step size, and training blows up."]),
-          [["Three balls on the same loss surface, each with a different learning rate.", "Same surface, same starting point, three learning rates."],
-           ["The tiny one, {small}, barely moves: each step is a crawl.", "With {small}, the steps are so small it crawls."],
-           ["The middle one, {good}, rolls straight into the bottom.", "{good} is about right: it heads straight down."],
-           ["The big one, {big}, overshoots the valley, lands higher on the other side, and blows up.", "{big} jumps past the bottom every time, and each jump gets bigger."]],
-          [["Along the steepest direction, any step bigger than two over the curvature diverges.", "That's why training uses schedules: big steps early, smaller steps later."]],
+          [["Same bowl, same start. Three step sizes, one at a time.", "One surface, one starting point, three learning rates, in turn."],
+           ["First, too small: {small}. Every step is a crawl, and it is still far from the bottom.", "Too small first: {small}. It crawls and never gets there."],
+           ["Then about right: {good}. It rolls straight down and settles at the bottom.", "Now {good}, about right: it heads straight down and settles."],
+           ["Last, too large: {big}. It overshoots the valley again and again, until it flies off the surface.", "And {big}, too large: it jumps past the bottom every time, and finally blows up."]],
+          [["Along the steepest direction, any step bigger than two over the curvature diverges.", "Real training often starts with a larger rate and shrinks it as the loss settles."]],
           ["So the next time training explodes, remember:", "That's why the learning rate matters:"],
           "Part two: momentum, a ball with memory.",
           "Quick check: loss rising every step, raise or lower the learning rate? Comment.")
