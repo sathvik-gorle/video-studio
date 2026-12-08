@@ -2133,23 +2133,29 @@
     "enter",
     "exit",
     "palms",
-    "count_fingers"
+    "count_fingers",
+    "give",
+    "dj",
+    "open_bag",
+    "still",
+    "sniff",
+    "sneeze"
    ],
    "fields": {
     "set": {
      "type": "any",
      "required": false,
-     "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world. More kinds (unknown → town with a warning): office trading_floor gym mansion garage podcast downtown cafe coffee_chat bedroom_5am dorm_room classroom lecture_hall library campus career_fair boardroom elevator server_room suburb rooftop parking_lot bank airport private_jet beach — places and text fields (sign, board, menu, billboard, ticker, booths, halls, stalls, alarm, flight…) in spec.md; vehicles: [{kind: car|supercar|van|scooter|bus|taxi|bike|cart, name, at, color}]; drift: true (+ driftTo) shifts the light toward the next time of day."
+     "desc": "Starts a new world: {kind: town|room, room: bedroom|kitchen|living|classroom|office, diorama: true, time: day|morning|golden|dusk|night|dawn|overcast, weather: rain|snow, world: seaside|meadow|terracotta|lilac|snow, shops: [names], hall: name} or a string ('town', 'bedroom', 'cozy kitchen'). Omit to continue the previous scene3d world. More kinds (unknown → town with a warning): office trading_floor gym mansion garage podcast downtown cafe coffee_chat bedroom_5am dorm_room classroom lecture_hall library campus career_fair boardroom elevator server_room suburb rooftop parking_lot bank airport private_jet beach house_party (frat / party; sign, banner; places: booth, dance floor, porch, door, lawn edge, drinks; DJ booth with beat-synced lights) — places and text fields (sign, board, menu, billboard, ticker, booths, halls, stalls, alarm, flight…) in spec.md; vehicles: [{kind: car|supercar|van|scooter|bus|taxi|bike|cart, name, at, color}]; drift: true (+ driftTo) shifts the light toward the next time of day."
     },
     "cast": {
      "type": "array",
      "required": false,
-     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video. Also: preset: hustler|ceo|intern|gymbro|podcaster|investor|barista|landlord|mom|dad|grandpa|grandma|cop|mayor|influencer|courier|chef|security|founder|guru|kid|professor|trader|analyst|dean|student|recruiter|banker|scientist|commuter (fills the look; own fields win); style: chunky|blocky|ps2 (ps2 = realistic ~7 heads, smooth, pair with look ps2); outfit: casual|dress|suit|blazer|tweed|sweater|quarterzip|hoodie|tracksuit|gym|finance|polo|turtleneck|streetwear|cardigan|longcoat|trench|labcoat|chef|barista|courier|security|cop; body also jacked|lanky|boss|intern; hair also slick|fade|manbun|pompadour|mohawk; hat also peaked|flatcap|fedora|headband|visor|snapback (backwards: true); accessory also chain|watch|earbuds|earpiece|headset|headphones|laptopbag|gymbag|lanyard|sash|thermalbag|stubble|goatee|chinstrap|fullbeard; items also coffee|shaker|energy|dumbbell|cash|cashcase|mic|marker|mindset|clipboard|carkeys; faces also smirk|rage|crying|sus|side_eye|sweat; kind also rat|goat|pigeon; idle: [phone|watch|scratch|tie|cuffs|sip|cross|behind|neckroll|lookaround|nod|shift] or 'none'. Unknown values fall back with a warning. Duo: kind sidekick (aliases robot|bot|drone|assistant) is a floating screen-face robot that bobs and turns to whoever talks: {name, kind: sidekick, at, hover: metres (default 1.0), color, accent, glow, ring: true|false}. Its screen shows the expressions plus icons via a line's icon: ?|!|check|x|loading|$|heart|idea."
+     "desc": "[{name, role: hero, kind: person|cat|dog|seagull|bird, body: base|round|slim|tall|broad|kid|elder, hair: short|bob|long|bun|ponytail|spiky|curly|afro|bald, hair_color, skin, top, bottom, hat: cap|beanie|tophat|chef|hardhat|beret|crown|party|bucket|cowboy|helmet, accessory: [glasses|sunglasses|scarf|backpack|apron|tie|bowtie|mustache|beard|badge|cape], holds: item, at: place|name|[x,z], face: expression}] — strings work too. Persist by name across the video. Also: preset: hustler|ceo|intern|gymbro|podcaster|investor|barista|landlord|mom|dad|grandpa|grandma|cop|mayor|influencer|courier|chef|security|founder|guru|kid|professor|trader|analyst|dean|student|recruiter|banker|scientist|commuter (fills the look; own fields win); style: chunky|blocky|ps2 (ps2 = realistic ~7 heads, smooth, pair with look ps2); outfit: casual|dress|suit|blazer|tweed|sweater|quarterzip|hoodie|tracksuit|gym|finance|polo|turtleneck|streetwear|cardigan|longcoat|trench|labcoat|chef|barista|courier|security|cop; body also jacked|lanky|boss|intern; hair also slick|fade|manbun|pompadour|mohawk; hat also peaked|flatcap|fedora|headband|visor|snapback (backwards: true); accessory also chain|watch|earbuds|earpiece|headset|headphones|laptopbag|gymbag|lanyard|sash|thermalbag|stubble|goatee|chinstrap|fullbeard; items also coffee|shaker|energy|dumbbell|cash|cashcase|mic|marker|mindset|clipboard|carkeys; faces also smirk|rage|crying|sus|side_eye|sweat; kind also rat|goat|pigeon; idle: [phone|watch|scratch|tie|cuffs|sip|cross|behind|neckroll|lookaround|nod|shift] or 'none'. Unknown values fall back with a warning. Duo: kind sidekick (aliases robot|bot|drone|assistant) is a floating screen-face robot that bobs and turns to whoever talks: {name, kind: sidekick, at, hover: metres (default 1.0), color, accent, glow, ring: true|false}. Its screen shows the expressions plus icons via a line's icon: ?|!|check|x|loading|$|heart|idea. B-BAG: powder: true | {from: s} (white powdered nose); fidget: [sniff|check_watch|sip] with every: seconds (an idle cycle), sniffs: true (periodic sniffs), sniff_bag: true (lift the bag to sniff). Expressions also: pennface (huge forced grin), wired (wide-eyed after a sniff)."
     },
     "crowd": {
      "type": "any",
      "required": false,
-     "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s), presets: [cast presets], outfits: [outfits], style: chunky|blocky|ps2}. The rule applies to extras and cast; the exception (default: the hero) breaks it."
+     "desc": "Extras: true | count | 'rule text' | {count, rule: 'everyone carries a fish' / 'everyone walks backwards' / 'everyone wears a party hat', except: name(s), presets: [cast presets], outfits: [outfits], style: chunky|blocky|ps2}. The rule applies to extras and cast; the exception (default: the hero) breaks it. stand: 0..1 (share of extras that stand around instead of walking; town default .35, house_party .9). Rule 'everyone carries a bag' gives each extra a paper bag, a powdered nose and auto sniffs (on the beat at a party)."
     },
     "castStyle": {
      "type": "string",
@@ -2184,12 +2190,12 @@
     "actions": {
      "type": "array",
      "required": false,
-     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture. Shorts verbs: flex lift curl bench laptop present pitch handshake/high_five/fist_bump (to: partner) count_money throw_money check_watch sip take_call record selfie drive get_in get_out slam mic_drop sprint trip faint kneel pray meditate cold_plunge wake_up alarm double_facepalm point_at_camera walk_and_talk entourage (count|with) scatter spray (to, what: foam|snow|confetti|cash|paper|water, dur, name) pile (at, what, size, dur, name) group_photo (dur, banner) freeze_frame (dur, text) slowmo spawn despawn enter exit letterbox mission_start. Any action may carry slowmo: 0.35."
+     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture. Shorts verbs: flex lift curl bench laptop present pitch handshake/high_five/fist_bump (to: partner) count_money throw_money check_watch sip take_call record selfie drive get_in get_out slam mic_drop sprint trip faint kneel pray meditate cold_plunge wake_up alarm double_facepalm point_at_camera walk_and_talk entourage (count|with) scatter spray (to, what: foam|snow|confetti|cash|paper|water, dur, name) pile (at, what, size, dur, name) group_photo (dur, banner) freeze_frame (dur, text) slowmo spawn despawn enter exit letterbox mission_start. Any action may carry slowmo: 0.35. B-BAG verbs: give (item, to: partner; walks over, hands it across), dj (at a dj booth; beat-synced, dur: 'loop'), open_bag (puff from the bag), still (freeze in place for dur; the party lights and beat stop while anyone is still), sniff (quick head tilt to the bag or a knuckle swipe, small puff, wide eyes; big: true for a bigger one), sneeze (a big white cloud from the face). Item 'bag' = a paper bag (paperbag, baggie, sack, brownbag)."
     },
     "stickers": {
      "type": "array",
      "required": false,
-     "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]. Duo: style sticker = tilted rounded-rect slap sticker with overshoot pop, coloured by tone: yes|no|fact|money|warning; placed off faces; cue to a word."
+     "desc": "Flat pop text: ['TUESDAY'] or [{text, cue|at, dur, who (bubble over a character), style: pop|card|bubble}]. Duo: style sticker = tilted rounded-rect slap sticker with overshoot pop, coloured by tone: yes|no|fact|money|warning; placed off faces; cue to a word. Visual-level stickers also take tone with style sticker; long sticker text shrinks to fit."
     },
     "loop": {
      "type": "any",
@@ -2209,7 +2215,7 @@
     "look": {
      "type": "string|object",
      "required": false,
-     "desc": "Picture look of the 3D: ps2 (early-2000s console: low internal res x3 hard pixels, vertex lighting, tiny procedural textures, light dither, blob shadows, fog) | ps2-cutscene (softer, muted, bilinear) | ps1 (wobble, affine swim, heavy dither) | toy (glossy plastic toys) | toon (default) | {base, pixel 1-8, jitter, affine, levels, dither, sat, gamma, lift, grade: warm|cool|neutral|green|sunset|night|sepia|[r,g,b], tex, fog, soft, smooth, grain, scanlines, scanAlpha}. Set on the scene that starts a world (or video level); later scenes may change only picture fields. Robust for local: the strings ps2, ps1, toy. Also ink (painted brush textures, world ink outline from depth, painted sky, lens blur focused on the subject's eyes on close/medium shots, bloom, grade; the cast defaults to castStyle ink) | ink-sharp (no lens blur) | {base: 'ink', ink 0-3, bloom 0-2, dof 0-2, contrast}."
+     "desc": "Picture look of the 3D: ps2 (early-2000s console: low internal res x3 hard pixels, vertex lighting, tiny procedural textures, light dither, blob shadows, fog) | ps2-cutscene (softer, muted, bilinear) | ps1 (wobble, affine swim, heavy dither) | toy (glossy plastic toys) | toon (default) | {base, pixel 1-8, jitter, affine, levels, dither, sat, gamma, lift, grade: warm|cool|neutral|green|sunset|night|sepia|[r,g,b], tex, fog, soft, smooth, grain, scanlines, scanAlpha}. Set on the scene that starts a world (or video level); later scenes may change only picture fields. Robust for local: the strings ps2, ps1, toy. Also ink (painted brush textures, world ink outline from depth, painted sky, lens blur focused on the subject's eyes on close/medium shots, bloom, grade; the cast defaults to castStyle ink) | ink-sharp (no lens blur) | {base: 'ink', ink 0-3, bloom 0-2, dof 0-2, contrast}. Object form also takes outline: true (ink outlines on the toy look)."
     },
     "frame": {
      "type": "string|object",
@@ -2509,6 +2515,14 @@
      "standing spot",
      "window",
      "shelf"
+    ],
+    "house_party": [
+     "booth",
+     "dance floor",
+     "porch",
+     "door",
+     "lawn edge",
+     "drinks"
     ]
    }
   },

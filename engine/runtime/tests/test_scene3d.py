@@ -280,6 +280,55 @@ def main():
             pg.evaluate(f"async()=>{{await window.seek({tot * f})}}"); sd = pg.evaluate(pstd)
             if sd < 22: flat.append((f, round(sd, 1)))
         check(not flat, f"leaf: flat (blank-wall) pictures at {flat}")
+        # 12. B-BAG: house_party set + dj booth, bag item, powder noses, sniff/sneeze/give/still/open_bag/dj verbs. Hostile
+        # sign/banner/booth text stays inert (canvas text only); the bag rule gives extras bags + powder, the exception stays clean;
+        # pixels are the same at a time whatever order the seeks came in (random seek order, beat-synced lights included)
+        bad = "<img src=x onerror=window.__pwned=1>"
+        party = {"type": "scene3d", "set": {"kind": "frat house", "time": "night", "sign": bad, "banner": bad + "<script>window.__pwned=2</script>"},
+                 "look": {"base": "toy", "outline": True},
+                 "cast": [{"name": "Darsh", "preset": "investor", "outfit": "finance", "powder": True, "fidget": ["sniff", "check_watch", "sip"], "every": 2.4,
+                           "sniff_bag": True, "at": "booth", "facing": 0},
+                          {"name": "Sai", "role": "hero", "at": [5.3, 2.3], "facing": [0, -3.4]}],
+                 "crowd": {"count": 14, "rule": "everyone carries a bag", "except": ["Sai", "Darsh"]},
+                 "shots": [{"shot": "wide", "subject": "dance floor"}, {"shot": "medium", "subject": "Darsh", "at": 2},
+                           {"shot": "medium", "subject": ["Darsh", "Sai"], "at": 4}, {"shot": "close", "subject": "Sai", "at": 6}],
+                 "actions": [{"who": "Darsh", "do": "dj", "at": 0, "dur": 3.5}, {"who": "crowd", "do": "sniff", "at": 1.5, "big": True},
+                             {"who": "Darsh", "do": "give", "item": "bag", "to": "Sai", "at": 3.6}, {"who": "Sai", "do": "open_bag", "at": 6.0},
+                             {"who": "Sai", "do": "sniff", "at": 6.4}, {"who": "Sai", "do": "sneeze", "at": 6.9},
+                             {"who": "crowd", "do": "still", "at": 7.2, "dur": 1.2}],
+                 "stickers": [{"text": bad, "at": 1, "style": "sticker", "tone": "money"}]}
+        spec, tl = spec_of(party, dur=9)
+        pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=60000)
+        for t in (0.5, 2.5, 4.5, 6.6, 7.4, 8.5): pg.evaluate(f"async()=>{{await window.seek({t})}}")
+        errs = pg.evaluate("window.__errors")
+        check(not any("failed" in e or "unknown" in e for e in errs), f"bag: runtime errors / unknown verbs or set: {errs}")
+        check(pg.evaluate("window.__s3.chains[0].W.set.kind") == "house_party" or pg.evaluate("!!window.__s3.chains[0].W.places.booth"), "bag: 'frat house' did not build house_party")
+        check(pg.evaluate("window.__pwned") == 0 and not pg.evaluate("!!document.querySelector('#stage img, #stage script')"), "bag: sign/banner/sticker markup executed")
+        st = pg.evaluate("""async()=>{const W=window.__s3.chains[0].W; await window.seek(5.2);
+          const ex=W.chars.filter(c=>c.extra&&c.kind==='person'), by=n=>W.chars.find(c=>c.name===n);
+          return {bags: ex.filter(c=>c.props.some(p=>p.item==='bag')).length, n: ex.length, pex: ex.filter(c=>c.rig.face&&c.rig.face.powder&&c.rig.face.powder.visible).length,
+                  darsh: !!(by('Darsh').rig.face.powder&&by('Darsh').rig.face.powder.visible), sai: !!(by('Sai').rig.face.powder&&by('Sai').rig.face.powder.visible),
+                  saiBag: by('Sai').props.some(p=>p.item==='bag'&&p.t>3.5), booth: !!W.places.booth, floor: !!(W.places['dance floor']||W.places.dancefloor)}}""")
+        check(st["n"] >= 10 and st["bags"] == st["n"], f"bag: crowd rule did not give every extra a bag: {st}")
+        check(st["darsh"] and not st["sai"] and st["pex"] >= st["n"] // 2, f"bag: powder noses wrong (cast powder on, exception clean, extras powdered): {st}")
+        check(st["saiBag"] and st["booth"] and st["floor"], f"bag: give / house_party places wrong: {st}")
+        # world state (every visible object's world matrix and opacity, summed order-free since props are built lazily: bags, puffs, beams, powder, held props) after a seek,
+        # compared across random seek orders. Pixels are not compared here: 46g's painted faces ease brows between frames
+        # (a pre-existing, face-module behaviour also present before B-BAG), which is outside this module.
+        import random
+        wst = lambda t: pg.evaluate("""async(t)=>{await window.seek(t); const W=window.__s3.chains[0].W; W.scene.updateMatrixWorld(true); let h=0;
+          W.scene.traverseVisible(o=>{ const e=o.matrixWorld.elements; let s=0; for(let k=0;k<16;k++) s+=Math.sin(e[k]*(k+1.3)+k); h+=s*s+(o.material&&o.material.opacity!=null?Math.sqrt(o.material.opacity+1):0); });
+          return Math.round(h*1e3)/1e3;}""", t)
+        rnd = random.Random(7); ts = [1.7, 2.7, 4.2, 6.95, 7.6]
+        ref = {t: wst(t) for t in ts}
+        for _ in range(3):
+            order = ts + [round(rnd.uniform(0, 9), 2) for _ in range(5)]; rnd.shuffle(order)
+            got = {}
+            for t in order:
+                h = wst(t)
+                if t in ref: got[t] = h
+            check(all(got[t] == ref[t] for t in ts), f"bag: random seek order changed the world at {[t for t in ts if got[t] != ref[t]]} (order {order})")
+        a1 = shot(2.7); shot(7.6); shot(0.3); check(a1 == shot(2.7), "bag: seek is not deterministic (pixels, party wide/medium)")
         b.close()
     print(f"{checks} checks, {fails} failed")
     sys.exit(1 if fails else 0)

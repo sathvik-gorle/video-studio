@@ -351,7 +351,67 @@ function m3Labels() {
 }
 
 // label text: escaped; "x_1" / "x_{ij}" become a lowered, smaller subscript
+const M3_LSIZE = VERT ? 46 : 32, M3_LMIN = VERT ? 40 : 28;   // 3D label sizes (design px at 1080): default, minimum
+let m3Ctx2 = null;
+const m3TextW = (t, font) => { m3Ctx2 = m3Ctx2 || document.createElement('canvas').getContext('2d'); m3Ctx2.font = font; return m3Ctx2.measureText(t).width; };
 const m3LabTxt = t => esc(t).replace(/_(\{([^}]{1,6})\}|([A-Za-z0-9]))/g, (m, a, b, c) => `<tspan baseline-shift="sub" style="font-size:72%">${b ?? c}</tspan>`);
+// ---------- narration → steps, across the whole short ----------
+// The scenes of a short that show this visual each carry a span (their share of the step list, by words). That gives
+// every step a prior time; each step is then pinned to the spoken word that names it (msKeys / msHit — the 2D types'
+// matching), searched near its prior and after the previous step's word. Unmatched steps are placed between their
+// matched neighbours in proportion to their priors. A scene plays the steps whose motion starts inside it, each pinned
+// (a cue time) so it ends on its word. Returns null without word timings (spans then decide alone).
+function m3Sync(steps, v0, sc) {
+  const W = [];
+  (TL.captions || []).forEach(c => (c.words || []).forEach(w => { if (typeof w.s === 'number' && Number.isFinite(w.s)) W.push({ w: msNorm(w.w), s: w.s }); }));
+  const scs = TL.scenes || [], mine = [];
+  scs.forEach((t, i) => { const sv = (SPEC.scenes || [])[i] && SPEC.scenes[i].visual; if (sv && sv.type === v0.type && sv.title === v0.title && Array.isArray(sv.span) && sv.span.length === 2) mine.push({ a: t.start, b: t.start + t.dur, s0: m3n(sv.span[0], 0, 0, 1), s1: m3n(sv.span[1], 1, 0, 1) }); });
+  if (W.length < 4 || !mine.length || !mine.some(m => Math.abs(m.a - (sc.start || 0)) < 1e-3)) return null;
+  mine.sort((x, y) => x.a - y.a);
+  const N = steps.length, lead = .6;
+  // prior: where the spans put the middle of step i
+  const prior = i => { const f = (i + .5) / N; let m = mine.find(q => f >= q.s0 && f < q.s1) || (f < mine[0].s0 ? mine[0] : mine[mine.length - 1]); const u = clamp((f - m.s0) / Math.max(1e-6, m.s1 - m.s0)); return m.a + u * (m.b - m.a); };
+  const T = [], pr = [], pin = [], fq = new Map();
+  W.forEach(w => fq.set(w.w, (fq.get(w.w) || 0) + 1));   // a word said once names its step; one said often ("point") is weak evidence
+  // candidates: every spoken word that names step i, scored by how close it is to where the spans expect the step, how
+  // rare the word is in the narration and whether it matches exactly
+  const C = [];
+  for (let i = 1; i < N; i++) {
+    pr[i] = prior(i); C[i] = [];
+    const keys = msKeys(steps[i]); if (!keys.size) continue;
+    W.forEach(w => { if (Math.abs(w.s - pr[i]) > 12 || !msHit(keys, w.w)) return;
+      // a phrase beats a lone word: +3 for every other key of the step spoken within 2 s
+      const near = new Set(W.filter(u => Math.abs(u.s - w.s) < 2 && u.w !== w.w && msHit(keys, u.w)).map(u => u.w));
+      const c = 10 - .4 * Math.abs(w.s - pr[i]) - 4 * Math.min(2, (fq.get(w.w) || 1) - 1) - (keys.has(w.w) ? 0 : 1.5) + 3 * Math.min(3, near.size); if (c > 0) C[i].push({ s: w.s, c }); });
+  }
+  // the best in-order assignment (each pinned step at least 0.45 s after the previous pinned one): a small DP
+  const best = [];   // best[i][j] = {v, k, l}
+  let top = { v: 0, i: -1, j: -1 };
+  for (let i = 1; i < N; i++) { best[i] = C[i].map((cd, j) => { let o = { v: cd.c, k: -1, l: -1 };
+      for (let k = 1; k < i; k++) C[k].forEach((ck, l) => { if (ck.s < cd.s - .45 && best[k][l].v + cd.c > o.v) o = { v: best[k][l].v + cd.c, k, l }; });
+      if (o.v > top.v) top = { v: o.v, i, j }; return o; }); }
+  for (let i = top.i, j = top.j; i >= 1 && j >= 0;) { T[i] = C[i][j].s; pin[i] = 1; const o = best[i][j]; i = o.k; j = o.l; }
+  // the rest fall between their pinned neighbours, in proportion to the spans (the visual's start and end bound them)
+  const end0 = mine[mine.length - 1].b, P0 = [mine[0].a, mine[0].a], PN = [end0, end0 - .3];
+  for (let i = 1; i < N; i++) {
+    if (pin[i]) continue;
+    let a = i - 1; while (a >= 1 && !pin[a]) a--;
+    let b = i + 1; while (b < N && !pin[b]) b++;
+    const A = a >= 1 ? [pr[a], T[a]] : P0, B = b < N ? [pr[b], T[b]] : PN;
+    T[i] = A[1] + (B[1] - A[1]) * clamp((pr[i] - A[0]) / Math.max(1e-6, B[0] - A[0]));
+  }
+  for (let i = 2; i < N; i++) if (T[i] < T[i - 1] + .45) T[i] = T[i - 1] + .45;
+  const end = mine[mine.length - 1].b;
+  // a scene plays the steps whose motion starts inside it (the last scene takes whatever is left)
+  const me = mine.findIndex(m => Math.abs(m.a - (sc.start || 0)) < 1e-3), m = mine[me], isLast = me === mine.length - 1;
+  const st = i => Math.min(T[i] - lead, end - .8);
+  let from = 1; while (from < N && st(from) < m.a) from++;
+  const nb = isLast ? m.b : Math.min(m.b, mine[me + 1].a);   // scenes can overlap (a cross-fade): the next one's start is the cut
+  let to = from; while (to < N && (isLast || st(to) < nb)) to++;
+  if (me === 0) from = 0;
+  const cues = []; for (let i = Math.max(1, from); i < to; i++) cues.push(Math.max(.1, st(i) - m.a));
+  return { from, to, cues, T };
+}
 // ---------- the frame wrapper (msFrame + a WebGL stage) ----------
 // T: {init(v), gen(v, I), apply(s, d), draw(ctx), live?(v, s, sp, p, c), key(v, I, s) -> camera key}
 function m3Mk(type, T) {
@@ -361,15 +421,30 @@ function m3Mk(type, T) {
     const v = { ...v0, motion: { ...mo0, camera: 'off', emphasis: 'none' } };
     const I = T.init(v), D = Array.isArray(v.steps) && v.steps.length ? v.steps : T.gen(v, I);
     const steps = msSnap(I, D, (s, d, i) => T.apply(s, d, i, I));
-    // span → step window: 3D types have few, big steps, so a scene plays step k when its span covers k + 0.3 of the list
-    // (adjacent scenes share their boundary: no step is skipped or replayed, and a beat's step lands inside that beat)
+    // narration → steps: each step is pinned to the spoken word that names it (m3Sync, across the whole short); without
+    // word timings, a span plays step k when it covers k + 0.3 of the list (no step skipped or replayed)
     if (Array.isArray(v0.span) && v0.span.length === 2 && !Number.isInteger(v0.from) && !Number.isInteger(v0.to)) {
-      const N = steps.length, q = x => clamp(Math.round(m3n(x, 0, 0, 1) * N + .2), 0, N), a = q(v0.span[0]);
-      v.from = a; v.to = m3n(v0.span[1], 1, 0, 1) >= 1 ? N : Math.max(a, q(v0.span[1])); delete v.span;
+      const sy = m3Sync(steps, v0, sc);
+      if (sy) { v.from = sy.from; v.to = sy.to; v.cues = sy.cues; }
+      else { const N = steps.length, q = x => clamp(Math.round(m3n(x, 0, 0, 1) * N + .2), 0, N), a = q(v0.span[0]); v.from = a; v.to = m3n(v0.span[1], 1, 0, 1) >= 1 ? N : Math.max(a, q(v0.span[1])); }
+      delete v.span;
     }
     let job = null;
     const upd = msFrame(root, v, sc, ctx, steps, (s, sp, p, praw, uid, lt, c) => { if (!c.scratch) job = { s, sp, p, praw, lt, c }; return ''; }, { live: T.live ? (v_, s, sp, p, c) => T.live(v, I, s, sp, p, c) : undefined });
     const box = root.querySelector('.ms-root'); box.classList.add('m3-root', 'm3-' + type);
+    // vertical: a long title shrinks (to 60 px at most) to stay on one line, so the stage keeps its height
+    const ttl = VERT && box.querySelector('.ms-title');
+    if (ttl && ttl.textContent.trim()) { const cs = getComputedStyle(ttl), f0 = parseFloat(cs.fontSize), k1 = f0 / 76; let fs = f0;
+      const one = () => ttl.getClientRects().length && ttl.offsetHeight < fs * 1.7;
+      while (!one() && fs > 60 * k1) { fs = Math.max(60 * k1, fs - 2 * k1); ttl.style.fontSize = fs.toFixed(2) + 'px'; } }
+    // the text under the stage keeps one height for the whole scene (its tallest step), so the stage never resizes
+    for (const [cls, fld, vf] of [['ms-read', 'read', 'readout'], ['ms-state', 'cap', 'caption'], ['ms-note', 'note', 'note']]) {
+      const el = box.querySelector('.' + cls); if (!el) continue;
+      let mh = 0; const keep = el.innerHTML;
+      for (const s of steps) { const t = s[fld] || v[vf] || ''; if (!t) continue; el.innerHTML = rich(msStr(t, 140)); mh = Math.max(mh, el.offsetHeight); }
+      el.innerHTML = keep;
+      if (mh > 0) { box.style.setProperty('--m3-' + fld, Math.ceil(mh) + 'px'); box.classList.add('m3-has-' + fld); }
+    }
     const camEl = root.querySelector('.ms-cam');
     const cv = document.createElement('canvas'); cv.className = 'm3-cv'; camEl.insertBefore(cv, camEl.firstChild);
     const lab = svgEl('svg', { class: 'm3-lab' }, camEl);
@@ -440,16 +515,24 @@ function m3Mk(type, T) {
       labels.sort((a, b) => (b.pri ?? 0) - (a.pri ?? 0));
       let out = '';
       const mono = /^[\d−\-+.,=() a-z|∇]*$/i;
+      if (!M3.fam) { const cs = getComputedStyle(box); M3.fam = { serif: cs.getPropertyValue('--ms-serif').trim() || 'Georgia, serif', mono: cs.getPropertyValue('--ms-mono').trim() || 'monospace' }; }
       for (const Lb of labels) {
         const [px, py, pz] = proj(Lb.p); if (pz > 1 || !Number.isFinite(px)) continue;
-        const size = Math.max(VERT ? 34 : 26, (Lb.size || (VERT ? 40 : 30))) * k;
+        const size = Math.max(M3_LMIN, (Lb.size || M3_LSIZE)) * k;
         const serif = Lb.font !== 'mono' && !(Lb.font == null && mono.test(Lb.text) && /\d/.test(Lb.text));
-        const tw = String(Lb.text).length * size * (serif ? .5 : .6), th = size * 1.1;
+        // the real ink width (measured with the same font), plus the outline stroke and an italic overhang
+        const tw = m3TextW(String(Lb.text).replace(/_\{?([^}]{1,6})\}?/g, '$1'), `${Lb.italic ? 'italic ' : ''}400 ${size}px ${serif ? M3.fam.serif : M3.fam.mono}`) + size * (.24 + (Lb.italic ? .14 : 0)), th = size * 1.22;
         let anchor = Lb.anchor || 'middle';
         let x = px + (Lb.dx || 0) * k, y = py + (Lb.dy || 0) * k;
-        let x0 = anchor === 'start' ? x : anchor === 'end' ? x - tw : x - tw / 2;
-        const m = 6 * k; const cx0 = clamp(x0, m, Math.max(m, w - tw - m)); x += cx0 - x0; x0 = cx0;
+        // the anchor point of the measured box (the stroke half-width sits outside the glyphs on both sides)
+        let x0 = (anchor === 'start' ? x : anchor === 'end' ? x - tw : x - tw / 2) - size * .06;
+        const m = 12 * k; const cx0 = clamp(x0, m, Math.max(m, w - tw - m)); x += cx0 - x0; x0 = cx0;
         y = clamp(y, th / 2 + m, hgt - th / 2 - m);
+        const hit = (yy, q) => Math.max(0, Math.min(x0 + tw, q.x + q.w) - Math.max(x0, q.x)) * Math.max(0, Math.min(yy + th / 2, q.y + q.h) - Math.max(yy - th / 2, q.y)) / (tw * th);
+        const busy = yy => place.reduce((a, q) => a + (q.op > .05 ? hit(yy, q) : 0), 0);
+        // a label that would mostly cover one already placed moves a line down or up (nearest free spot); only if none is
+        // free does it fade where it is
+        if (busy(y) > .3) for (const d of [1.05, -1.05, 2.1, -2.1]) { const yy = y + d * th; if (yy < th / 2 + m || yy > hgt - th / 2 - m) continue; if (busy(yy) <= .05) { y = yy; break; } }
         const rr = { x: x0, y: y - th / 2, w: tw, h: th };
         let op = (Lb.op ?? 1) * (T.occ ? T.occ(I, Lb.p, pose.pos) : 1);
         for (const q of place) { const ox = Math.max(0, Math.min(rr.x + rr.w, q.x + q.w) - Math.max(rr.x, q.x)), oy = Math.max(0, Math.min(rr.y + rr.h, q.y + q.h) - Math.max(rr.y, q.y)); const f = ox * oy / (rr.w * rr.h); if (f > 0) op *= clamp(1 - f * 2.2 * q.op); }
@@ -464,12 +547,13 @@ function m3Mk(type, T) {
       const toPage = (x, y) => [rect.left + x * sx, rect.top + y * sx];
       const [bx0, by0] = toPage(Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1]))), [bx1, by1] = toPage(Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1])));
       Object.assign(probe, { t: c.gt, stage: [rect.left, rect.top, rect.right, rect.bottom], subject: [bx0, by0, bx1, by1], labels: place.filter(q => q.op > .3).map(q => [...toPage(q.x, q.y), ...toPage(q.x + q.w, q.y + q.h)]),
-        minLabelPx: labels.length ? Math.max(VERT ? 34 : 26, Math.min(...labels.map(L => L.size || (VERT ? 40 : 30)))) * k : null, ss, size: [rw, rh], ia, az: K.az, el: K.el, d: pose.d });
+        minLabelPx: labels.length ? Math.max(M3_LMIN, Math.min(...labels.map(L => L.size || M3_LSIZE))) * k : null, ss, size: [rw, rh], ia, az: K.az, el: K.el, d: pose.d });
     };
   };
 }
 // a shared list of the generated step captions (tests / director checks), like window.__msSteps
 const M3_DEFS = {};
+window.__m3Sync = (v, i) => { const T = M3_DEFS[v && v.type], I = T.init(v), D = T.gen(v, I), st = msSnap(I, D, (s, d, k) => T.apply(s, d, k, I)); return { keys: st.map(s => [...msKeys(s)]), sy: m3Sync(st, v, TL.scenes[i]) }; };   // tests
 window.__m3Steps = v => { const T = M3_DEFS[v && v.type]; if (!T) return null; const I = T.init(v); const D = Array.isArray(v.steps) && v.steps.length ? v.steps : T.gen(v, I); return msSnap(I, D, (s, d, i) => T.apply(s, d, i, I)).map(s => ({ cap: s.cap, read: s.read, note: s.note, g: s.g, ...(T.facts ? T.facts(v, I, s) : {}) })); };
 
 // =====================================================================================================
@@ -570,14 +654,14 @@ function m3SurfGen(v, I) {
   const sizes = [1, 1, 1, 2, 2, 3, 4, 6, 8, 12, 16, 24, 32];
   if (!I.multi) {
     const lrs = `learning rate = ${msG(R0.lr, 3)}${R0.mom ? `,  momentum = ${msG(R0.mom, 2)}` : ''}${R0.noise ? ',  noisy (SGD)' : ''}`;
-    D.push({ cap: 'height is the loss', read: `loss = ${L(0)}\nstep 0`, note: lrs });
+    D.push({ cap: 'height is the loss', read: `step 0 · loss = ${L(0)}`, note: lrs });
     D.push({ g: 1, grad: 1, cap: 'the gradient points uphill' });
     let it = 0, k = 0;
     while (it < R0.n && k < 40) {
       const nx = Math.min(R0.n, it + sizes[Math.min(k, sizes.length - 1)]), l0 = m3SurfLoss(I, 0, it), l1 = m3SurfLoss(I, 0, nx);
       const gm = (() => { const q = R0.path[nx], g = I.F.g(I.P, q[0], q[1]); return Math.hypot(g[0], g[1]); })();
       const cap = k === 0 ? 'step downhill, against the gradient' : R0.div && nx === R0.n ? 'it blew up: loss is exploding' : l1 > l0 * 1.001 ? 'overshoot: the loss went up' : I.fn === 'saddle' && gm < .08 && Math.abs(R0.path[nx][1]) < .5 ? 'the slope flattens: almost no push' : `loss ${m3L(l0)} → ${m3L(l1)}`;
-      D.push({ g: k % 3 === 0 ? 1 : 0, it: nx, grad: k === 0 ? 2 : 0, cap, read: `loss = ${L(nx)}\nstep ${nx}`, ...(I.fn === 'saddle' ? { note: `|gradient| = ${msF(gm, 3)}` } : {}) });
+      D.push({ g: k % 3 === 0 ? 1 : 0, it: nx, grad: k === 0 ? 2 : 0, cap, read: `step ${nx} · loss = ${L(nx)}`, ...(I.fn === 'saddle' ? { note: `|gradient| = ${msF(gm, 3)}` } : {}) });
       it = nx; k++;
     }
     const outc = { minimum: 'settled at the bottom', local: 'stuck in a local minimum', saddle: 'stalled at the saddle', diverged: 'it diverged', moving: 'still rolling downhill' }[R0.out];
@@ -585,7 +669,7 @@ function m3SurfGen(v, I) {
   } else {
     const names = runs.map(r => r.lab);
     const L0 = i => m3L(m3SurfLoss(I, i, 0));
-    D.push({ cap: `same surface, ${runs.length} runs`, read: runs.map((r, i) => `${names[i]}: ${L0(i)}`).join('\n'), note: runs.map(r => r.mom ? `momentum ${msG(r.mom, 2)}` : r.noise ? 'noisy' : `lr ${msG(r.lr, 3)}`).join('  ·  ') });
+    D.push({ cap: `same surface, ${runs.length} runs`, read: runs.map((r, i) => `${names[i]}: ${L0(i)}`).join(' · '), note: runs.map(r => r.mom ? `momentum ${msG(r.mom, 2)}` : r.noise ? 'noisy' : `lr ${msG(r.lr, 3)}`).join('  ·  ') });
     const N = Math.max(...runs.map(r => r.n)); let it = 0, k = 0;
     while (it < N && k < 40) {
       const nx = Math.min(N, it + sizes[Math.min(k, sizes.length - 1)]);
@@ -595,13 +679,13 @@ function m3SurfGen(v, I) {
       const up = runs.findIndex((r, i) => m3SurfLoss(I, i, its[i]) > m3SurfLoss(I, i, Math.min(r.n, it)) * 1.001 && its[i] > Math.min(r.n, it));
       if (big >= 0) cap = `${names[big]}: blew up`;
       else if (up >= 0 && k > 0) cap = `${names[up]}: overshoots`;
-      D.push({ g: k % 3 === 0 ? 1 : 0, it: its, cap, read: runs.map((r, i) => `${names[i]}: ${m3L(m3SurfLoss(I, i, its[i]))}`).join('\n') });
+      D.push({ g: k % 3 === 0 ? 1 : 0, it: its, cap, read: runs.map((r, i) => `${names[i]}: ${m3L(m3SurfLoss(I, i, its[i]))}`).join(' · ') });
       it = nx; k++;
     }
     const word = { minimum: 'lands', local: 'gets stuck', saddle: 'stalls', diverged: 'blows up', moving: 'crawls' };
     const outs = runs.map(r => r.out), best = runs.filter(r => r.out === 'minimum');
     const cap = outs.includes('moving') && outs.includes('diverged') ? 'small crawls, big blows up' : best.length === 1 ? `only ${best[0].lab} reaches the bottom` : best.length > 1 ? `${best[0].lab} gets there first` : `${runs[0].lab} ${word[outs[0]]}`;
-    D.push({ g: 1, focus: outs.includes('diverged') ? 0 : 1, cap, read: runs.map((r, i) => `${names[i]}: ${word[r.out]}`).join('\n') });
+    D.push({ g: 1, focus: outs.includes('diverged') ? 0 : 1, cap, read: runs.map((r, i) => `${names[i]}: ${word[r.out]}`).join(' · ') });
   }
   return D;
 }
@@ -622,25 +706,41 @@ function m3Hop(I, r, i, s, lift) {
 }
 function m3SurfPos(I, r, u, lift) { const n = I.runs[r].n; u = clamp(u, 0, n); const i = Math.min(n - 1, Math.floor(u)); if (n === 0) { const q = I.runs[r].path[0]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift; return P0; } return m3Hop(I, r, Math.max(0, i), u - Math.max(0, i), lift); }
 function m3SurfKey(v, I, s) {
-  const R = I.R, z0 = M3_FLOOR * I.H;
-  if (!I.kp) {   // what must stay in frame: the rim (at its height), the floor outline, the loss axis and the axis tips
+  const R = I.R, z0 = M3_FLOOR * I.H, fl = v.contours === true;
+  if (!I.kp) {   // what must stay in frame: the rim (at its height), the floor outline (when drawn), the axes and their tips
     const pts = [];
-    for (let k = 0; k < 16; k++) { const th = 2 * Math.PI * k / 16, x = R * (I.disc ? Math.cos(th) : clamp(Math.cos(th) * 1.42, -1, 1)), y = R * (I.disc ? Math.sin(th) : clamp(Math.sin(th) * 1.42, -1, 1)); pts.push(m3SurfAt(I, x, y), [x, y, z0]); }
-    pts.push([-R * 1.05, R * 1.05, I.H * 1.12], [R * 1.25, 0, z0], [0, R * 1.25, z0]);
+    for (let k = 0; k < 24; k++) { const th = 2 * Math.PI * k / 24, x = R * (I.disc ? Math.cos(th) : clamp(Math.cos(th) * 1.42, -1, 1)), y = R * (I.disc ? Math.sin(th) : clamp(Math.sin(th) * 1.42, -1, 1)); pts.push(m3SurfAt(I, x, y)); if (fl) pts.push([x, y, z0]); }
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const x = -R + 2 * R * i / 8, y = -R + 2 * R * j / 8; if (I.inside(x, y)) pts.push(m3SurfAt(I, x, y)); }
+    const ax = m3SurfAxes(I, fl); pts.push(ax.w1[1], ax.w2[1], ax.loss[1], V3.add(ax.loss[1], [0, 0, I.H * .12]));
     I.runs.forEach((run, r) => { for (let i = 0; i < run.n; i++) pts.push(m3Hop(I, r, i, 0, 0), m3Hop(I, r, i, .5, R * .1)); pts.push(m3SurfPos(I, r, run.n, R * .1)); });
     m3Hide(I, 'kp', pts);
   }
   // a long narrow valley is seen along its trough (from the end the balls roll toward), so its walls never hide them
-  let az0 = -58, el0 = I.fn === 'two_minima' || I.fn === 'ripples' ? 36 : 28;
+  let az0 = -58, el0 = I.fn === 'two_minima' || I.fn === 'ripples' ? 46 : I.fn === 'saddle' ? 36 : 40;
   const P = I.P, ratio = P.b / P.a;
   if (I.fn === 'bowl' && (ratio > 2.5 || ratio < .4)) {
     const th = P.rot + (ratio > 1 ? 0 : Math.PI / 2), ax = [Math.cos(th), Math.sin(th)], st = I.runs[0].path[0], side = Math.sign(ax[0] * st[0] + ax[1] * st[1]) || 1;
-    az0 = Math.atan2(-side * ax[1], -side * ax[0]) / D2R + 34; el0 = 34;
+    az0 = Math.atan2(-side * ax[1], -side * ax[0]) / D2R + 34; el0 = 40;
   }
-  const base = { az: m3n(v.az, az0, -360, 360), el: m3n(v.el, el0, 5, 80), pts: I.kp, sway: 12, mx: .93, my: .9 };
-  if (!s.focus) return base;
-  // the finish: a slow swing higher, looking down into the bowl (the whole surface stays in frame: no crop)
-  return { ...base, el: Math.min(75, base.el + 14), az: base.az + 14 };
+  const base = { az: m3n(v.az, az0, -360, 360), el: m3n(v.el, el0, 5, 80), pts: I.kp, sway: 12, mx: .94, my: .92 };
+  if (s.focus) return { ...base, el: Math.min(75, base.el + 12), az: base.az + 14 };   // the finish: a swing higher, into the bowl
+  // while the ball is under way the camera leans in: the region the runs travel through (the rim stays mostly in view)
+  const its = s.it, moving = !I.multi && its[0] > 0 && its[0] < I.runs[0].n;
+  if (moving || s.grad) {
+    const run = I.runs[0], q = run.path[Math.min(run.n, its[0])], P0 = m3SurfAt(I, q[0], q[1]), near = [];
+    for (const p0 of I.kp) near.push(V3.lerp(p0, P0, .22));
+    return { ...base, pts: near, az: base.az + 6, el: base.el + 2 };
+  }
+  return base;
+}
+// the weight axes and the loss axis: on the floor (with contours) or, by default, short arrows standing off the rim
+function m3SurfAxes(I, fl) {
+  const R = I.R, H = I.H, z0 = M3_FLOOR * H;
+  if (fl) return { w1: [[-R * 1.08, 0, z0], [R * 1.2, 0, z0]], w2: [[0, -R * 1.08, z0], [0, R * 1.2, z0]], loss: [[-R * 1.05, R * 1.05, z0], [-R * 1.05, R * 1.05, H * 1.1]] };
+  const rim = (x, y) => m3SurfAt(I, x, y), c = I.disc ? Math.SQRT1_2 : 1;
+  const a1 = rim(R, 0), a2 = rim(0, R), a3 = rim(-R * c, R * c);
+  return { w1: [V3.add(a1, [R * .06, 0, 0]), V3.add(a1, [R * .42, 0, 0])], w2: [V3.add(a2, [0, R * .06, 0]), V3.add(a2, [0, R * .42, 0])],
+    loss: [V3.add(a3, [-R * .05, R * .05, 0]), V3.add(a3, [-R * .05, R * .05, H * .5])] };
 }
 // a label is hidden (continuously) when the surface lies between it and the camera
 function m3SurfOcc(I, p, cam) {
@@ -652,21 +752,23 @@ const smoothstepM3 = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t
 function m3SurfDraw(X) {
   const { I, s, sp, p, praw, lt, c, ia, B, L, col, bg, v } = X, R = I.R, H = I.H, F = I.F, P = I.P, z0 = M3_FLOOR * H;
   const blue = col('a'), fg = col('fg'), mut = col('mut');
-  const ramp = zn => { zn = clamp(zn); return zn < .5 ? m3Mix(m3Mix(bg, blue, .5), blue, zn * 2) : m3Mix(blue, m3Mix(blue, fg, .55), (zn - .5) * 2); };
-  const iaQ = Math.round(ia * 300) / 300, base = `${I.fn}|${P.a}|${P.b}|${P.rot}|${I.disc}|${H}|${m3i(v.grid, 22, 8, 40)}|${bg}|${blue}|${VERT}`, key = base + '|' + iaQ;
+  // height colour: deep blue in the valleys → blue → lilac → pale on the peaks (the amber ball stays the hottest thing)
+  const vio = col('v'), deep = m3Mix(m3Mix(bg, blue, .62), [0.12, 0.3, 0.85], .25);
+  const ramp = zn => { zn = clamp(zn); return zn < .4 ? m3Mix(deep, blue, zn / .4) : zn < .8 ? m3Mix(blue, vio, (zn - .4) / .4) : m3Mix(vio, m3Mix(vio, fg, .6), (zn - .8) / .2); };
+  const iaQ = Math.round(ia * 300) / 300, base = `${I.fn}|${P.a}|${P.b}|${P.rot}|${I.disc}|${H}|${m3i(v.grid, 18, 8, 40)}|${bg}|${blue}|${VERT}`, key = base + '|' + iaQ, fl = v.contours === true;
   const xr = y => I.disc ? Math.sqrt(Math.max(0, R * R - y * y)) : R;
   // ---- the surface: fill, wire grid, rim (static while nothing about it changes) ----
   m3Static(B.fill, 'f' + base, () => {
     const NR = I.disc ? 30 : 56, NS = I.disc ? 120 : 56, Lt = V3.norm([-.45, -.6, .75]);
     const vert = (x, y) => { const z = m3SurfZ(I, F.f(P, x, y)), e = .02, dx = (m3SurfZ(I, F.f(P, x + e, y)) - m3SurfZ(I, F.f(P, x - e, y))) / (2 * e), dy = (m3SurfZ(I, F.f(P, x, y + e)) - m3SurfZ(I, F.f(P, x, y - e))) / (2 * e);
-      const n = V3.norm([-dx, -dy, 1]), lam = Math.max(0, V3.dot(n, Lt)), hc = ramp(z / H); return { p: [x, y, z], c: m3A(m3Mix(bg, hc, .10 + .24 * lam), .8) }; };
+      const n = V3.norm([-dx, -dy, 1]), lam = Math.max(0, V3.dot(n, Lt)), hc = ramp(z / H); return { p: [x, y, z], c: m3A(m3Mix(bg, hc, .16 + .3 * lam), .86) }; };
     const G = [];
     for (let i = 0; i <= NR; i++) { const row = []; for (let j = 0; j <= NS; j++) { let x, y; if (I.disc) { const rr = R * i / NR, th = 2 * Math.PI * j / NS; x = rr * Math.cos(th); y = rr * Math.sin(th); } else { x = -R + 2 * R * j / NS; y = -R + 2 * R * i / NR; } row.push(vert(x, y)); } G.push(row); }
     for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) { const a = G[i][j], b = G[i][j + 1], cc = G[i + 1][j + 1], d = G[i + 1][j]; m3Tri(B.fill, a.p, b.p, cc.p, [a.c, b.c, cc.c]); m3Tri(B.fill, a.p, cc.p, d.p, [a.c, cc.c, d.c]); }
   });
   B.fill.mesh.material.uniforms.uAlpha.value = moSmooth(clamp((ia - .25) / .75));
   m3Static(B.wire, 'w' + key, () => {
-    const NG = m3i(v.grid, 22, 8, 40), NP = 80, lw = 1.7;
+    const NG = m3i(v.grid, 18, 8, 40), NP = 80, lw = 3.2;
     const line = (fix, along) => {   // fix = coordinate held, along = 'x' or 'y'
       const lim = xr(fix); if (lim < .05) return;
       const pts = []; for (let k = 0; k <= NP; k++) { const t = -lim + 2 * lim * k / NP, x = along === 'x' ? t : fix, y = along === 'x' ? fix : t; pts.push(m3SurfAt(I, x, y)); }
@@ -680,62 +782,62 @@ function m3SurfDraw(X) {
     const rim = []; if (I.disc) for (let k = 0; k <= 240; k++) { const th = 2 * Math.PI * k / 240; rim.push(m3SurfAt(I, R * Math.cos(th), R * Math.sin(th))); }
     else for (const [ax, ay, bx, by] of [[-R, -R, R, -R], [R, -R, R, R], [R, R, -R, R], [-R, R, -R, -R]]) for (let k = 0; k < 60; k++) rim.push(m3SurfAt(I, lerp(ax, bx, k / 60), lerp(ay, by, k / 60)));
     if (!I.disc) rim.push(rim[0]);
-    m3Poly(B.wire, rim, q3 => m3A(ramp(rim[q3][2] / H)), 2.6, ia);
+    m3Poly(B.wire, rim, q3 => m3A(ramp(rim[q3][2] / H)), 5, ia);
   });
   // ---- floor: contour lines of the same function, the domain outline and the two weight axes ----
-  if (v.contours !== false) m3Static(B.floor, 'c' + key, () => {
+  if (fl) m3Static(B.floor, 'c' + key, () => {
     const N = 72, levels = 11, val = [], xs = i => -R + 2 * R * i / N;
     for (let i = 0; i <= N; i++) { val.push([]); for (let j = 0; j <= N; j++) val[i].push(I.inside(xs(i), xs(j)) ? m3SurfZ(I, F.f(P, xs(i), xs(j))) / H : NaN); }
     const fc = clamp((ia - .2) / .8);
     for (let l = 1; l <= levels; l++) {
-      const lev = Math.pow(l / (levels + 1), 1.6), cc = m3A(m3Mix(bg, ramp(lev), .5));
+      const lev = Math.pow(l / (levels + 1), 1.6), cc = m3A(m3Mix(bg, ramp(lev), .8));
       for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
         const q = [val[i][j], val[i + 1][j], val[i + 1][j + 1], val[i][j + 1]]; if (q.some(x => !Number.isFinite(x))) continue;
         const P4 = [[xs(i), xs(j)], [xs(i + 1), xs(j)], [xs(i + 1), xs(j + 1)], [xs(i), xs(j + 1)]], cut = [];
         for (let e = 0; e < 4; e++) { const a = q[e], b = q[(e + 1) % 4]; if ((a < lev) !== (b < lev)) { const t = (lev - a) / (b - a); cut.push([lerp(P4[e][0], P4[(e + 1) % 4][0], t), lerp(P4[e][1], P4[(e + 1) % 4][1], t), z0]); } }
         // reveal: contours appear from the centre outward during the opening
-        for (let e = 0; e + 1 < cut.length; e += 2) { const rr = Math.hypot(cut[e][0], cut[e][1]) / R; if (rr / 1.42 <= fc) m3Seg(B.floor, cut[e], cut[e + 1], cc, 1.5, 1); }
+        for (let e = 0; e + 1 < cut.length; e += 2) { const rr = Math.hypot(cut[e][0], cut[e][1]) / R; if (rr / 1.42 <= fc) m3Seg(B.floor, cut[e], cut[e + 1], cc, 2.6, 1); }
       }
     }
     const out = []; if (I.disc) for (let k = 0; k <= 160; k++) { const th = 2 * Math.PI * k / 160; out.push([R * Math.cos(th), R * Math.sin(th), z0]); } else out.push([-R, -R, z0], [R, -R, z0], [R, R, z0], [-R, R, z0], [-R, -R, z0]);
-    m3Poly(B.floor, out, m3A(m3Mix(bg, mut, .55)), 1.6, ia);
-    m3Arrow(B.floor, [-R * 1.08, 0, z0], [R * 1.2, 0, z0], m3A(m3Mix(bg, mut, .8)), 1.8, null, R * .07);
-    m3Arrow(B.floor, [0, -R * 1.08, z0], [0, R * 1.2, z0], m3A(m3Mix(bg, mut, .8)), 1.8, null, R * .07);
+    m3Poly(B.floor, out, m3A(m3Mix(bg, mut, .55)), 2.4, ia);
   });
-  if (v.contours !== false) { L.add([R * 1.32, 0, z0], 'w_1', { c: 'mut', italic: true, op: ia, pri: 1 }); L.add([0, R * 1.32, z0], 'w_2', { c: 'mut', italic: true, op: ia, pri: 1 }); }
-  const zax = [-R * 1.05, R * 1.05];   // the loss axis stands at a back corner
-  m3Arrow(B.lines, [zax[0], zax[1], z0], [zax[0], zax[1], H * 1.1], m3A(m3Mix(bg, mut, .8)), 1.8, null, R * .07);
-  L.add([zax[0], zax[1], H * 1.18], 'loss', { c: 'mut', italic: true, op: ia, pri: 1 });
+  // axes: w₁, w₂ (the two weights) and the loss, as short arrows off the rim (or on the floor with contours)
+  const AX = m3SurfAxes(I, fl), axc = m3A(m3Mix(bg, mut, .9 * clamp(ia * 1.4 - .3))), aq = moSmooth(clamp(ia * 1.4 - .3));
+  if (aq > .01) for (const [nm, lab] of [['w1', 'w_1'], ['w2', 'w_2'], ['loss', 'loss']]) {
+    const [A0, B0] = AX[nm]; m3Arrow(B.lines, A0, V3.lerp(A0, B0, aq), axc, 3.4, null, R * .08);
+    L.add(V3.add(B0, V3.mul(V3.norm(V3.sub(B0, A0)), R * (nm === 'loss' ? .14 : .2))), lab, { c: 'mut', italic: true, op: aq, pri: 1 });
+  }
   // ---- runs: trails (with a glow), the floor shadow of the path, iterate dots, the ball ----
   const lift = R * .055, idle = c.idle || 0;
   I.runs.forEach((run, r) => {
     const on = lerp(sp.on[r], s.on[r], p) * clamp(ia * 1.6 - .4); if (on <= .01) return;
     const U = m3SurfU(s, sp, praw, r), u = U.u, rc = col(run.col), i0 = Math.floor(u);
-    const pts = [], fl = [];
+    const pts = [], flr = [];
     for (let i = 0; i < Math.min(i0, run.n); i++) for (let k = 0; k < 12; k++) pts.push(m3Hop(I, r, i, k / 12, lift * .35));
     if (u > i0 && i0 < run.n) for (let k = 0; k <= 12; k++) { const t = (u - i0) * k / 12; pts.push(m3Hop(I, r, i0, t, lift * .35)); }
     else pts.push(m3SurfPos(I, r, Math.min(u, run.n), lift * .35));
-    pts.forEach(q => fl.push([q[0], q[1], z0]));
+    pts.forEach(q => flr.push([q[0], q[1], z0]));
     if (pts.length > 1) {
       const n = pts.length, cf = i => m3A(m3Mix(bg, rc, (.45 + .55 * Math.pow(i / (n - 1), 1.5)) * on));
-      m3Poly(B.lines, pts, cf, 3.6, 1);
-      m3Poly(B.glow, pts, i => m3A(rc, .16 * on * Math.pow(i / (n - 1), 2)), 13, 1);
-      if (v.contours !== false) m3Poly(B.lines, fl, m3A(m3Mix(bg, rc, .55 * on)), 2.4, 1, { dash: R * .05 });
+      m3Poly(B.lines, pts, cf, 7, 1);
+      m3Poly(B.glow, pts, i => m3A(rc, .2 * on * Math.pow(i / (n - 1), 2)), 26, 1);
+      if (fl) m3Poly(B.lines, flr, m3A(m3Mix(bg, rc, .55 * on)), 3, 1, { dash: R * .05 });
     }
-    for (let i = 1; i <= Math.min(i0, run.n); i++) { const q = run.path[i]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift * .35; m3Dot(B.dots, P0, 0, m3A(m3Mix(bg, rc, .85 * on)), 1, 4.2); }
+    for (let i = 1; i <= Math.min(i0, run.n); i++) { const q = run.path[i]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift * .35; m3Dot(B.dots, P0, 0, m3A(m3Mix(bg, rc, .85 * on)), 1, 8.5); }
     const gone = run.exit ? clamp((u - (run.n - .4)) / .4) : 0, onB = on * (1 - gone);
-    const bp = m3SurfPos(I, r, u, lift), br = R * .052 * (1 + .05 * Math.sin(2 * Math.PI * (c.gt || 0) / 1.6) * idle) * clamp(ia * 2 - .6);
+    const bp = m3SurfPos(I, r, u, lift), br = R * .088 * (1 + .05 * Math.sin(2 * Math.PI * (c.gt || 0) / 1.6) * idle) * clamp(ia * 2 - .6);
     if (br > 0) {
-      if (onB > .01) { m3Dot(B.dots, bp, br * (1 - .5 * gone), m3A(m3Mix(bg, rc, onB), 1), 0); m3Dot(B.halo, bp, br * 3.4, m3A(rc, .55 * onB), 3); }
+      if (onB > .01) { m3Dot(B.dots, bp, br * (1 - .5 * gone), m3A(m3Mix(bg, rc, onB), 1), 0); m3Dot(B.halo, bp, br * 3, m3A(rc, .6 * onB), 3); }
       // drop line to the floor (the 2D contour picture below)
-      if (v.contours !== false && onB > .01) m3Poly(B.lines, [bp, [bp[0], bp[1], z0]], m3A(m3Mix(bg, rc, .35 * onB)), 1.4, 1, { dash: R * .03 });
-      if (run.lab && I.multi) L.add(bp, run.lab, { c: run.col, dy: -52, op: onB, pri: 3 - r * .1, font: 'mono' });
+      if (fl && onB > .01) m3Poly(B.lines, [bp, [bp[0], bp[1], z0]], m3A(m3Mix(bg, rc, .35 * onB)), 2, 1, { dash: R * .03 });
+      if (run.lab && I.multi) L.add(bp, run.lab, { c: run.col, dy: -64, op: onB, pri: 3 - r * .1, font: 'mono' });
     }
     // the step arrow (main run): grows first, the ball then hops along it
     if (r === 0 && U.moving && U.single) {
       const a = Math.floor(sp.it[r]), A0 = m3SurfPos(I, r, a, lift), B0 = m3SurfPos(I, r, a + 1, lift);
       const g = moSmooth(clamp(praw / .3)), fade = 1 - clamp((praw - .7) / .3);
-      if (fade > 0 && V3.len(V3.sub(B0, A0)) > 1e-3) m3Arrow(B.top, A0, V3.lerp(A0, B0, g), m3A(m3Mix(bg, rc, fade)), 3.4);
+      if (fade > 0 && V3.len(V3.sub(B0, A0)) > 1e-3) m3Arrow(B.top, A0, V3.lerp(A0, B0, g), m3A(m3Mix(bg, rc, fade)), 6);
     }
   });
   // ---- the gradient at the ball: ∇L uphill (coral) and −∇L downhill (amber), in the tangent plane ----
@@ -751,18 +853,18 @@ function m3SurfDraw(X) {
     const t1 = V3.norm([dx, dy, dz]), nrm = V3.norm(V3.cross(t1, [-dy, dx, 0])), t2 = V3.norm(V3.cross(nrm, t1)), hs = R * .32;
     const corner = (a, b) => V3.add(P0, V3.add(V3.mul(t1, a * hs), V3.mul(t2, b * hs)));
     m3Quad(B.glass, corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), m3A(col('v'), .16 * gr));
-    m3Poly(B.lines, [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)], m3A(m3Mix(bg, col('v'), .7 * gr)), 1.6, gr);
-    m3Arrow(B.top, P0, V3.lerp(P0, up, gr), m3A(col('no')), 3.6);
-    m3Arrow(B.top, P0, V3.lerp(P0, dn, gr), m3A(col('hot')), 3.6);
-    L.add(up, '∇L', { c: 'no', dy: -34, op: gr, pri: 4 }); L.add(dn, '−∇L', { c: 'hot', dy: 38, op: gr, pri: 4 });
+    m3Poly(B.lines, [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)], m3A(m3Mix(bg, col('v'), .7 * gr)), 2.6, gr);
+    m3Arrow(B.top, P0, V3.lerp(P0, up, gr), m3A(col('no')), 6.4);
+    m3Arrow(B.top, P0, V3.lerp(P0, dn, gr), m3A(col('hot')), 6.4);
+    L.add(up, '∇L', { c: 'no', dy: -40, op: gr, pri: 4 }); L.add(dn, '−∇L', { c: 'hot', dy: 44, op: gr, pri: 4 });
   }
   void lt; void mut;
 }
 function m3SurfLive(v, I, s, sp, p, c) {
   const moving = s.it.some((x, r) => x !== sp.it[r]); if (!moving) return null;
   const val = r => { const U = m3SurfU(s, sp, c.praw, r), q = m3SurfPos(I, r, U.u, 0); return Math.max(0, I.F.f(I.P, q[0], q[1]) - I.fmin); };
-  if (!I.multi) return `loss = ${m3L(val(0))}\nstep ${s.it[0]}`;
-  return I.runs.map((r, i) => `${r.lab}: ${m3L(val(i))}`).join('\n');
+  if (!I.multi) return `step ${s.it[0]} · loss = ${m3L(val(0))}`;
+  return I.runs.map((r, i) => `${r.lab}: ${m3L(val(i))}`).join(' · ');
 }
 M3_DEFS.surface3d = { init: m3SurfInit, gen: m3SurfGen, apply: m3SurfApply, draw: m3SurfDraw, live: m3SurfLive, key: m3SurfKey, occ: m3SurfOcc,
   facts: (v, I, s) => ({ out: I.runs.map(r => r.out), n: I.runs.map(r => r.n), it: s.it }) };
@@ -777,7 +879,7 @@ function m3Axes(X, Lx, o = {}) {
   for (let i = 0; i < 3; i++) {
     const e = [0, 0, 0]; e[i] = 1;
     const A0 = V3.add(org, V3.mul(e, -Lx * neg)), B0 = V3.add(org, V3.mul(e, Lx));
-    m3Arrow(B.lines, A0, V3.lerp(A0, B0, moSmooth(clamp(a * 1.25))), c, 1.8, null, Lx * .07);
+    m3Arrow(B.lines, A0, V3.lerp(A0, B0, moSmooth(clamp(a * 1.25))), c, 3, null, Lx * .07);
     if (nm[i]) L.add(V3.add(org, V3.mul(e, Lx * 1.13)), nm[i], { c: 'mut', italic: true, op: clamp(a * 1.5 - .5), pri: 1 });
   }
 }
@@ -787,8 +889,8 @@ function m3FloorGrid(X, n, step, z, key, alpha = .2) {
     const c = m3A(m3Mix(bg, col('a'), alpha)), Lg = n * step;
     for (let i = -n; i <= n; i++) {
       const t = i * step, q = clamp(iq * 1.5 - Math.abs(i) / n * .5); if (q <= 0) continue;
-      m3Poly(B.floor, [[t, 0, z], [t, Lg, z]], c, 1.2, q); m3Poly(B.floor, [[t, 0, z], [t, -Lg, z]], c, 1.2, q);
-      m3Poly(B.floor, [[0, t, z], [Lg, t, z]], c, 1.2, q); m3Poly(B.floor, [[0, t, z], [-Lg, t, z]], c, 1.2, q);
+      m3Poly(B.floor, [[t, 0, z], [t, Lg, z]], c, 1.8, q); m3Poly(B.floor, [[t, 0, z], [t, -Lg, z]], c, 1.8, q);
+      m3Poly(B.floor, [[0, t, z], [Lg, t, z]], c, 1.8, q); m3Poly(B.floor, [[0, t, z], [-Lg, t, z]], c, 1.8, q);
     }
   });
 }
@@ -806,7 +908,7 @@ const m3Vec = q => `(${q.map(m3Num).join(', ')})`;
 const M3_VMODES = ['vectors', 'span', 'transform', 'cross', 'project', 'eigen'];
 const M3_VDEF = { vectors: [[2, 1.2, 1.6]], span: [[2, .4, .5], [.3, 1.8, .7], [.6, .5, 2]], cross: [[1.8, .3, 0], [.6, 1.6, 0]], project: [[2.6, .7, .2], [1.1, 1.5, 1.6]], transform: [], eigen: [] };
 const M3_VMAT = { transform: [[1.5, 1, 0], [0, 1, 0], [0, .5, 1.2]], eigen: [[2, 1, 0], [1, 2, 0], [0, 0, .5]] };
-const M3_VCOL = ['a', 'hot', 'ok', 'no', 'v', 'fg'];
+const M3_VCOL = ['a', 'hot', 'ok', 'no', 'v', 'fg'], M3_EIGL = 2.1;
 function m3VecInit(v) {
   const mode = m3e(v.mode, M3_VMODES, v.matrix ? 'transform' : 'vectors');
   let raw = asArr(v.vectors).slice(0, 6); if (!raw.length) raw = M3_VDEF[mode];
@@ -864,7 +966,7 @@ function m3VecGen(v, I) {
       const E = I.eigs;
       D.push({ g: 1, basis: 1, cap: 'a matrix moves almost every arrow off its line', read: rows });
       D.push({ g: 1, eig: 1, basis: 0, cap: E.length > 1 ? `but ${E.length} directions are special` : 'but one direction is special' });
-      D.push({ g: 1, t: 1, long: 1, cap: 'they only stretch: eigenvectors', read: E.map((e, i) => `λ${i + 1} = ${m3Num(e.l)}`).join('\n') });
+      D.push({ g: 1, t: 1, long: 1, cap: 'they only stretch: eigenvectors', read: E.map((e, i) => `λ${i + 1} = ${m3Num(e.l)}`).join(' · ') });
       D.push({ g: 1, cap: 'the stretch factor is the eigenvalue' });
       break; }
     case 'cross':
@@ -883,13 +985,15 @@ function m3VecGen(v, I) {
   return D;
 }
 function m3VecKey(v, I, s) {
-  const Lx = I.Lx, Mt = M3x.lerp(M3x.I(), I.M, s.t), pts = [];
-  for (let i = 0; i < 3; i++) { const e = [0, 0, 0]; e[i] = Lx * 1.13; pts.push(e); const n = [0, 0, 0]; n[i] = -Lx * .7; pts.push(n); }
+  const Lx = I.Lx, Mt = M3x.lerp(M3x.I(), I.M, s.t), pts = [], moved = I.mode === 'transform' || I.mode === 'eigen';
+  // the axes' reach (a tighter frame when a matrix acts: the cube, the arrows and the eigen-lines are the subject)
+  const ax = moved ? .82 : 1.02, an = moved ? .45 : .4;
+  for (let i = 0; i < 3; i++) { const e = [0, 0, 0]; e[i] = Lx * ax; pts.push(e); const n = [0, 0, 0]; n[i] = -Lx * an; pts.push(n); }
   I.vecs.forEach((q, i) => { if (s.on[i]) pts.push(M3x.ap(Mt, q.v)); });
   if (s.cube || s.basis) for (let i = 0; i < 8; i++) pts.push(M3x.ap(Mt, [i & 1, i & 2 ? 1 : 0, i & 4 ? 1 : 0]));
   if (s.cross > 1) pts.push(I.cr);
-  if (s.eig) I.eigs.forEach(e => pts.push(M3x.ap(Mt, V3.mul(e.v, 1.6))));
-  return { az: m3n(v.az, I.mode === 'eigen' ? -14 : -52, -360, 360), el: m3n(v.el, I.mode === 'eigen' ? 24 : 20, -10, 80), pts, sway: 12, mx: .9, my: .88 };
+  if (s.eig) I.eigs.forEach(e => pts.push(M3x.ap(Mt, V3.mul(e.v, M3_EIGL)), V3.mul(e.v, Lx * .95)));
+  return { az: m3n(v.az, I.mode === 'eigen' ? -20 : -52, -360, 360), el: m3n(v.el, I.mode === 'eigen' ? 28 : 26, -10, 80), pts, sway: 12, mx: .92, my: .9 };
 }
 function m3VecDraw(X) {
   const { I, s, sp, p, ia, B, L, col, bg } = X, Lx = I.Lx, V = I.vecs;
@@ -897,35 +1001,36 @@ function m3VecDraw(X) {
   const fade = k => lerp(sp[k] ? 1 : 0, s[k] ? 1 : 0, p);
   const moved = I.mode === 'transform' || I.mode === 'eigen';
   // the floor grid: a still ghost, and (when a matrix acts) the moving grid
-  m3FloorGrid(X, Math.ceil(Lx), 1, 0, 'v', moved ? .1 : .2);
+  m3FloorGrid(X, Math.ceil(Lx * (moved ? 1 : .8)), 1, 0, 'v', moved ? .1 : .2);
   if (moved) {
     const n = Math.ceil(Lx * .75), cg = m3A(m3Mix(bg, col('a'), .5)), cz = m3A(m3Mix(bg, col('a'), .78));
     for (let i = -n; i <= n; i++) {
       const q = clamp(ia * 1.5 - Math.abs(i) / n * .5); if (q <= 0) continue;
-      m3Poly(B.lines, [ap([i, 0, 0]), ap([i, n, 0])], i ? cg : cz, i ? 1.3 : 2, q); m3Poly(B.lines, [ap([i, 0, 0]), ap([i, -n, 0])], i ? cg : cz, i ? 1.3 : 2, q);
-      m3Poly(B.lines, [ap([0, i, 0]), ap([n, i, 0])], i ? cg : cz, i ? 1.3 : 2, q); m3Poly(B.lines, [ap([0, i, 0]), ap([-n, i, 0])], i ? cg : cz, i ? 1.3 : 2, q);
+      m3Poly(B.lines, [ap([i, 0, 0]), ap([i, n, 0])], i ? cg : cz, i ? 2 : 3, q); m3Poly(B.lines, [ap([i, 0, 0]), ap([i, -n, 0])], i ? cg : cz, i ? 2 : 3, q);
+      m3Poly(B.lines, [ap([0, i, 0]), ap([n, i, 0])], i ? cg : cz, i ? 2 : 3, q); m3Poly(B.lines, [ap([0, i, 0]), ap([-n, i, 0])], i ? cg : cz, i ? 2 : 3, q);
     }
     // the vertical lattice lines through the grid's middle rows, so depth moves too
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m3Poly(B.lines, [ap([x, y, -1]), ap([x, y, 2])], m3A(m3Mix(bg, col('a'), .35)), 1.2, ia);
   }
-  m3Axes(X, Lx, { names: asArr(X.v.names).slice(0, 3).map(x => msStr(x, 6)).concat(['x', 'y', 'z']).slice(0, 3) });
+  m3Axes(X, Lx, { neg: moved ? .7 : .4, names: asArr(X.v.names).slice(0, 3).map(x => msStr(x, 6)).concat(['x', 'y', 'z']).slice(0, 3) });
   // basis arrows î ĵ k̂ (green, coral, blue) and the unit cube (amber; its volume is the determinant)
   const fb = fade('basis');
-  if (fb > .01) [['ok', 'î'], ['no', 'ĵ'], ['a', 'k̂']].forEach(([r, nm], i) => { const e = [0, 0, 0]; e[i] = 1; const tip = ap(e); m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fb)), m3A(m3Mix(bg, col(r), fb)), 4); L.add(tip, nm, { c: r, dy: -30, op: fb, pri: 5 }); });
+  if (fb > .01) [['ok', 'î'], ['no', 'ĵ'], ['a', 'k̂']].forEach(([r, nm], i) => { const e = [0, 0, 0]; e[i] = 1; const tip = ap(e); m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fb)), m3A(m3Mix(bg, col(r), fb)), 6.4); L.add(tip, nm, { c: r, dy: -30, op: fb, pri: 5 }); });
   const fc = fade('cube');
   if (fc > .01) {
     const C = i => ap([i & 1, i & 2 ? 1 : 0, i & 4 ? 1 : 0]), hot = col('hot'), gl = m3A(hot, .13 * fc), ed = m3A(m3Mix(bg, hot, .8 * fc));
     for (const f of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]) m3Quad(B.glass, C(f[0]), C(f[1]), C(f[2]), C(f[3]), gl);
-    for (const [a, b] of [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) m3Seg(B.lines, C(a), C(b), ed, 2);
+    for (const [a, b] of [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) m3Seg(B.lines, C(a), C(b), ed, 3.2);
   }
   // eigen-lines: through the origin; an arrow on each only stretches by λ while the matrix acts
   const fe = fade('eig');
   if (fe > .01) I.eigs.forEach((e, i) => {
     const vcol = col('v'), Lq = Lx * 1.05;
-    m3Poly(B.lines, [V3.mul(e.v, -Lq * fe), V3.mul(e.v, Lq * fe)], m3A(m3Mix(bg, vcol, .5 * fe)), 1.8, 1, { dash: Lx * .04 });
-    const base = V3.mul(e.v, 1.6), tip = ap(base);
-    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fe)), m3A(m3Mix(bg, vcol, fe)), 4.2);
-    L.add(tip, `λ${i + 1} = ${m3Num(e.l)}`, { c: 'v', dy: -34, op: fe * clamp(tt * 3), pri: 4, font: 'mono' });
+    m3Poly(B.lines, [V3.mul(e.v, -Lq * fe), V3.mul(e.v, Lq * fe)], m3A(m3Mix(bg, vcol, .55 * fe)), 2.6, 1, { dash: Lx * .04 });
+    const base = V3.mul(e.v, M3_EIGL), tip = ap(base);
+    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fe)), m3A(m3Mix(bg, vcol, fe)), 6.4);
+    // λ at the far end of its own line (the arrows all start at the origin, so their tips can crowd)
+    L.add(V3.mul(e.v, Lq * fe * .97), `λ${i + 1} = ${m3Num(e.l)}`, { c: 'v', dy: -34, op: fe * clamp(tt * 3), pri: 4 - i * .1, font: 'mono' });
   });
   // span: the plane of every a·u + b·v (a translucent sheet with its own grid)
   const fs = fade('span');
@@ -944,7 +1049,7 @@ function m3VecDraw(X) {
     const a = V[0].v, b = V[1].v, ab = V3.add(a, b), hc = col('hot');
     m3Quad(B.glass, [0, 0, 0], V3.mul(a, 1), V3.lerp(a, ab, fx), V3.mul(b, fx), m3A(hc, .2 * fx));
     m3Poly(B.lines, [a, V3.lerp(a, ab, fx)], m3A(m3Mix(bg, hc, .7 * fx)), 1.6, 1, { dash: Lx * .03 }); m3Poly(B.lines, [b, V3.lerp(b, ab, fx)], m3A(m3Mix(bg, hc, .7 * fx)), 1.6, 1, { dash: Lx * .03 });
-    if (fx2 > .01) { const c = I.cr, vc = col('v'); m3Arrow(B.top, [0, 0, 0], V3.mul(c, moSmooth(fx2)), m3A(m3Mix(bg, vc, fx2)), 4.4);
+    if (fx2 > .01) { const c = I.cr, vc = col('v'); m3Arrow(B.top, [0, 0, 0], V3.mul(c, moSmooth(fx2)), m3A(m3Mix(bg, vc, fx2)), 7);
       L.add(c, `${V[0].lab} × ${V[1].lab}`, { c: 'v', dy: -36, op: fx2, pri: 5 });
       // right-angle ticks at the origin
       const e1 = V3.mul(V3.norm(c), Lx * .07), ea = V3.mul(V3.norm(a), Lx * .07), eb = V3.mul(V3.norm(b), Lx * .07), wc = m3A(m3Mix(bg, vc, .8 * fx2));
@@ -956,14 +1061,14 @@ function m3VecDraw(X) {
     const a = V[0].v, b = V[1].v, pr = I.pr, hc = col('hot');
     m3Poly(B.lines, [V3.mul(a, -Lx / Math.max(.1, V3.len(a))), V3.mul(a, Lx * 1.05 / Math.max(.1, V3.len(a)))], m3A(m3Mix(bg, col('mut'), .45 * fp)), 1.4, 1, { dash: Lx * .03 });
     m3Poly(B.lines, [b, V3.lerp(b, pr, moSmooth(fp))], m3A(m3Mix(bg, hc, .85 * fp)), 2.2, 1, { dash: Lx * .025 });
-    if (fp2 > .01) { m3Arrow(B.top, [0, 0, 0], V3.mul(pr, moSmooth(fp2)), m3A(m3Mix(bg, hc, fp2)), 5.2); L.add(V3.mul(pr, .6), 'proj', { c: 'hot', dy: 40, op: fp2, pri: 5, italic: true }); }
+    if (fp2 > .01) { m3Arrow(B.top, [0, 0, 0], V3.mul(pr, moSmooth(fp2)), m3A(m3Mix(bg, hc, fp2)), 7.6); L.add(V3.mul(pr, .6), 'proj', { c: 'hot', dy: 40, op: fp2, pri: 5, italic: true }); }
     const dn = V3.sub(b, pr); if (V3.len(dn) > 1e-3) { const e1 = V3.mul(V3.norm(dn), Lx * .06), e2 = V3.mul(V3.norm(a), -Lx * .06 * Math.sign(V3.dot(a, pr) || 1)); m3Poly(B.lines, [V3.add(pr, e1), V3.add(V3.add(pr, e1), e2), V3.add(pr, e2)], m3A(m3Mix(bg, hc, .7 * fp)), 1.5, 1); }
   }
   // the arrows themselves (with component guides: tip → floor → axis)
   V.forEach((q, i) => {
     const f = lerp(sp.on[i], s.on[i], p) * clamp(ia * 1.5 - .4); if (f <= .01) return;
     const tip = ap(q.v), c = col(q.col);
-    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(f)), m3A(m3Mix(bg, c, f)), 4.6);
+    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(f)), m3A(m3Mix(bg, c, f)), 7);
     m3Dot(B.halo, tip, Lx * .03, m3A(c, .35 * f), 3);
     if (q.lab) L.add(tip, q.lab, { c: q.col, dy: -36, dx: 10, op: f, pri: 6 - i * .1, italic: true });
     const fg = lerp(sp.guide ? 1 : 0, s.guide ? 1 : 0, p) * f * (i === V.length - 1 || I.mode === 'vectors' ? 1 : 0);
@@ -974,7 +1079,7 @@ function m3VecDraw(X) {
     const f = fade('sum') * (s.on[0] && s.on[1] ? 1 : 0);
     if (f > .01) { const a = V[0].v, b = V[1].v, sm = V3.add(a, b), c = col('v');
       m3Poly(B.lines, [a, V3.lerp(a, sm, moSmooth(f))], m3A(m3Mix(bg, col(V[1].col), .6 * f)), 2, 1, { dash: Lx * .03 });
-      m3Arrow(B.top, [0, 0, 0], V3.mul(sm, moSmooth(f)), m3A(m3Mix(bg, c, f)), 4.6); L.add(sm, `${V[0].lab} + ${V[1].lab}`, { c: 'v', dy: -36, op: f, pri: 6 }); }
+      m3Arrow(B.top, [0, 0, 0], V3.mul(sm, moSmooth(f)), m3A(m3Mix(bg, c, f)), 7); L.add(sm, `${V[0].lab} + ${V[1].lab}`, { c: 'v', dy: -36, op: f, pri: 6 }); }
   }
 }
 M3_DEFS.vectors3d = { init: m3VecInit, gen: m3VecGen, apply: m3VecApply, draw: m3VecDraw, key: m3VecKey,
@@ -1017,11 +1122,16 @@ function m3NetInit(v) {
   const dW = W.map((Wl, l) => Wl.map((row, j) => row.map((w, i) => dlt[l + 1][j] * F0.A[l][i])));
   let lr = m3n(v.lr, .5, .01, 5), W1, B1, p1;
   for (let k = 0; k < 6; k++) { W1 = W.map((Wl, l) => Wl.map((row, j) => row.map((w, i) => w - lr * dW[l][j][i]))); B1 = Bv.map((bl, l) => bl.map((b, j) => b - lr * dlt[l + 1][j])); p1 = m3NetFwd(N, W1, B1, x).A[nL - 1]; if ((out > 1 ? p1[tgt] : (tgt ? p1[0] : 1 - p1[0])) > (out > 1 ? pOut[tgt] : (tgt ? pOut[0] : 1 - pOut[0]))) break; lr /= 2; }
-  // positions: layers along x, neurons stacked in z (two staggered columns in depth past 5)
-  const gap = 2.2, pos = Ls.map((n, l) => Array.from({ length: n }, (_, j) => { const two = n > 5, r = two ? Math.floor(j / 2) : j, rows = two ? Math.ceil(n / 2) : n; return [(l - (nL - 1) / 2) * gap, two ? (j % 2 ? .45 : -.45) : 0, ((rows - 1) / 2 - r) * (two ? 1.25 : 1.15) + (two && j % 2 ? -.28 : 0)]; }));
+  // positions. Landscape: layers along x (left → right), neurons stacked in z. Vertical (a tall stage): the signal flows
+  // top → bottom, layers stacked in z, neurons side by side in x. Past 5 neurons a layer folds into two staggered rows in depth.
+  const flow = VERT ? 'down' : 'right', gap = VERT ? clamp(4.2 / Math.max(1, nL - 1), 1.2, 1.7) : 2.2;
+  const pos = Ls.map((n, l) => Array.from({ length: n }, (_, j) => {
+    const two = n > 5, r = two ? Math.floor(j / 2) : j, rows = two ? Math.ceil(n / 2) : n, across = ((rows - 1) / 2 - r) * (two ? (VERT ? 1.7 : 1.25) : (VERT ? 2.1 : 1.15)) + (two && j % 2 ? -.28 : 0), depth = two ? (j % 2 ? .45 : -.45) : 0, along = (l - (nL - 1) / 2) * gap;
+    return flow === 'down' ? [-across, depth, -along] : [along, depth, across];
+  }));
   const labs = (a, n, d) => Array.from({ length: n }, (_, i) => asArr(a)[i] != null ? msStr(asArr(a)[i], 10) : d(i));
   const I = { f: -1, b: 0, hl: -1, upd: 0 };
-  m3Hide(I, 'N', N); m3Hide(I, 'W', W); m3Hide(I, 'B', Bv); m3Hide(I, 'W1', W1); m3Hide(I, 'x', x); m3Hide(I, 'F', F0); m3Hide(I, 'p0', pOut); m3Hide(I, 'p1', p1); m3Hide(I, 'tgt', tgt);
+  m3Hide(I, 'flow', flow); m3Hide(I, 'N', N); m3Hide(I, 'W', W); m3Hide(I, 'B', Bv); m3Hide(I, 'W1', W1); m3Hide(I, 'x', x); m3Hide(I, 'F', F0); m3Hide(I, 'p0', pOut); m3Hide(I, 'p1', p1); m3Hide(I, 'tgt', tgt);
   m3Hide(I, 'loss', loss); m3Hide(I, 'dlt', dlt); m3Hide(I, 'dW', dW); m3Hide(I, 'pos', pos); m3Hide(I, 'lr', lr);
   m3Hide(I, 'inL', labs(v.inputs, Ls[0], i => `x_${i + 1}`)); m3Hide(I, 'outL', labs(v.outputs, Ls[nL - 1], i => `y_${i + 1}`));
   m3Hide(I, 'wmax', Math.max(1e-6, ...W.flat(2).map(Math.abs))); m3Hide(I, 'gmax', Math.max(1e-9, ...dW.flat(2).map(Math.abs)));
@@ -1035,7 +1145,7 @@ function m3NetApply(s, d, i, I) {
   if (d.hl !== undefined) { const a = asArr(d.hl); const l = m3i(a[0], -1, -1, nL - 1); s.hl = Array.isArray(d.hl) && l >= 0 ? l * 16 + m3i(a[1], 0, 0, I.N.Ls[l] - 1) : -1; }
   return s;
 }
-const m3NetProbs = (I, p) => I.outL.map((nm, j) => `${nm} ${msF(p[j], 2)}`).join('\n');
+const m3NetProbs = (I, p) => I.outL.map((nm, j) => `${nm} ${msF(p[j], 2)}`).join(' · ');
 function m3NetGen(v, I) {
   const D = [], { Ls, nL, act } = I.N, mode = m3e(v.mode, ['forward', 'backprop', 'both'], 'both'), F = I.F;
   // the neuron to open up: the most active one in the first hidden layer
@@ -1046,7 +1156,7 @@ function m3NetGen(v, I) {
     D.push({ g: 1, f: 0, cap: 'the input goes in', read: `x = (${I.x.map(q => msG(q, 2)).join(', ')})` });
     for (let l = 1; l < nL; l++) {
       D.push({ g: 1, f: l, long: 1, cap: l === 1 ? `weighted sums, then ${act}` : l === nL - 1 ? 'the last layer gives the answer' : 'and again, layer by layer', read: l === nL - 1 ? m3NetProbs(I, I.p0) : undefined });
-      if (l === 1 && nL > 2) { D.push({ g: 1, hl: [l1, j1], cap: 'one neuron, up close', read: `z = Σ w·x + b = ${msF(zz, 2)}\n${act}(z) = ${msF(aa, 2)}` }); D.push({ hl: -1, cap: 'every neuron does the same' }); }
+      if (l === 1 && nL > 2) { D.push({ g: 1, hl: [l1, j1], cap: 'one neuron, up close', read: `z = ${msF(zz, 2)} → ${act}(z) = ${msF(aa, 2)}` }); D.push({ hl: -1, cap: 'every neuron does the same' }); }
     }
     if (mode === 'forward') D.push({ g: 1, cap: `its guess: ${I.outL[best]}`, read: m3NetProbs(I, I.p0) });
   } else D.push({ f: nL - 1, cap: 'the forward pass made a guess', read: m3NetProbs(I, I.p0) });
@@ -1061,9 +1171,18 @@ function m3NetGen(v, I) {
 }
 function m3NetKey(v, I, s) {
   const pos = I.pos, nL = I.N.nL, pts = [];
-  pos.forEach((L0, l) => L0.forEach(q => { pts.push(V3.add(q, [0, 0, .3]), V3.add(q, [0, 0, -.3])); if (l === 0) pts.push(V3.add(q, [-1.2, 0, 0])); if (l === nL - 1) pts.push(V3.add(q, [1.5, 0, 0])); }));
-  const base = { az: m3n(v.az, -68, -360, 360), el: m3n(v.el, 14, -20, 70), pts, sway: 10, mx: .92, my: .84 };
-  if (s.hl >= 0) { const l = Math.floor(s.hl / 16), j = s.hl % 16, sub = [...pos[l - 1] || [], ...pos[l]].flatMap(q => [V3.add(q, [0, 0, .45]), V3.add(q, [0, 0, -.45]), V3.add(q, [-.6, 0, 0]), V3.add(q, [.6, 0, 0])]); void j; return { ...base, pts: sub, az: base.az + 16, el: base.el + 4, mx: .8, my: .75 }; }
+  const down = I.flow === 'down';
+  // every neuron (with room for its sphere) and its labels: inputs above / left, outputs below / right
+  pos.forEach((L0, l) => L0.forEach(q => {
+    for (const d of [[.36, 0, 0], [-.36, 0, 0], [0, 0, .36], [0, 0, -.36]]) pts.push(V3.add(q, d));
+    if (l === 0) pts.push(V3.add(q, down ? [0, 0, .78] : [-1.2, 0, 0]));
+    if (l === nL - 1) pts.push(...(down ? [V3.add(q, [0, 0, -1.25]), V3.add(q, [.45, 0, -1.25]), V3.add(q, [-.45, 0, -1.25])] : [V3.add(q, [1.5, 0, 0])]));
+  }));
+  const base = { az: m3n(v.az, down ? -80 : -68, -360, 360), el: m3n(v.el, down ? 10 : 14, -20, 70), pts, sway: 9, mx: .93, my: .92 };
+  if (s.hl >= 0) {   // one neuron up close: the camera fills the stage with its layer and the layer feeding it
+    const l = Math.floor(s.hl / 16), sub = [...pos[l - 1] || [], ...pos[l]].flatMap(q => [V3.add(q, [0, 0, .45]), V3.add(q, [0, 0, -.45]), V3.add(q, [-.5, 0, 0]), V3.add(q, [.5, 0, 0])]);
+    return { ...base, pts: sub, az: base.az + 14, el: base.el + 6, mx: .9, my: .86 };
+  }
   return base;
 }
 function m3NetDraw(X) {
@@ -1081,7 +1200,7 @@ function m3NetDraw(X) {
     const Wl = I.W[l], W1 = I.W1[l], g = I.dW[l];
     const into = lit(l + 1), passing = clamp(Ff - l), bk = back(l);
     for (let j = 0; j < Ls[l + 1]; j++) for (let i = 0; i < Ls[l]; i++) {
-      const w = lerp(Wl[j][i], W1[j][i], up), aw = Math.abs(w) / I.wmax, dd = V3.norm(V3.sub(pos[l + 1][j], pos[l][i])), A0 = V3.add(pos[l][i], V3.mul(dd, .26)), B0 = V3.sub(pos[l + 1][j], V3.mul(dd, .28));
+      const w = lerp(Wl[j][i], W1[j][i], up), aw = Math.abs(w) / I.wmax, dd = V3.norm(V3.sub(pos[l + 1][j], pos[l][i])), A0 = V3.add(pos[l][i], V3.mul(dd, .29)), B0 = V3.sub(pos[l + 1][j], V3.mul(dd, .31));
       const sig = Math.abs(w * F.A[l][i]) / Math.max(1e-6, ...Wl.flat().map(Math.abs)) / amax[l];   // how much flows on this edge
       const h1 = hlA(l + 1, j);
       let a = (.16 + .5 * aw) * (1 + .9 * into * clamp(sig)) * (1 - .75 * anyHl * (1 - h1));
@@ -1089,7 +1208,7 @@ function m3NetDraw(X) {
       const gb = Math.abs(g[j][i]) / I.gmax * clamp(bk * 1.5 - .5) * (1 - up * .6);
       if (gb > .01) cc = m3Mix(cc, hot, clamp(gb * 1.2));
       const rev = clamp(ia * 1.6 - .35 - l * .12);
-      if (rev > 0) m3Seg(B.lines, A0, V3.lerp(A0, B0, moSmooth(rev)), m3A(cc), (1 + 2.6 * aw) * (1 + .5 * h1));
+      if (rev > 0) m3Seg(B.lines, A0, V3.lerp(A0, B0, moSmooth(rev)), m3A(cc), (1.6 + 3.6 * aw) * (1 + .5 * h1));
       // forward pulse
       if (passing > 0 && passing < 1 && Ff > sp.f - 1e-6 && s.f > sp.f) { const u = moSmooth(passing), q = V3.lerp(A0, B0, u), st = clamp(sig) * Math.sin(Math.PI * u);
         if (st > .03) { m3Dot(B.halo, q, .32, m3A(blue, .6 * st), 3); m3Dot(B.dots, q, .055 + .04 * clamp(sig), m3A(m3Mix(bg, fg, st)), 0); } }
@@ -1105,7 +1224,7 @@ function m3NetDraw(X) {
     const rev = clamp(ia * 1.8 - .2 - l * .1); if (rev <= 0) return;
     const on = lit(l), act = l === nL - 1 ? pOut[j] : Math.abs(F.A[l][j]) / amax[l], h1 = hlA(l, j);
     const base = m3Mix(bg, fg, .07), body = m3Mix(base, l === nL - 1 ? hot : fg, clamp(on * (.12 + .88 * act)));
-    const r = .24 * moSmooth(rev) * (1 + .15 * h1);
+    const r = .27 * moSmooth(rev) * (1 + .15 * h1);
     m3Dot(B.dots, q, r, m3A(body), 0);
     m3Dot(B.dots, q, r * 1.08, m3A(m3Mix(bg, h1 > .01 ? hot : mut, (.5 + .5 * h1) * (1 - .6 * anyHl * (1 - h1)))), 2, 2.2);
     if (on * act > .05) m3Dot(B.halo, q, r * 2.2, m3A(l === nL - 1 ? hot : fg, .22 * on * act), 3);
@@ -1113,9 +1232,13 @@ function m3NetDraw(X) {
     const rb = clamp(Bf - (nL - 1 - l)), dv = Math.abs(asArr(I.dlt[l])[j] || 0) / dmax[l];
     if (rb > .01) m3Dot(B.dots, q, r * (1.32 + .2 * dv), m3A(m3Mix(bg, hot, rb * (.35 + .65 * dv) * (1 - .7 * up))), 2, 2.6);
     // values beside the neurons: inputs on the left, output probabilities on the right
-    if (l === 0) L.add(q, `${I.inL[j]}`, { dx: -40, anchor: 'end', c: 'mut', italic: true, op: rev * (1 - .6 * anyHl), pri: 2 });
-    if (l === nL - 1) L.add(q, `${I.outL[j]} ${msF(pOut[j], 2)}`, { dx: 40, anchor: 'start', c: j === I.tgt && Bf >= 1 ? 'hot' : 'fg', op: rev * clamp(on * 1.2 - .1 + (s.f < nL - 1 ? 0 : 0)), pri: 3, font: 'mono' });
-    if (h1 > .01) L.add(q, msF(F.A[l][j], 2), { dy: -48, c: 'hot', op: h1, pri: 5, font: 'mono' });
+    const down = I.flow === 'down', oc = j === I.tgt && Bf >= 1 ? 'hot' : 'fg', oo = rev * clamp(on * 1.2 - .1);
+    if (l === 0) L.add(q, `${I.inL[j]}`, down ? { dy: -62, c: 'mut', italic: true, op: rev * (1 - .6 * anyHl), pri: 2 } : { dx: -44, anchor: 'end', c: 'mut', italic: true, op: rev * (1 - .6 * anyHl), pri: 2 });
+    if (l === nL - 1) {
+      if (down) { L.add(q, `${I.outL[j]}`, { dy: 64, c: oc, op: oo, pri: 3, italic: true }); L.add(q, msF(pOut[j], 2), { dy: 122, c: oc, op: oo, pri: 3, font: 'mono' }); }
+      else L.add(q, `${I.outL[j]} ${msF(pOut[j], 2)}`, { dx: 44, anchor: 'start', c: oc, op: oo, pri: 3, font: 'mono' });
+    }
+    if (h1 > .01) L.add(q, msF(F.A[l][j], 2), { dy: -60, c: 'hot', op: h1, pri: 5, font: 'mono' });
   }));
   void praw; void c;
 }
@@ -1215,9 +1338,9 @@ function m3PtsGen(v, I) {
     case 'pca': {
       const f = I.frac;
       D.push({ cap: 'a cloud: three numbers per point', read: `${n} points` });
-      D.push({ g: 1, pc: 1, cap: 'the direction of most spread', read: `PC1: ${m3Pct(f[0])}` });
-      D.push({ g: 1, pc: 2, cap: 'the most spread at right angles', read: `PC1: ${m3Pct(f[0])}\nPC2: ${m3Pct(f[1])}` });
-      D.push({ g: 1, pc: 3, cap: 'what is left is thin', read: `PC1: ${m3Pct(f[0])}\nPC2: ${m3Pct(f[1])}\nPC3: ${m3Pct(f[2])}` });
+      D.push({ g: 1, pc: 1, cap: 'the direction of most spread', read: `PC1 ${m3Pct(f[0])}` });
+      D.push({ g: 1, pc: 2, cap: 'the most spread at right angles', read: `PC1 ${m3Pct(f[0])} · PC2 ${m3Pct(f[1])}` });
+      D.push({ g: 1, pc: 3, cap: 'what is left is thin', read: `PC1 ${m3Pct(f[0])} · PC2 ${m3Pct(f[1])} · PC3 ${m3Pct(f[2])}` });
       D.push({ g: 1, plane: 1, cap: 'keep the top two: a plane' });
       D.push({ g: 1, flat: 1, long: 1, cap: 'project every point onto it' });
       D.push({ g: 1, cap: `two numbers each, ${m3Pct(f[0] + f[1])} of the spread kept`, read: `kept: ${m3Pct(f[0] + f[1])}` });
@@ -1242,11 +1365,15 @@ function m3PtsGen(v, I) {
   return D;
 }
 function m3PtsKey(v, I, s) {
-  const b = I.bb, pts = m3BoxPts([b[0], b[1], I.zf, b[3], b[4], b[5]]);
-  return { az: m3n(v.az, I.mode === 'classify' ? -15 : -50, -360, 360), el: m3n(v.el, I.mode === 'pca' ? 24 : 18, -10, 80), pts, sway: 14, mx: .9, my: .86 };
+  // the frame hugs the points themselves and their floor shadows (not the bounding box, whose corners are empty air)
+  const P = I.P, st = Math.max(1, Math.floor(P.length / 90)), pts = [];
+  for (let i = 0; i < P.length; i += st) pts.push(P[i], [P[i][0], P[i][1], I.zf]);
+  if (I.mode === 'classify' && s.plane) { const w = I.w, m = I.mean, ctr = V3.sub(m, V3.mul(w, V3.dot(w, m) + I.b)), t1 = V3.norm(V3.cross(w, Math.abs(w[2]) < .9 ? [0, 0, 1] : [1, 0, 0])), t2 = V3.cross(w, t1), S0 = I.ext * .42;
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pts.push(V3.add(ctr, V3.add(V3.mul(t1, x * S0), V3.mul(t2, y * S0)))); }
+  return { az: m3n(v.az, I.mode === 'classify' ? -15 : -50, -360, 360), el: m3n(v.el, I.mode === 'pca' ? 26 : 22, -10, 80), pts, sway: 14, mx: .93, my: .9 };
 }
 function m3PtsDraw(X) {
-  const { I, s, sp, p, ia, B, L, col, bg } = X, P = I.P, n = P.length, ext = I.ext, r0 = ext * .021;
+  const { I, s, sp, p, ia, B, L, col, bg } = X, P = I.P, n = P.length, ext = I.ext, r0 = ext * (n > 150 ? .022 : .027);
   const fade = k => lerp(sp[k] ? 1 : 0, s[k] ? 1 : 0, p);
   const b = I.bb, gs = Math.max(.5, Math.round(ext / 6 * 2) / 2), gn = Math.ceil(Math.max(Math.abs(b[0]), Math.abs(b[3]), Math.abs(b[1]), Math.abs(b[4])) / gs) + 1;
   m3FloorGrid(X, gn, gs, I.zf, 'p', .16);
@@ -1269,7 +1396,7 @@ function m3PtsDraw(X) {
       trail[trail.length - 1] = cj; if (trail.length > 1) m3Poly(B.lines, trail, m3A(m3Mix(bg, cc, .55 * on)), 2, 1, { dash: ext * .02 });
       m3Dot(B.dots, cj, r0 * 2.6 * moSmooth(on), m3A(m3Mix(bg, cc, on)), 0); m3Dot(B.dots, cj, r0 * 3.4, m3A(m3Mix(bg, col('fg'), on)), 2, 2.5);
       m3Dot(B.halo, cj, r0 * 8, m3A(cc, .35 * on), 3);
-      if (spoke > .01 && A1) for (let i = 0; i < n; i++) if (A1[i] === j) m3Seg(B.lines, P[i], cj, m3A(m3Mix(bg, cc, .28 * spoke)), 1);
+      if (spoke > .01 && A1) for (let i = 0; i < n; i++) if (A1[i] === j) m3Seg(B.lines, P[i], cj, m3A(m3Mix(bg, cc, .34 * spoke)), 1.6);
       m3Seg(B.lines, [cj[0], cj[1], I.zf], cj, m3A(m3Mix(bg, cc, .25 * on)), 1);
     }
   }
@@ -1284,7 +1411,7 @@ function m3PtsDraw(X) {
       m3Poly(B.lines, [Q(-1, -1), Q(1, -1), Q(1, 1), Q(-1, 1), Q(-1, -1)], m3A(m3Mix(bg, vc, .7 * pl)), 1.8, 1); }
     const shown = lerp(sp.pc, s.pc, p);
     E.forEach((e, k) => { const a = clamp(shown - k); if (a <= .01) return; const Lq = 2 * Math.sqrt(Math.max(1e-6, e.l)) * moSmooth(a), cc = ['ok', 'no', 'hot'][k];
-      m3Arrow(B.top, m, V3.add(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), a)), 4.4); m3Seg(B.lines, m, V3.sub(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), .5 * a)), 2.2);
+      m3Arrow(B.top, m, V3.add(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), a)), 6.6); m3Seg(B.lines, m, V3.sub(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), .5 * a)), 3.2);
       L.add(V3.add(m, V3.mul(e.v, Lq * 1.08)), `PC${k + 1}`, { c: cc, dy: -30, op: a, pri: 5 - k * .1, font: 'mono' }); });
   }
   if (I.mode === 'classify') {
@@ -1295,7 +1422,7 @@ function m3PtsDraw(X) {
     if (pl > .01) { m3Quad(B.glass, Q(-1, -1), Q(1, -1), Q(1, 1), Q(-1, 1), m3A(vc, .13 * pl));
       for (let k = -4; k <= 4; k++) { m3Seg(B.lines, Q(k / 4, -1), Q(k / 4, 1), m3A(m3Mix(bg, vc, .22 * pl)), 1); m3Seg(B.lines, Q(-1, k / 4), Q(1, k / 4), m3A(m3Mix(bg, vc, .22 * pl)), 1); }
       m3Poly(B.lines, [Q(-1, -1), Q(1, -1), Q(1, 1), Q(-1, 1), Q(-1, -1)], m3A(m3Mix(bg, vc, .75 * pl)), 2, 1); }
-    if (nv > .01) { m3Arrow(B.top, ctr, V3.add(ctr, V3.mul(w, ext * .3 * moSmooth(nv))), m3A(m3Mix(bg, vc, nv)), 4.4); L.add(V3.add(ctr, V3.mul(w, ext * .33)), 'w', { c: 'v', italic: true, dy: -30, op: nv, pri: 5 }); }
+    if (nv > .01) { m3Arrow(B.top, ctr, V3.add(ctr, V3.mul(w, ext * .3 * moSmooth(nv))), m3A(m3Mix(bg, vc, nv)), 6.6); L.add(V3.add(ctr, V3.mul(w, ext * .33)), 'w', { c: 'v', italic: true, dy: -30, op: nv, pri: 5 }); }
     if (sd > .01) for (let i = 0; i < n; i++) if (I.pred[i] !== (I.cls[i] ? 1 : 0)) m3Dot(B.dots, P[i], r0 * 2.2, m3A(m3Mix(bg, col('hot'), sd)), 2, 2.5);
     void c0;
   }
@@ -1303,7 +1430,7 @@ function m3PtsDraw(X) {
     const qa = fade('q'), q = I.query, vt = fade('vote'), nnF = lerp(sp.nn, s.nn, p);
     if (qa > .01) {
       const wc = col(M3_PCOL[I.win]), qc = m3Mix(col('fg'), wc, vt);
-      I.order.forEach((i, k) => { const a = clamp(nnF - k); if (a <= .01) return; m3Seg(B.lines, q, V3.lerp(q, P[i], moSmooth(a)), m3A(m3Mix(bg, col(M3_PCOL[I.cls[i]]), .8 * a)), 2.2); m3Dot(B.dots, P[i], r0 * 1.9, m3A(m3Mix(bg, col('fg'), a)), 2, 2.4); });
+      I.order.forEach((i, k) => { const a = clamp(nnF - k); if (a <= .01) return; m3Seg(B.lines, q, V3.lerp(q, P[i], moSmooth(a)), m3A(m3Mix(bg, col(M3_PCOL[I.cls[i]]), .8 * a)), 3.4); m3Dot(B.dots, P[i], r0 * 1.9, m3A(m3Mix(bg, col('fg'), a)), 2, 2.4); });
       const kk = Math.min(I.order.length - 1, Math.max(0, Math.ceil(nnF) - 1)), rad = I.order.length && nnF > .01 ? Math.sqrt(I.order.slice(0, kk + 1).reduce((mx, i) => Math.max(mx, V3.dot(V3.sub(P[i], q), V3.sub(P[i], q))), 0)) : 0;
       if (rad > 0) { m3Dot(B.halo, q, rad * 1.04, m3A(m3Mix(bg, col('mut'), .6), .5 * qa), 2, 1.6); }
       m3Dot(B.dots, q, r0 * 2.3 * moSmooth(qa), m3A(m3Mix(bg, qc, qa)), 0); m3Dot(B.halo, q, r0 * 7, m3A(qc, .45 * qa), 3);
@@ -1322,3 +1449,5 @@ function m3PtsDraw(X) {
 M3_DEFS.points3d = { init: m3PtsInit, gen: m3PtsGen, apply: m3PtsApply, draw: m3PtsDraw, key: m3PtsKey,
   facts: (v, I) => ({ n: I.P.length, ...(I.In ? { spread: I.In, rounds: I.Cs.length - 1 } : {}), ...(I.frac ? { frac: I.frac } : {}), ...(I.acc != null ? { acc: I.acc } : {}), ...(I.votes ? { votes: I.votes, kn: I.kn } : {}) }) };
 S.points3d = m3Mk('points3d', M3_DEFS.points3d);
+// tests: the mathshort text morph on an element of the page's own
+window.__moMorph = el => moTextMorph(el, s => rich(msStr(s, 140)));

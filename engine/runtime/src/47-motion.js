@@ -147,8 +147,22 @@ function moLCS(a, b) {
   while (i < n && j < m) { if (a[i] === b[j]) { pairs.push([i, j]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
   return pairs;
 }
+// Garble-free rules (no two different strings are ever legible on top of each other):
+//   * old words that leave fade out first (fully gone by p = MO_OUT);
+//   * a kept word slides only along a path that crosses nothing still visible: if its path crosses an old word it waits
+//     until that word has faded; if it would cross another kept word it is re-written in place instead (old copy fades,
+//     new copy is written) — the same for a number that moves;
+//   * a new word is written on only once its spot is clear (every old word on it faded, every slide across it passed);
+//   * a number that stays in its slot rolls digit by digit in place: each changed digit scrolls up inside its own
+//     clipped column (old digit out the top, new digit in from below), high digits first.
+const MO_OUT = .3, MO_SLIDE = .55;
+function moDigits(a, b) {   // same shape (sign, integer and decimal lengths): column pairs, else null
+  const sh = x => x.replace(/\d/g, '0');
+  return a.length === b.length && sh(a) === sh(b) ? [...b].map((c, k) => [a[k], c]) : null;
+}
 function moTextMorph(el, fmt = s => rich(s)) {
   let key = null, plan = null;
+  const ovl = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 1 && h > 1 ? w * h / Math.max(1, Math.min(a.w * a.h, b.w * b.h)) : 0; };
   const build = (str, prev) => {
     const NT = moToks(str), OT = moToks(prev), nt = NT.map(x => x.t), ot = OT.map(x => x.t), pairs = moLCS(ot, nt);
     const role = nt.map(() => ({ k: 'new' })), orole = ot.map(() => ({ k: 'old' }));
@@ -161,23 +175,55 @@ function moTextMorph(el, fmt = s => rich(s)) {
         const a = moNumRe.exec(ot[i0 + d]), b = moNumRe.exec(nt[j0 + d]);
         // only plain quantities roll (30° → 60°, 1.852 → 1.369); π/6 → π/3 or x₁ → x₂ are different symbols, not values
         const plain = m => m && /^[(\[=]*$/.test(m[1]) && /^[)\]°%,:;]*$/.test(m[3]);
-        if (plain(a) && plain(b) && a[1] === b[1] && a[3] === b[3] && !/\$/.test(nt[j0 + d])) { role[j0 + d] = { k: 'roll', o: i0 + d, a: a, b: b }; orole[i0 + d] = { k: 'kept' }; }
+        if (plain(a) && plain(b) && a[1] === b[1] && a[3] === b[3] && !/\$/.test(nt[j0 + d])) {
+          const cols = moDigits(a[2], b[2]);
+          if (cols) { role[j0 + d] = { k: 'roll', o: i0 + d, cols, pre: b[1] || '', suf: b[3] || '' }; orole[i0 + d] = { k: 'kept' }; }
+        }
       }
     }
-    const tokHtml = (t, i, cls) => t === '\n' ? '<br>' : `<span class="mo-t ${cls}" data-i="${i}">${fmt(t)}</span>`;
-    const join = (toks, cls) => toks.map((x, i) => (i && x.t !== '\n' ? esc(x.sep) : '') + tokHtml(x.t, i, cls)).join('');
+    const rollHtml = r => esc(r.pre) + r.cols.map(([x, y], c) => x === y ? esc(y) : `<span class="mo-dig" data-c="${c}"><span class="mo-d1">${esc(y)}</span><span class="mo-d0">${esc(x)}</span></span>`).join('') + esc(r.suf);
+    const tokHtml = (t, i, cls, r) => t === '\n' ? '<br>' : `<span class="mo-t ${cls}" data-i="${i}">${r && r.k === 'roll' ? rollHtml(r) : fmt(t)}</span>`;
+    const join = (toks, cls, roles) => toks.map((x, i) => (i && x.t !== '\n' ? esc(x.sep) : '') + tokHtml(x.t, i, cls, roles && roles[i])).join('');
     el.innerHTML = fmt(prev); const oH = el.getBoundingClientRect().height;   // the old text's natural box (deterministic)
-    el.innerHTML = `<span class="mo-now">${join(NT, 'n')}</span><span class="mo-old" aria-hidden="true">${join(OT, 'o')}</span>`;
+    el.innerHTML = `<span class="mo-now">${join(NT, 'n', role)}</span><span class="mo-old" aria-hidden="true">${join(OT, 'o')}</span>`;
     const now = [...el.querySelectorAll('.mo-now > .mo-t')], old = [...el.querySelectorAll('.mo-old > .mo-t')];
-    const ref = el.getBoundingClientRect();
-    const pos = e => { const r = e.getBoundingClientRect(); return [r.left - ref.left, r.top - ref.top]; };
-    // positions by token index (a line break is a token without a span, so element order != token order)
-    const np = [], op = []; now.forEach(e => { np[+e.dataset.i] = pos(e); }); old.forEach(e => { op[+e.dataset.i] = pos(e); });
-    const fresh = role.map((r, j) => r.k === 'new' && nt[j] !== '\n' ? j : -1).filter(j => j >= 0);
+    const ref = el.getBoundingClientRect(), sc = el.offsetWidth ? ref.width / el.offsetWidth || 1 : 1;
+    const box = e => { const r = e.getBoundingClientRect(); return { x: (r.left - ref.left) / sc, y: (r.top - ref.top) / sc, w: r.width / sc, h: r.height / sc }; };
+    // boxes by token index (a line break is a token without a span, so element order != token order)
+    const rn = [], ro = []; now.forEach(e => { rn[+e.dataset.i] = box(e); }); old.forEach(e => { ro[+e.dataset.i] = box(e); });
+    const nowEl = [], oldEl = []; now.forEach(e => { nowEl[+e.dataset.i] = e; }); old.forEach(e => { oldEl[+e.dataset.i] = e; });
+    const U = Array.from({ length: 33 }, (_, k) => k / 32);
+    const isMover = j => (role[j].k === 'keep' || role[j].k === 'roll') && ro[role[j].o] && rn[j];
+    const at = (j, u) => { const a = ro[role[j].o], b = rn[j], e = moSmooth(u); return { x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e), w: Math.max(a.w, b.w), h: Math.max(a.h, b.h) }; };
+    const dist = j => { const a = ro[role[j].o], b = rn[j]; return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); };
+    const unkeep = j => { const i = role[j].o; if (role[j].k === 'roll') { const e = nowEl[j]; e.innerHTML = fmt(nt[j]); } role[j] = { k: 'new' }; orole[i] = { k: 'old' }; };
+    // 1. kept words whose slides would cross (each other, or a kept word that stays) are re-written: the longest slide first
+    let movers = nt.map((_, j) => j).filter(isMover).sort((a, b) => dist(b) - dist(a));
+    for (const j of movers) {
+      if (!isMover(j) || dist(j) < .5) continue;
+      const hit = nt.some((_, m) => m !== j && isMover(m) && U.some(u => ovl(at(j, u), at(m, u)) > .04));
+      if (hit) unkeep(j);
+    }
+    // 2. the slides wait for the old words on any slide's path to fade (all slides keep one clock, so they never catch up
+    //    with each other)
+    const gone = () => ot.map((_, i) => i).filter(i => orole[i].k === 'old' && ro[i]);
+    const wait = nt.some((_, j) => isMover(j) && dist(j) >= .5 && gone().some(i => U.some(u => ovl(at(j, u), ro[i]) > .02))) ? MO_OUT : 0;
+    const s0 = nt.map(() => wait);
+    // 3. new words are written once their spot is clear
+    const fresh = role.map((r, j) => r.k === 'new' && nt[j] !== '\n' && rn[j] ? j : -1).filter(j => j >= 0), ws = [], wd = [];
+    // the new words are written left to right like a hand writing the line (a sweep over ~0.4 of the transition)
+    const nch = fresh.reduce((a, j) => a + nt[j].length, 0) || 1; let before = 0;
+    fresh.forEach((j, q) => {
+      const sweep = .4 * before / nch; before += nt[j].length; void q;
+      let clear = 0;
+      for (const i of gone()) if (ovl(rn[j], ro[i]) > .01) clear = Math.max(clear, MO_OUT + .02);
+      nt.forEach((_, m) => { if (!isMover(m) || dist(m) < .5) return; for (let k = U.length - 1; k >= 0; k--) if (ovl(at(m, U[k]), rn[j]) > .01) { clear = Math.max(clear, s0[m] + U[Math.min(U.length - 1, k + 1)] * MO_SLIDE + .02); break; } });
+      ws[j] = Math.min(.82, Math.max(MO_OUT * .8 + sweep, clear)); wd[j] = clamp(.97 - ws[j], .15, .3);
+    });
     now.forEach(e => { if (role[+e.dataset.i].k === 'new') e.__w = moWriteEl(e); });
     // a line count change must not resize the box (and the diagram beside it) in one frame: its height is tweened
-    const dh = oH - ref.height;
-    return { nt, ot, role, orole, now, old, np, op, fresh, H: ref.height, dh: Math.abs(dh) > .5 ? dh : 0 };
+    const dh = oH - ref.height / sc;
+    return { nt, ot, role, orole, now, old, rn, ro, s0, ws, wd, H: ref.height / sc, dh: Math.abs(dh) > .5 ? dh : 0 };
   };
   // open: a box that appears mid-scene grows open instead of taking its full height at once (off for the opening)
   const set = (str, prev, p, open = false) => {
@@ -197,24 +243,25 @@ function moTextMorph(el, fmt = s => rich(s)) {
     }
     const k = prev + '\u0001' + str;
     if (key !== k) { key = k; el.removeAttribute('style'); plan = build(str, prev); }
-    const e = moSmooth(clamp(p / .85)), fo = moSmooth(clamp(p / .45)), wr = clamp((p - .35) / .65);   // old words mostly gone before new ones are written (no garbled overlap)
-    const nf = plan.fresh.length;
-    if (plan.dh) { el.style.boxSizing = 'border-box'; el.style.height = (plan.H + plan.dh * (1 - e)).toFixed(2) + 'px'; }
+    const fo = moSmooth(clamp(p / MO_OUT));
+    if (plan.dh) { el.style.boxSizing = 'border-box'; el.style.height = (plan.H + plan.dh * (1 - moSmooth(clamp(p / .85)))).toFixed(2) + 'px'; }
     plan.now.forEach(t => {
       const j = +t.dataset.i, r = plan.role[j];
-      if ((r.k === 'keep' || r.k === 'roll') && plan.op[r.o] && plan.np[j]) {
-        const [ox, oy] = plan.op[r.o], [nx, ny] = plan.np[j], dx = (ox - nx) * (1 - e), dy = (oy - ny) * (1 - e);
-        t.style.transform = Math.abs(dx) + Math.abs(dy) > .05 ? `translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px)` : '';
-        if (r.k === 'roll') {
-          const a = +r.a[2].replace('−', '-'), b = +r.b[2].replace('−', '-'), dec = (r.b[2].split('.')[1] || '').length;
-          const v = lerp(a, b, e), s = (r.b[1] || '') + v.toFixed(dec).replace('-', '−') + (r.b[3] || '');
-          const html = fmt(s); if (t.__h !== html) { t.__h = html; t.innerHTML = html; }
+      if (r.k === 'keep' || r.k === 'roll') {
+        const a = plan.ro[r.o], b = plan.rn[j];
+        if (a && b) {
+          const e = moSmooth(clamp((p - (plan.s0[j] || 0)) / MO_SLIDE)), dx = (a.x - b.x) * (1 - e), dy = (a.y - b.y) * (1 - e);
+          t.style.transform = Math.abs(dx) + Math.abs(dy) > .05 ? `translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px)` : '';
         }
-      } else if (t.__w) t.__w(moLag(wr, plan.fresh.indexOf(j), nf, .12));
+        if (r.k === 'roll') t.querySelectorAll('.mo-dig').forEach(d => {
+          const q = moSmooth(clamp((p - .06 - (+d.dataset.c) * .05) / .5));
+          d.children[0].style.transform = `translateY(${((1 - q) * 100).toFixed(2)}%)`; d.children[1].style.transform = `translateY(${(-q * 100).toFixed(2)}%)`;
+        });
+      } else if (t.__w) t.__w(clamp((p - plan.ws[j]) / plan.wd[j]));
     });
     plan.old.forEach(t => {
       if (plan.orole[+t.dataset.i].k === 'kept') { t.style.opacity = '0'; return; }
-      t.style.opacity = String(+(1 - fo).toFixed(3)); t.style.transform = `translateY(${(-.28 * fo).toFixed(3)}em)`;
+      t.style.opacity = String(+(1 - fo).toFixed(3)); t.style.transform = `translateY(${(-.1 * fo).toFixed(3)}em)`;
     });
   };
   set.reset = () => { key = null; plan = null; el.__wr = null; el.removeAttribute('style'); };

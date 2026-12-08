@@ -32,6 +32,7 @@ function s3LookResolve(x, base0) {
   for (const k in S3_LOOK_NUM) if (o[k] != null && o[k] !== '') { const v = +o[k]; if (Number.isFinite(v)) L[k] = clamp(v, S3_LOOK_NUM[k][0], S3_LOOK_NUM[k][1]); }
   if (typeof o.shadow === 'boolean') L.shadow = o.shadow ? 1024 : 0;
   ['scanlines', 'smooth'].forEach(k => { if (o[k] != null) L[k] = !!o[k]; });
+  if (o.outline != null) L.outline = !!o.outline;   // B-BAG: toy/retro looks may keep the ink outline (hull meshes are unlit, so they pass through)
   if (o.texFilter != null) L.texFilter = s3n(o.texFilter) === 'nearest' ? 'nearest' : 'linear';
   if (o.grade != null) { const g = Array.isArray(o.grade) ? o.grade.slice(0, 3).map(v => clamp(s3num(v, 1), .7, 1.3)) : S3_LOOK_GRADES[s3n(o.grade)]; if (g && g.length === 3) L.grade = g; }
   return L;
@@ -42,7 +43,7 @@ function s3LookWorld(Wd) {
   const L = s3LookResolve(own ?? SPEC.look);
   Wd.look = L; Wd.scene.userData.s3W = Wd;
   if (L.family === 'toon') return;
-  Wd.outline = false;
+  Wd.outline = !!L.outline && L.family === 'toy';
   const key = Wd.key;
   if (key) { if (L.shadow > 0) { const n = 1 << Math.round(Math.log2(Math.max(256, L.shadow))); key.shadow.mapSize.set(n, n); if (L.family === 'toy') key.shadow.radius = 5; } else key.castShadow = false; }
   const f = Wd.scene.fog; if (f && L.fog) { f.near *= L.fog; f.far *= Math.max(.5, L.fog * 1.1); }

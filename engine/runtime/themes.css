@@ -867,8 +867,38 @@ code.ic { font-family: var(--font-mono); font-size: .86em; padding: .04em .28em;
 
 /* ===================== math3d (49-math3d.js): the WebGL stage under the shared mathshort layout ===================== */
 .ms-cam > .m3-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* a zoomed camera crops the subject at the stage edge: feather the last 3 % so a cut reads as a soft frame, not a slice */
+.ms-cam > .m3-cv { -webkit-mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent), linear-gradient(180deg, transparent, #000 3%, #000 97%, transparent);
+  -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent, #000 3%, #000 97%, transparent), linear-gradient(180deg, transparent, #000 3%, #000 97%, transparent); mask-composite: intersect; }
 .ms-cam > .m3-lab { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .m3-root .m3-err { position: absolute; left: 6%; right: 6%; top: 40%; text-align: center; font: italic 400 calc(var(--k)*36) / 1.2 var(--ms-serif); color: var(--muted); }
+/* vertical: the 3D stage is the hero. A one-line title band on top (y 112), then the stage, then readout / state / note
+   directly under it, ending at y 1386 — just above the spoken captions (1394–1534). The text boxes under the stage get a
+   fixed height for the whole scene (the tallest step's text, measured at build), so the stage never resizes mid-scene. */
+.ms-vert.m3-root { top: calc(var(--k)*112); bottom: calc(var(--k)*534); gap: calc(var(--k)*8); }
+.ms-vert.m3-root .ms-title { font-size: calc(var(--k)*76); }
+.ms-vert.m3-root .ms-sub { font-size: calc(var(--k)*40); margin-top: calc(var(--k)*4); }
+.ms-vert.m3-root .ms-ts-rule .ms-title, .ms-vert.m3-root.ms-ts-rule .ms-title { padding-bottom: calc(var(--k)*8); }
+.ms-vert.m3-root .ms-head { order: 1; } .ms-vert.m3-root .ms-stage { order: 2; } .ms-vert.m3-root .ms-read { order: 3; }
+.ms-vert.m3-root .ms-state { order: 4; } .ms-vert.m3-root .ms-note { order: 5; margin-top: calc(var(--k)*-4); }
+.m3-root.m3-has-read .ms-read { display: block; min-height: var(--m3-read); }
+.m3-root.m3-has-cap .ms-state { display: block; min-height: var(--m3-cap); }
+.m3-root.m3-has-note .ms-note { display: block; min-height: var(--m3-note); }
+.ms-vert.m3-root .ms-read { font-size: calc(var(--k)*48); line-height: 1.2; }
+.ms-vert.m3-root .ms-state { font-size: calc(var(--k)*56); line-height: 1.12; }
+/* landscape: a wide stage (1300 × 680) under the title band; the readout is a column in the left margin, state + note
+   under the stage */
+.ms-land.m3-root .ms-head { top: calc(var(--k)*28); }
+.ms-land.m3-root .ms-stage { top: calc(var(--k)*160); left: calc(50% - var(--k)*650); width: calc(var(--k)*1300); height: calc(var(--k)*680); }
+.ms-land.m3-root .ms-read { top: calc(var(--k)*200); left: calc(var(--k)*30); right: auto; width: calc(var(--k)*270); text-align: left; font-size: calc(var(--k)*32); }
+.ms-land.m3-root.ms-lay-c .ms-read { text-align: left; }
+.ms-land.m3-root .ms-state { top: calc(var(--k)*852); }
+.ms-land.m3-root .ms-note { top: calc(var(--k)*912); }
+/* digit-by-digit number roll of the text morph (47-motion.js, used by every mathshort type): each changed digit is a
+   clipped column; the old digit scrolls out the top while the new one scrolls in from below */
+.ms-root .mo-dig { display: inline-block; position: relative; clip-path: inset(0 -.15em); }
+.ms-root .mo-dig > .mo-d1 { display: inline-block; }
+.ms-root .mo-dig > .mo-d0 { position: absolute; left: 0; top: 0; }
 
 /* ===================== SHORTS: rig2d, chat, shorts captions, safe zones (bundled after base.css + themes.css) ===================== */
 .rig2d-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

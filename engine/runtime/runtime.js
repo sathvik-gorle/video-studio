@@ -3298,6 +3298,9 @@ const S3_EXPR = {
   laugh: { e: 1, lid: 0, bl: 8, by: .03, m: 'open', ms: 1.2, blush: 1, closed: 1 },
   disgusted: { e: .95, lid: .4, bl: -8, by: 0, ba: .04, m: 'wavy', ms: 1 },
   proud: { e: 1, lid: .3, bl: -4, by: .01, m: 'smile', ms: 1.1, blush: 1 },
+  // B-BAG: the forced smile with tears running ("I'm fine"), and the wide-eyed after-sniff stare
+  pennface: { e: 1.12, lid: 0, bl: 16, by: .03, m: 'grin', ms: 1.3, wh: 1, pup: .42, tears: 1 },
+  wired: { e: 1.28, lid: 0, bl: 10, by: .05, m: 'flat', ms: .9, wh: 1, pup: .3 },
   // duo (S-DUO): one brow up, eyes slid sideways / eyes up and away (gy = gaze up, 0 … 1)
   skeptical: { e: 1, lid: .34, bl: -12, by: -.005, ba: .075, m: 'flat', ms: .7, wh: 1, pup: .55, gx: .55 },
   thinking: { e: 1, lid: .12, bl: 7, by: .015, ba: .045, m: 'wavy', ms: .65, wh: 1, pup: .55, gx: -.55, gy: .8 },
@@ -3592,6 +3595,13 @@ function s3Person(K, def) {
   if (!ps2) K.cham(F, s3dark(skin, .08), .07, .06, .06, 0, -.045, .01);   // nose
   else if (fac) K.mesh(F, s3CastSmoothGeo(T3, 'fnose', () => new T3.ConeGeometry(.5, 1, 3)), mc(s3dark(skin, .1)), .06, .1, .06, 0, -.04, .02, { cast: false, rx: -.35 });
   else K.box(F, s3dark(skin, .12), .05, .09, .04, 0, -.05, .0, { cast: false });
+  // B-BAG "powder nose": white dusting on the nose tip and a little under it (hidden until the director turns it on)
+  const powder = K.grp(F, 0, 0, 0); { const W_ = '#fbfbf8', P_ = { basic: true, cast: false, recv: false };
+    if (!ps2) { K.cham(powder, W_, .1, .05, .074, 0, -.028, .016, P_); K.box(powder, W_, .085, .026, .012, 0, -.086, .04, P_);
+      const hz = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .45, depthWrite: false }); K.mesh(powder, K.G.circ(16), hz, .24, .17, 1, 0, -.05, .046, { cast: false }); }
+    else { K.box(powder, W_, .062, .04, .03, 0, -.07, fac ? .05 : .025, P_); K.box(powder, W_, .045, .016, .01, 0, -.11, fac ? .045 : .03, P_); }
+    [[-.055, -.105], [.05, -.1], [.075, -.06], [-.075, -.05], [.02, -.12], [-.02, .005]].forEach(([px, py], i) => K.box(powder, W_, .02, .02, .006, px, py, (ps2 ? .03 : .048) + i * .001, P_)); }
+  powder.visible = false;
   const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
   const eW = fac ? .075 : ps2 ? .09 : .105, eH = fac ? .085 : ps2 ? .1 : .135, eX = fac ? .105 : ps2 ? .1 : .14, eZ = fac ? .004 : 0, nC = fac ? 6 : 14;
@@ -3642,7 +3652,7 @@ function s3Person(K, def) {
   if (def.glasses) acc.push('glasses');
   if (def.beard) acc.push(typeof def.beard === 'string' ? s3n(def.beard) + (/beard$/.test(s3n(def.beard)) ? '' : s3n(def.beard) === 'full' ? 'beard' : '') : 'beard');
   const R = { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height: 0, style,
-    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
+    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, powder, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
     sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null, fac, fing: fac ? hand.map(h => h.userData.fing) : null };
   acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
   if (typeof s3FaceBuild === 'function') { try { s3FaceBuild(K, R, { skin, hairC, F }); s3FaceCheckHair(K, R); } catch (e) { s3warn('face: ' + (e && e.message || e)); } }   // F-FACE decals
@@ -3778,7 +3788,7 @@ function s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R) {
 const S3_PROP_ALIAS = { fishes: 'fish', salmon: 'fish', tuna: 'fish', cellphone: 'phone', smartphone: 'phone', mobile: 'phone', tea: 'cup', mug: 'cup', drink: 'cup',
   coffee: 'coffee', latte: 'coffee', espresso: 'coffee', coffeecup: 'coffee', takeaway: 'coffee', icedcoffee: 'coffee', americano: 'coffee',
   novel: 'book', notebook: 'book', id: 'card', idcard: 'card', librarycard: 'card', ticket: 'card', bread: 'baguette', loaf: 'baguette', parcel: 'box', package: 'box', crate: 'box', present: 'box', gift: 'box',
-  suitcase: 'briefcase', bag: 'briefcase', handbag: 'briefcase', placard: 'sign', poster: 'sign', computer: 'laptop', macbook: 'laptop', flowers: 'flower', bouquet: 'flower', icecream: 'icecream', cone: 'icecream', paper: 'newspaper', letter: 'newspaper',
+  suitcase: 'briefcase', handbag: 'briefcase', bag: 'bag', paperbag: 'bag', lunchbag: 'bag', baggie: 'bag', sack: 'bag', brownbag: 'bag', bagofbag: 'bag', placard: 'sign', poster: 'sign', computer: 'laptop', macbook: 'laptop', flowers: 'flower', bouquet: 'flower', icecream: 'icecream', cone: 'icecream', paper: 'newspaper', letter: 'newspaper',
   proteinshaker: 'shaker', shake: 'shaker', protein: 'shaker', proteinshake: 'shaker', weight: 'dumbbell', weights: 'dumbbell', dumbell: 'dumbbell', kettlebell: 'dumbbell',
   money: 'cash', bills: 'cash', stackofcash: 'cash', cashstack: 'cash', dollars: 'cash', bankroll: 'cash', moneystack: 'cash', wad: 'cash',
   briefcaseofcash: 'cashcase', moneycase: 'cashcase', cashbriefcase: 'cashcase', briefcasefullofcash: 'cashcase', briefcaseofmoney: 'cashcase',
@@ -3787,7 +3797,7 @@ const S3_PROP_ALIAS = { fishes: 'fish', salmon: 'fish', tuna: 'fish', cellphone:
   none: '', nothing: '', false: '', empty: '', null: '' };
 function s3PropKind(x) { const k = s3n(String(x ?? '').toLowerCase().replace(/^\s*(a|an|the|his|her|my|their|some)\s+/, '')); if (S3_PROP_ALIAS[k] !== undefined) return S3_PROP_ALIAS[k]; if (S3_PROP_KINDS.includes(k)) return k; const s = k.replace(/(es|s)$/, ''); if (S3_PROP_KINDS.includes(s)) return s; if (S3_PROP_ALIAS[s]) return S3_PROP_ALIAS[s]; const hit = S3_PROP_KINDS.find(p => p.length > 2 && k.includes(p)); return hit || k || 'box'; }
 const S3_PROP_KINDS = ['fish', 'phone', 'cup', 'coffee', 'book', 'mindset', 'card', 'umbrella', 'balloon', 'baguette', 'box', 'cashcase', 'briefcase', 'ball', 'flower', 'sign', 'laptop', 'broom', 'icecream', 'banana', 'newspaper', 'trophy', 'carkeys', 'key', 'guitar', 'pizza', 'apple', 'lantern', 'kettle', 'plant',
-  'shaker', 'dumbbell', 'cash', 'mic', 'marker', 'clipboard', 'energy'];
+  'shaker', 'dumbbell', 'cash', 'mic', 'marker', 'clipboard', 'energy', 'bag'];
 const S3_TWO_HANDED = new Set(['box', 'guitar', 'pizza', 'laptop', 'plant', 'trophy', 'cashcase']);
 function s3Prop(K, kind, o = {}) {
   const T3 = K.T3, g = new T3.Group(), k = s3PropKind(kind), pal = K.pal, c = o.color ? s3color(o.color, pal, '#888') : null;
@@ -3819,6 +3829,18 @@ function s3Prop(K, kind, o = {}) {
   else if (k === 'balloon') { K.cyl(g, '#fbf7ef', .006, 1.1, 0, .55, 0, 4, { cast: false }); K.ico(g, c || pal.awn[0], .2, 0, 1.25, 0, { sy: 1.15 }); }
   else if (k === 'baguette') { const m = K.cyl(g, '#d9a35a', .05, .55, 0, 0, .12, 7); m.rotation.x = Math.PI / 2 - .3; }
   else if (k === 'box') { K.cham(g, c || '#c99a62', .42, .34, .36, 0, .02, .16); K.box(g, '#e8d6b0', .43, .05, .37, 0, .1, .16, { cast: false }); }
+  else if (k === 'bag') {   // small paper bag (kraft or white) hanging from the grip by its folded top; "open" child = rolled-back top + glow
+    const col = c || (o.white ? '#f4f1ea' : ((o.seed >>> 0) % 5 === 3 ? '#f4f1ea' : '#c9a172')), dk = s3dark(col, .16);
+    const body = K.grp(g, 0, 0, 0); body.userData.bagBody = 1;
+    K.box(body, col, .17, .2, .11, 0, -.15, 0); K.box(body, dk, .172, .012, .112, 0, -.248, 0, { cast: false });
+    [1, -1].forEach(sd => K.box(body, dk, .006, .19, .05, sd * .086, -.15, 0, { cast: false }));   // side gussets
+    const shut = K.grp(body, 0, 0, 0); shut.userData.bagShut = 1;
+    K.box(shut, s3dark(col, .08), .172, .05, .112, 0, -.03, 0); K.box(shut, dk, .174, .012, .03, 0, -.012, .045, { cast: false }); K.box(shut, col, .172, .03, .02, 0, -.06, .058, { cast: false });
+    const op = K.grp(body, 0, 0, 0); op.userData.bagOpen = 1; op.visible = false;
+    K.box(op, col, .17, .03, .006, 0, -.035, .055, { cast: false, rx: -.5 }); K.box(op, col, .17, .03, .006, 0, -.035, -.055, { cast: false, rx: .5 });
+    K.box(op, '#ffffff', .15, .012, .09, 0, -.055, 0, { basic: true, cast: false });
+    g.userData.bag = { shut, op };
+  }
   else if (k === 'briefcase') { K.cham(g, c || '#6b4430', .36, .26, .1, 0, -.18, 0); K.box(g, '#2b2630', .14, .03, .03, 0, -.03, 0); }
   else if (k === 'ball') { K.ico(g, c || pal.awn[0], .13, 0, 0, .1); }
   else if (k === 'flower') { K.cyl(g, '#5f9e57', .012, .35, 0, .14, .04, 4); K.ico(g, c || '#e98a9a', .08, 0, .34, .04); K.ico(g, '#f6d55c', .035, 0, .34, .1); }
@@ -4007,7 +4029,7 @@ function s3CastLive(Wd, R, t) {
     }
   }
   // small hand fidgets
-  if (!held.R) R.hand[1].rotation.x = .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(4.3 + ph) + ph * 3)), 6) * Math.sin(TAU * t / per(0.3226));
+  R.hand[1].rotation.x = held.R ? 0 : .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(4.3 + ph) + ph * 3)), 6) * Math.sin(TAU * t / per(0.3226));
   R.hand[0].rotation.x = .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(5.1 + ph) + ph * 5)), 6) * Math.sin(TAU * t / per(0.3704));
   // 4. talking: beats on stressed words (nod, brows, an open-hand gesture alternating hands), head bob
   let browUp = 0;
@@ -5165,6 +5187,7 @@ function s3SetF(K, p, kind, x, z, ry = 0, o = {}) {
       s3SetSpray(K, rec, nz, tip.sub(nz).normalize(), spray); (Wd.blowers = Wd.blowers || []).push(rec); g.userData.blower = rec;
       break; }
     case 'pile': case 'heap': case 'snowpile': case 'cashpile': case 'paperpile': case 'foampile': { s3SetPile(K, g, o.pile || o.text || { snowpile: 'snow', cashpile: 'cash', paperpile: 'paper', foampile: 'foam' }[kind] || 'snow', 0, 0, { ...o, y: 0 }); break; }
+    case 'djbooth': case 'decks': case 'turntables': { p.remove(g); return s3SetDJBooth(K, p, x, z, ry, o); }
     case 'banner': {   // wide hanging banner (company photo backdrop): spec text, two poles + top bar
       const bw = o.w || 6, c = o.color || pal.awn[1]; [1, -1].forEach(sd => { K.cyl(g, '#5a5f68', .05, 3.4, sd * (bw / 2 + .1), 1.7, 0, 6); K.cyl(g, '#5a5f68', .25, .05, sd * (bw / 2 + .1), .03, 0, 8); }); K.cyl(g, '#5a5f68', .03, bw + .3, 0, 3.3, 0, 5).rotation.z = Math.PI / 2;
       const cloth = K.grp(g, 0, 3.3, 0); K.box(cloth, c, bw, 1.3, .03, 0, -.68, 0); K.sign(cloth, s3SetTxt(o.text, 'NOVA LABS · TEAM PHOTO', 30), bw - .3, 1.0, 0, -.68, .02, { bg: c, fg: '#ffffff', size: .5 }); s3SetLive(cloth);
@@ -5826,7 +5849,7 @@ S3SET_BUILD.campus = (K, set) => {
 // kinds s3SetF knows (props in the spec reach them through s3Furn)
 const S3SET_KIT_KINDS = new Set(['odesk', 'ochair', 'cabinet', 'whiteboard', 'pingpong', 'snackwall', 'standdesk', 'beanbag', 'squatrack', 'gbench', 'treadmill', 'dbrack', 'punchbag', 'armchair', 'boommic', 'panel', 'onair', 'cafetable', 'stool', 'espresso', 'pastry',
   'nightstand', 'alarm', 'lectern', 'bookshelf', 'readtable', 'booth', 'boardtable', 'teller', 'stanchion', 'vault', 'atm', 'column', 'gateseats', 'recliner', 'lounger', 'umbrella', 'palm', 'cartfood', 'trafficlight', 'streetlamp', 'acunit', 'stall',
-  'printer', 'copier', 'blower', 'cannon', 'snowmachine', 'moneygun', 'confetticannon', 'leafblower', 'pile', 'heap', 'snowpile', 'cashpile', 'paperpile', 'foampile', 'banner'].concat(Object.keys(S3SET_VEH_KINDS)));
+  'djbooth', 'decks', 'turntables', 'printer', 'copier', 'blower', 'cannon', 'snowmachine', 'moneygun', 'confetticannon', 'leafblower', 'pile', 'heap', 'snowpile', 'cashpile', 'paperpile', 'foampile', 'banner'].concat(Object.keys(S3SET_VEH_KINDS)));
 // spray of particles from a nozzle (snow, confetti, cash, leaves, foam): instanced, loop-snapped; on when rec.windows is empty or t is inside one
 function s3SetSpray(K, rec, o, dir, kind) {
   const Wd = K.Wd, T3 = K.T3; if (kind === 'air' || kind === 'none') return;
@@ -5990,6 +6013,142 @@ Object.assign(S3SET_SET_KINDS, { studionight: 'studio_night', nightstudio: 'stud
 S3SET_INTERIOR.add('studio_night');
 
 // handles for tests, debugging and other streams (no spec input reaches these)
+// =====================================================================================================================
+// B-BAG: dj_booth prop and the house_party set (night lawn party in front of a porch-and-columns house)
+// Spec text (sign over the door, banner) goes through s3SetTxt (clamped, control chars and markup stripped) into canvas only.
+// Every animated part is a pure function of time through Wd.per / the beat clock (s3dBeat in 46d when present).
+// =====================================================================================================================
+const S3SET_BEAM_COLS = ['#ff3da8', '#3de0ff', '#a66bff', '#ffcf3d', '#3dff9e', '#ff6b3d'];
+function s3SetBeatOf(Wd, t) { if (typeof s3dBeat === 'function') return s3dBeat(Wd, t); const bp = .5, P = Wd.per(bp), x = t / P, n = Math.floor(x); return { u: x - n, n, on: 1, P }; }
+// a DJ booth: table with a lit front panel (spec text), two decks with spinning platters, a mixer, a laptop, two speaker
+// stacks that pump on the beat, and (o.truss !== false) a light truss with moving-head beams. Built facing +z; the DJ
+// stands at local z = -0.75. Returns the group; only the table is a camera keep-out (never an occluder).
+function s3SetDJBooth(K, p, x, z, ry = 0, o = {}) {
+  const Wd = K.Wd, T3 = K.T3, g = K.grp(p, x, o.y || 0, z, ry), dk = '#1d1b24', met = '#4a4e58';
+  const tb = K.grp(g); K.box(tb, dk, 3.0, .95, .75, 0, .475, 0); K.box(tb, '#2a2733', 3.04, .06, .8, 0, .97, 0);
+  K.box(tb, '#121118', 3.02, .82, .03, 0, .48, .385, { cast: false });
+  K.sign(tb, s3SetTxt(o.text, 'DJ', 18), 2.5, .52, 0, .52, .405, { bg: '#121118', fg: o.fg || '#ffe14d', size: .72, basic: true });
+  s3Bake(K, tb); g.updateMatrixWorld(true); Wd.solids.push(new T3.Box3().setFromObject(tb));
+  const led = K.box(g, '#ff3da8', 3.0, .035, .02, 0, .86, .405, { basic: true, own: true, cast: false }); const led2 = K.box(g, '#3de0ff', 3.0, .035, .02, 0, .14, .405, { basic: true, own: true, cast: false }); s3SetLive(led); s3SetLive(led2);
+  // decks + platters (spinning, with a white marker so the spin reads), mixer between, laptop on a stand
+  const plat = [];
+  [-.68, .68].forEach((dx, i) => {
+    K.box(g, '#2f2c38', .58, .07, .5, dx, 1.035, 0); K.box(g, '#c9ccd2', .07, .02, .12, dx + .22, 1.08, .17, { cast: false });
+    const pg = K.grp(g, dx - .03, 1.075, -.01); s3SetLive(pg);
+    K.cyl(pg, '#8a8f98', .2, .015, 0, 0, 0, 20); K.cyl(pg, '#151419', .19, .014, 0, .012, 0, 20, { cast: false }); K.cyl(pg, i ? '#ff3da8' : '#3de0ff', .065, .016, 0, .014, 0, 14, { cast: false }); K.box(pg, '#fbf7ef', .02, .006, .12, 0, .024, .1, { cast: false });
+    s3SetLive(pg); plat.push(pg);
+  });
+  K.box(g, '#24222c', .42, .09, .46, 0, 1.04, 0); for (let i = 0; i < 6; i++) K.cyl(g, '#c9ccd2', .022, .03, -.12 + (i % 3) * .12, 1.1, -.12 + Math.floor(i / 3) * .1, 6, { cast: false }); [-.1, 0, .1].forEach(fx => K.box(g, '#e8e4d8', .025, .02, .06, fx, 1.095, .13, { cast: false }));
+  const lp = K.grp(g, 1.22, 1.0, -.05); K.box(lp, met, .06, .18, .06, 0, .09, 0); K.box(lp, '#b8bcc4', .36, .02, .25, 0, .19, 0); const scr = K.grp(lp, 0, .2, .12); scr.rotation.x = .35; K.box(scr, '#b8bcc4', .36, .24, .015, 0, .12, 0); K.box(scr, '#6fd0ff', .32, .2, .004, 0, .12, -.01, { basic: true, cast: false });
+  // speaker stacks with pumping cones
+  const cones = [];
+  [-1, 1].forEach(sd => {
+    const sx = sd * 2.0, sp = K.grp(g, sx, 0, .1); K.cham(sp, '#1a1920', .78, 1.05, .66, 0, .525, 0); K.cham(sp, '#1a1920', .62, .72, .56, 0, 1.42, 0);
+    [[.5, .27], [1.5, .12], [1.25, .16]].forEach(([y, r], k) => { const cg = K.grp(sp, 0, y, k ? .285 : .335); s3SetLive(cg); K.mesh(cg, K.G.circ(18), '#3a3944', r * 2, r * 2, 1, 0, 0, 0, { cast: false }); K.mesh(cg, K.G.circ(14), '#0e0d12', r * 1.2, r * 1.2, 1, 0, 0, .004, { cast: false }); K.mesh(cg, K.G.circ(10), '#5a5966', r * .5, r * .5, 1, 0, 0, .008, { cast: false }); cones.push(cg); });
+    s3Bake(K, sp);
+  });
+  // light truss + moving heads + beams
+  const beams = [];
+  if (o.truss !== false) {
+    const tr = K.grp(g, 0, 0, -1.05); [-1.75, 1.75].forEach(tx => { K.box(tr, met, .14, 3.4, .14, tx, 1.7, 0); K.box(tr, met, .5, .05, .5, tx, .025, 0); });
+    K.box(tr, met, 3.64, .14, .14, 0, 3.4, 0); K.box(tr, met, 3.64, .05, .05, 0, 3.26, .08); s3Bake(K, tr);
+    const n = Math.round(clamp(s3num(o.beams, 5), 4, 6));
+    for (let i = 0; i < n; i++) {
+      const hx = -1.4 + 2.8 * i / (n - 1), hd = K.grp(g, hx, 3.18, -1.05); K.box(hd, '#2b2a33', .16, .12, .16, 0, .06, 0); s3SetLive(hd);
+      const aim = K.grp(hd, 0, -.04, 0); s3SetLive(aim); K.cyl(aim, '#2b2a33', .07, .16, 0, -.08, 0, 8);
+      const geo = new T3.ConeGeometry(.42, 7, 16, 1, true); geo.translate(0, -3.5, 0);
+      const bm = new T3.MeshBasicMaterial({ color: new T3.Color(S3SET_BEAM_COLS[i % S3SET_BEAM_COLS.length]), transparent: true, opacity: .16, depthWrite: false, blending: T3.AdditiveBlending, side: T3.DoubleSide, fog: false });
+      const beam = new T3.Mesh(geo, bm); beam.userData.live = 1; beam.castShadow = false; beam.receiveShadow = false; beam.renderOrder = 4; aim.add(beam);
+      const lens = K.sph(aim, '#ffffff', .05, 0, -.17, 0, { basic: true, own: true, cast: false });
+      beams.push({ hd, aim, bm, lens, i, n });
+    }
+  }
+  const amb = s3SetAmb(Wd) > 0;
+  Wd.anims.push(t => {
+    const b = s3SetBeatOf(Wd, t), on = amb ? b.on : 0, kick = on * Math.pow(1 - b.u, 3), bar = Math.floor(b.n / 4);
+    plat.forEach((pg, i) => { pg.rotation.y = on ? -TAU * s3SetU(Wd, t, 1.8, i * .37) : 0; });
+    cones.forEach(cg => { const s = 1 + .07 * kick; cg.scale.set(s, s, 1); });
+    led.material.color.set(S3SET_BEAM_COLS[(bar + 0) % S3SET_BEAM_COLS.length]); led2.material.color.set(S3SET_BEAM_COLS[(bar + 2) % S3SET_BEAM_COLS.length]);
+    beams.forEach(B => {
+      const k = B.i - (B.n - 1) / 2, sweep = Math.sin(TAU * (b.n % 8 + b.u) / 8 + B.i * .9);
+      B.hd.rotation.y = on ? .45 * sweep + k * .12 : k * .12; B.aim.rotation.x = -(.62 + .22 * Math.sin(TAU * (b.n % 4 + b.u) / 4 + B.i)) ;
+      B.aim.rotation.z = k * .14;
+      const col = S3SET_BEAM_COLS[(B.i + bar) % S3SET_BEAM_COLS.length]; B.bm.color.set(col); B.bm.opacity = on ? .1 + .12 * kick + .04 : .03; B.lens.material.color.set(on ? col : '#3a3a44');
+    });
+  });
+  return g;
+}
+S3SET_BUILD.house_party = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, T3 = K.T3;
+  Wd.bpm = clamp(s3num(set.bpm, 120), 80, 160); Wd.crowdStandK = .9;
+  const S = s3SetOutdoor(K, set, { ground: '#3d5f3a' });
+  // the house: brick front, white trim, two floors of lit windows, a porch with four columns, the sign over the door, a banner
+  const brick = '#7a3e33', trim = '#f2efe6', hg = K.grp(sc, 0, 0, -11.5);
+  K.box(hg, brick, 15, 7.4, 7, 0, 3.7, 0); K.box(hg, trim, 15.4, .3, 7.4, 0, 7.45, 0); K.box(hg, '#3a3440', 14.6, 1.6, 5.4, 0, 8.3, 0); K.box(hg, '#3a3440', 12.4, .8, 3.6, 0, 9.4, 0);
+  for (let y = .5; y < 7.2; y += .42) K.box(hg, s3dark(brick, .12), 15.02, .025, .02, 0, y, 3.505, { cast: false });
+  const winC = ['#ffd27a', '#ff7ac0', '#ffd27a', '#8fd8ff', '#ffd27a', '#c9a0ff'];
+  [[-5.6, 1.9], [5.6, 1.9], [-5.6, 5.3], [-2.4, 5.3], [2.4, 5.3], [5.6, 5.3]].forEach(([wx, wy], i) => { K.box(hg, trim, 1.5, 1.9, .08, wx, wy, 3.52, { cast: false }); K.box(hg, winC[i % winC.length], 1.26, 1.66, .06, wx, wy, 3.56, { basic: true, cast: false }); K.box(hg, trim, .06, 1.66, .04, wx, wy, 3.6, { cast: false }); K.box(hg, trim, 1.26, .06, .04, wx, wy + .2, 3.6, { cast: false }); });
+  K.box(hg, '#1f3a2e', 1.3, 2.4, .08, 0, .5 + 1.2, 3.54); K.box(hg, trim, 1.6, 2.6, .05, 0, .5 + 1.25, 3.51, { cast: false }); K.sph(hg, '#d9b35a', .05, .45, 1.6, 3.62, { cast: false }); K.box(hg, '#ffe7b0', .9, .3, .05, 0, 3.15, 3.55, { basic: true, cast: false });
+  s3Bake(K, hg); s3Reg(Wd, hg, { core: { cx: 0, cz: -11.5, hx: 7.5, hz: 3.5 } });
+  const pg = K.grp(sc, 0, 0, 0);
+  K.box(pg, '#d9d2c2', 9.4, .5, 2.4, 0, .25, -6.8); K.box(pg, s3dark('#d9d2c2', .15), 9.4, .04, 2.4, 0, .51, -6.8, { cast: false });
+  [0, 1].forEach(i => K.box(pg, '#cfc8b8', 3, .17, .4, 0, .085 + i * .17 - .0, -5.45 + i * -.0 - i * .35 + .0));
+  [-3.9, -1.35, 1.35, 3.9].forEach(cx => { K.cyl(pg, trim, .17, 3.15, cx, .5 + 1.575, -5.85, 12); K.box(pg, trim, .44, .16, .44, cx, .58, -5.85); K.box(pg, trim, .44, .16, .44, cx, 3.6, -5.85); });
+  K.box(pg, trim, 9.8, .5, 2.9, 0, 3.92, -6.75); K.box(pg, '#3a3440', 10, .12, 3.0, 0, 4.22, -6.75);
+  for (let i = 0; i < 9; i++) if (Math.abs(-4 + i) > 1.4) K.box(pg, trim, .05, .7, .05, -4.3 + i * 1.07, .85, -5.75, { cast: false });
+  K.box(pg, trim, 3.2, .06, .06, -2.9, 1.2, -5.75, { cast: false }); K.box(pg, trim, 3.2, .06, .06, 2.9, 1.2, -5.75, { cast: false });
+  s3Bake(K, pg); s3Reg(Wd, pg, { occ: false });
+  K.sign(sc, txt('sign', 'THE HOUSE', 14), 3.6, .78, 0, 3.92, -5.28, { bg: trim, fg: '#1d1b24', size: .82, basic: true });
+  const bnr = K.grp(sc, 0, 6.4, -7.92); s3SetLive(bnr);
+  K.box(bnr, '#f4f1ea', 5.6, 1.15, .03, 0, -.6, 0, { basic: true, cast: false }); K.sign(bnr, txt('banner', 'PARTY TONIGHT', 22), 5.3, .95, 0, -.6, .02, { bg: '#f4f1ea', fg: '#c0213a', size: .62, basic: true });
+  Wd.anims.push(t => { bnr.rotation.x = .035 * s3SetAmb(Wd) * s3SetSin(Wd, t, 3.1); });
+  // the DJ booth on the lawn facing the dance floor
+  const bz = -3.4; s3SetDJBooth(K, sc, 0, bz, 0, { text: txt('banner', txt('dj', 'DJ', 18), 18) });
+  // a low white haze hanging over the booth (soft sprites, slow drift; set.haze: 0 turns it off)
+  if (typeof s3dPuffTex === 'function' && s3num(set.haze, 1) > 0) { const tx = s3dPuffTex(T3), hz = [];
+    for (let i = 0; i < 9; i++) { const r = rng(s3hash('hz' + i)), m = s3dSoftQuad(T3, tx, .1 + .06 * r()); const b0 = [(r() - .5) * 4.4, 2.1 + r() * 1.2, bz - .6 + r() * 1.6], s0 = 1.6 + r() * 1.4; m.scale.set(s0 * 1.5, s0, 1); m.renderOrder = 3; sc.add(m); hz.push({ m, b0, ph: r() }); }
+    Wd.anims.push(t => { hz.forEach(H => { const u = s3SetU(Wd, t, 14, H.ph); H.m.position.set(H.b0[0] + .5 * Math.sin(TAU * u), H.b0[1] + .15 * Math.sin(TAU * u * 2 + 1), H.b0[2]); }); }); }
+  // light-up dance floor (tiles flash on the beat), string lights, drinks table with cups, neighbours' dark houses, trees, fence
+  const tiles = [], fx0 = -3, fz0 = -1.6, NX = 6, NZ = 5;
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) { const m = K.box(sc, '#2a2a36', .96, .04, .96, fx0 + i + .5, .02, fz0 + j + .5, { basic: true, own: true, cast: false }); s3SetLive(m); tiles.push({ m, i, j }); }
+  const lights = K.grp(sc), strands = [[[-7.5, -5.2], [7.5, -1.2]], [[7.5, -1.2], [-7.5, 2.6]], [[-7.5, 2.6], [7.5, 6]], [[-6.8, -7.7], [6.8, -7.7]]];
+  const bulb = ['#ffe2a8', '#ffe2a8', '#ff9ad0', '#ffe2a8', '#9ad8ff'];
+  strands.forEach(([a, b], si) => { const h0 = si === 3 ? 4.6 : 3.9, n = 26; for (let k = 0; k <= n; k++) { const u = k / n, y = h0 - .55 * Math.sin(Math.PI * u); K.sph(lights, bulb[(k + si) % bulb.length], .055, lerp(a[0], b[0], u), y, lerp(a[1], b[1], u), { basic: true, cast: false }); if (k < n) { const u2 = (k + .5) / n, L = Math.hypot(b[0] - a[0], b[1] - a[1]) / n; const w = K.box(lights, '#141318', L, .012, .012, lerp(a[0], b[0], u2), h0 - .55 * Math.sin(Math.PI * u2) + .04, lerp(a[1], b[1], u2), { cast: false }); w.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); } } });
+  [[-7.5, -5.2], [7.5, -1.2], [-7.5, 2.6], [7.5, 6]].forEach(([px, pz]) => K.cyl(lights, '#3a3440', .06, 4, px, 2, pz, 6));
+  s3Bake(K, lights);
+  const tbl = K.grp(sc, -5.4, 0, -1.4, .3); K.box(tbl, '#e9e4d8', 1.9, .05, .75, 0, .74, 0); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(tbl, '#5a5f68', .04, .72, .04, a * .88, .36, b * .32));
+  for (let i = 0; i < 12; i++) K.cyl(tbl, i % 5 === 4 ? '#f2efe6' : '#d23a3a', .045, .12, -.75 + (i % 6) * .3, .82, -.15 + Math.floor(i / 6) * .28, 8);
+  K.cham(tbl, '#2f6fb3', .6, .4, .4, .55, .2, .6); s3Bake(K, tbl); s3Reg(Wd, tbl, { occ: false });
+  for (let i = 0; i < 14; i++) { const r = rng(s3hash('cup' + i)); K.cyl(sc, '#d23a3a', .045, .12, (r() - .5) * 13, .06, -4 + r() * 10, 8, { cast: false }); }
+  [[-13, -10, '#4a4f63'], [13, -10, '#55505e']].forEach(([hx, hz, col], i) => { const o2 = s3House(K, { w: 7, d: 6, floors: 2, wall: col, roof: '#2b2a33', door: '#2b2a33', seed: s3hash('nb' + i) }); o2.g.position.set(hx, 0, hz); o2.g.rotation.y = i ? -.25 : .25; sc.add(o2.g); s3Bake(K, o2.g); s3Reg(Wd, o2.g); });
+  [[-10, 4], [10, 5], [-11, -3], [11, -4], [-7, 9], [7, 10]].forEach(([tx, tz]) => s3Tree(K, sc, tx, tz, { kind: 'round' }));
+  for (let x = -12; x <= 12; x += .5) K.box(S, '#e9e4d8', .08, .9, .06, x, .45, 11.5); K.box(S, '#e9e4d8', 24, .06, .06, 0, .8, 11.5);
+  s3Bake(K, S);
+  Wd.groundY = (x2, z2) => (Math.abs(x2) < 4.7 && z2 < -5.6 && z2 > -8) ? .5 : (x2 > fx0 && x2 < fx0 + NX && z2 > fz0 && z2 < fz0 + NZ) ? .04 : 0;
+  // lights: low cool moonlight, warm porch, a warm face key at the booth, pulsing magenta/cyan washes, a soft front fill
+  Wd.hemi.color.set('#8f86c8'); Wd.hemi.groundColor.set('#3a2a40'); Wd.key.intensity *= .7;
+  const L = (col, i, d, x2, y2, z2) => { const l = new T3.PointLight(new T3.Color(col), i, d, 1.6); l.position.set(x2, y2, z2); sc.add(l); return l; };
+  L('#ffd6a0', 9, 11, 0, 3.4, -5.2); L('#ffe0c0', 7, 6, .8, 2.4, bz + 1.6);
+  const wm = L('#ff4fb0', 14, 13, -5, 3.4, 1.8), wc = L('#3fd8ff', 14, 13, 5, 3.4, 1.8); L('#fff1e0', 9, 14, 0, 2.8, 6.5);
+  Wd.anims.push(t => {
+    const b = s3SetBeatOf(Wd, t), on = s3SetAmb(Wd) > 0 ? b.on : 0, kick = on * Math.pow(1 - b.u, 2.4), bar = Math.floor(b.n / 4);
+    wm.intensity = 10 + 8 * kick; wc.intensity = 10 + 8 * on * Math.pow(1 - frac(b.u + .5), 2.4);
+    tiles.forEach(T => { const h = s3hash(`${T.i},${T.j},${b.n}`) % 7; T.m.material.color.set(on && h < 2 ? S3SET_BEAM_COLS[(T.i + T.j + bar) % S3SET_BEAM_COLS.length] : (T.i + T.j) % 2 ? '#2a2a36' : '#34303f'); if (on && h < 2) T.m.material.color.multiplyScalar(.45 + .55 * (1 - b.u)); });
+  });
+  // places
+  P('booth', [0, bz - .75], 0, { aliases: ['dj', 'djbooth', 'decks', 'turntables', 'stage', 'speakers'], view: 0, r: 2.6 });
+  const floor = P('dance floor', [0, .9], Math.PI, { aliases: ['dancefloor', 'floor', 'crowd', 'everyone', 'party', 'dance'], view: 0, r: 4 });
+  P('porch', [2.4, -6.7], 0, { aliases: ['frontporch', 'steps', 'house', 'frat', 'fratHouse', 'columns'], view: 0, r: 3, y: .5 });
+  P('door', [0, -7.5], 0, { aliases: ['frontdoor', 'entrance', 'inside'], view: 0, r: 2, y: .5 });
+  P('lawn edge', [5.8, 3.6], -2.2, { aliases: ['lawnedge', 'edge', 'lawn', 'yard', 'grass', 'outside', 'side'], view: -.6, r: 3 });
+  P('drinks', [-5.0, -.6], Math.PI + .3, { aliases: ['table', 'cups', 'drinkstable', 'beerpong', 'cooler'], view: -.3, r: 2 });
+  // dancers face the booth: rings on the floor, a corridor kept clear in front of the decks
+  const spots = []; for (let k = 0; k < 26; k++) { const ring = k < 9 ? 1 : k < 18 ? 2 : 3, a = ((k % 9) / 9 - .5) * (ring === 1 ? 2.2 : 2.6) + (ring === 2 ? .17 : 0), d = 1.1 + ring * 1.05; const px = Math.sin(a) * d * 1.25, pz = bz + 1.2 + Math.cos(a) * d; if (Math.abs(px) < .7 && pz < bz + 2.6) continue; spots.push([px, pz, Math.atan2(-px, bz - pz)]); }
+  stand(floor, spots);
+  return { home: [0, 2.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6.5, 6.5], zs: [5.2, 5.6] } };
+};
+Object.assign(S3SET_SET_KINDS, { houseparty: 'house_party', frat: 'house_party', frathouse: 'house_party', fratparty: 'house_party', party: 'house_party', lawnparty: 'house_party', partyhouse: 'house_party', djparty: 'house_party' });
+
 window.__s3sets = { kinds: () => Object.keys(S3SET_BUILD), drive: s3SetVehicleDrive, seat: s3SetVehicleSeat, find: s3SetFindVehicle, pileGrow: s3SetPileGrow, blowerSet: s3SetBlowerSet };
 
 // ---------- scene3d direction: verbs → per-character tracks, poses blended by time, crowd with a rule, shot planner, camera ----------
@@ -6094,6 +6253,13 @@ const S3_VERBS = {
   group_photo: 'groupphoto teamphoto photo photos picture',
   palms: 'palms openpalms openhands explainhands',   // duo (S-DUO): open-palm explaining beat
   count_fingers: 'countfingers countonfingers fingercount tally',
+  // party / handoff kit (B-BAG): a real hand-over, a DJ at the decks, a paper bag opened (a soft puff), everyone holding still
+  give: 'give gives hand hands handover handsover handto pass passes',
+  dj: 'dj djs djing deejay deejays mix mixes scratch scratches spinrecords',
+  open_bag: 'openbag opensbag open opens unroll unrolls peek_in peekin peeksin',
+  still: 'still freeze freezes halt halts stop stops stopdancing hold_still holdstill',
+  sniff: 'sniff sniffs sniffing snort snorts snorting',
+  sneeze: 'sneeze sneezes achoo',
 };
 // verbs a small local model can use without care (catalog.json "robust_verbs" mirrors the shorts ones)
 const S3_ROBUST_SHORTS = ['flex', 'lift', 'laptop', 'present', 'pitch', 'handshake', 'high_five', 'count_money', 'throw_money', 'check_watch', 'take_call', 'selfie', 'slam', 'sprint', 'trip', 'faint', 'facepalm', 'point_at_camera', 'walk_and_talk', 'freeze_frame'];
@@ -6111,7 +6277,7 @@ const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 
   eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
   flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
   take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
-  palms: 2.2, count_fingers: 2.8, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
+  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -6292,7 +6458,7 @@ function s3Crowd(Wd, cv) {
     spots.push({ p: [-2.3, -6.5], face: Math.PI / 2 + .2, act: 'talk' }, { p: [-1.2, -6.6], face: -Math.PI / 2 - .2, act: 'talk2' }, { p: [2.8, -12.2], face: .6, act: 'look' });
     const seats = Wd.seats.filter(s => s.place === 'plaza' || s.place === 'bus_stop');
     let k = 0;
-    const nSit = Math.min(seats.length, Math.round(n * .15)), nStand = Math.min(spots.length, Math.round(n * .35)), nWalk = n - nSit - nStand;
+    const nSit = Math.min(seats.length, Math.round(n * .15)), nStand = Math.min(spots.length, Math.round(n * clamp(s3num(cv && cv.stand, Wd.crowdStandK ?? .35), 0, 1))), nWalk = n - nSit - nStand;
     for (let i = 0; i < nStand; i++) { const sp = spots[i]; const c = mkExtra(k++); c.x0 = sp.p[0]; c.z0 = sp.p[1]; c.yaw0 = sp.face; c.activity = sp.act; }
     for (let i = 0; i < nSit; i++) { const st = seats[(i * 3) % seats.length]; if (st.taken) continue; st.taken = true; const c = mkExtra(k++); c.x0 = st.p[0]; c.z0 = st.p[1]; c.yaw0 = st.yaw; c.post.push({ t: -1e9, kind: 'sit', seat: st, d: 0 }); c.activity = r() < .5 ? 'read' : 'idle'; }
     // walkers: two sidewalk loops (round the block, crossing at the far crosswalks), opposite directions, evenly spaced
@@ -6468,7 +6634,7 @@ function s3Compile(Wd) {
     const verb = s3Verb(a.do) || (a.do == null && a.expr ? 'react' : a.do == null && a.text ? 'bubble' : null);
     if (!verb) { if (a.do != null) s3warn(`unknown verb "${String(a.do).slice(0, 30)}" → gesture`); }
     const v = verb || 'gesture';
-    if (v === 'sticker' || (v === 'bubble' && !a.who)) { Wd.stickers.push({ t0: a.t0 ?? a.def, dur: s3num(a.dur, v === 'bubble' ? 2.2 : 1.5), text: String(a.text ?? a.to ?? a.item ?? '!'), who: a.who ? s3WhoList(Wd, a.who, null)[0] : null, style: s3n(a.style || (a.who ? 'pop' : /later|hour|minute|day|week|year|ago|meanwhile/i.test(String(a.text)) ? 'card' : 'pop')), color: a.color }); return; }
+    if (v === 'sticker' || (v === 'bubble' && !a.who)) { Wd.stickers.push({ t0: a.t0 ?? a.def, dur: s3num(a.dur, v === 'bubble' ? 2.2 : 1.5), text: String(a.text ?? a.to ?? a.item ?? '!'), who: a.who ? s3WhoList(Wd, a.who, null)[0] : null, style: s3n(a.style || (a.who ? 'pop' : /later|hour|minute|day|week|year|ago|meanwhile/i.test(String(a.text)) ? 'card' : 'pop')), color: a.color, tone: a.tone != null ? s3DuoTone(a.tone, a.text) : undefined }); return; }
     let whos = s3WhoList(Wd, a.who, Wd.hero);
     if (['group_photo', 'freeze_frame', 'letterbox', 'mission_start', 'slowmo'].includes(v)) whos = whos.filter(c => !c.extra).slice(0, 1).concat(whos.length && whos.every(c => c.extra) ? whos.slice(0, 1) : []).slice(0, 1);   // world-level beats run once
     whos.forEach((c, wi) => {
@@ -6487,6 +6653,9 @@ function s3Compile(Wd) {
   try { s3dBusiness(Wd); s3dCrowdReact(Wd); } catch (e) { console.error(e); s3warn('background business failed: ' + e.message); }
   srt();
   Wd.chars.forEach(c => c.layers.sort((a, b) => (b.biz ? 1 : 0) - (a.biz ? 1 : 0) || a.t0 - b.t0));   // business first, scripted layers blend over it
+  try { s3dSniffPlan(Wd); } catch (e) { console.error(e); s3warn('sniff plan failed: ' + e.message); }
+  Wd.anims.push(t => Wd.chars.forEach(c => { if (c._bagG) { s3dBagPose(Wd, c, c._bagG, t); c._bagG = null; } }));   // after the live layers, before the puffs
+  try { s3dPuffInstall(Wd); } catch (e) { console.error(e); s3warn('bag puffs failed: ' + e.message); }
 }
 function s3LastMoveEnd(c) { return c.moves.length ? c.moves[c.moves.length - 1].t0 + c.moves[c.moves.length - 1].T : -1e9; }
 function s3PostAt(c, t) { let p = null; for (const k of c.post) { if (k.t > t) break; p = k; } return p; }
@@ -6739,6 +6908,12 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'spray': return s3dSpray(Wd, c, a, t0, tg, a.dur != null ? dur : 3);
     case 'pile': { const at = tg ? (tg.c ? { p: [0, 0], c: tg.c } : { p: tg.p.slice() }) : (() => { const q = s3PosAt(c, t0); return { p: [q.x + Math.sin(q.yaw) * 1.5, q.z + Math.cos(q.yaw) * 1.5] }; })(); s3dPile(Wd, at, { what: a.what || a.item, size: a.size, t0: a.instant || a.dur === 0 ? -1e9 : t0, dur: a.dur != null ? dur : 2.5, name: a.name }); return t0; }
     case 'group_photo': return s3dGroupPhoto(Wd, a, t0, tg, a.dur != null ? dur : 3);
+    case 'give': return s3dGive(Wd, c, a, t0, tg, dur);
+    case 'dj': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: 'dj', pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (!c.expr.some(e => e.t <= t0 && e.t + e.d > t0)) c.expr.push({ t: t0, name: 'happy', d: Math.min(t1 - t0, 1e6) }); return Math.min(t1, t0 + 1.5); }
+    case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
+    case 'sniff': { s3dSniff(c, t0, a.big ? 1 : 0, s3PropKind(a.item || '') === 'bag'); return t0 + .9; }
+    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'still': { (c.stills = c.stills || []).push({ a: t0, b: t0 + dur }); if (!c.extra || !(Wd.hush || []).some(w => Math.abs(w.a - t0) < .05)) (Wd.hush = Wd.hush || []).push({ a: t0, b: t0 + dur }); return t0 + .1; }
   }
   return null;
 }
@@ -6894,6 +7069,17 @@ function s3dGest(q, c, l, u, osc, t, Wd) {
     case 'hips': { const p = sst(u / .4); armP(q, 1, -8 * p, 38 * p + 7, 95 * p, 30 * p); armP(q, -1, -8 * p, 38 * p + 7, 95 * p, 30 * p); q[Q.spz] += 3 * Math.sin(TAU * u / 3); q[Q.nky] += 9 * Math.sin(TAU * u / 2.8); return true; }
     case 'spray': { const jit = 2 * Math.sin(TAU * 9 * u); armP(q, 1, 72 + jit, 14, 30, -18); armP(q, -1, 66 + jit, 10, 22, -10); q[Q.spx] += 8; q[Q.hy] -= .04; legP(q, 1, 18, 5, 14, -6); return true; }
     case 'drive': armP(q, 1, 62, 12, 55, -10); armP(q, -1, 62, 12, 55, -10); q[Q.nky] += 6 * Math.sin(TAU * u / 3.1); return true;
+    case 'sniff': { const p = Math.sin(Math.PI * clamp(u / .9)), bag = l.bag;
+      if (bag) { armP(q, -1, 40 + 50 * p, 10, 70 + 55 * p, -24 * p); q[Q.nkx] += 22 * p; q[Q.nky] -= 10 * p; q[Q.spx] += 5 * p; }
+      else { armP(q, 1, 30 + 70 * p, 12, 80 + 60 * p, -30 * p); q[Q.nkx] -= 6 * p; }
+      const sh = u > .55 && u < .95 ? Math.sin(TAU * 14 * u) * (1 - (u - .55) / .4) : 0; q[Q.nkz] += 5 * sh; q[Q.bry] += 2.5 * sh; q[Q.by] += .015 * Math.max(0, Math.sin(Math.PI * clamp((u - .3) / .25))); return true; }
+    case 'sneeze': { const a1 = sst(u / .5), b1 = u > .55 ? sst((u - .55) / .1) * (1 - sst((u - .9) / .5)) : 0; q[Q.nkx] += -22 * a1 * (1 - b1) + 30 * b1; q[Q.spx] += -8 * a1 * (1 - b1) + 18 * b1; armP(q, 1, 40 * a1, 20, 60, -10); q[Q.by] += .03 * b1; return true; }
+    case 'give': case 'take': { const D = Math.max(.6, l.t1 - l.t0), p = sst(u / .35) * (1 - sst((u - D + .3) / .3)); armP(q, -1, 72 * p, 8, 22 + 20 * (1 - p), -6 * p); q[Q.spx] += 5 * p; q[Q.nkx] += 4 * p; return true; }
+    case 'open_bag': { const p = sst(u / .3); armP(q, -1, 62 * p, 8, 58 * p, -10 * p); armP(q, 1, 50 * p, 10, 70 * p, -18 * p); q[Q.nkx] += 14 * p; q[Q.spx] += 4 * p; return true; }
+    case 'dj': { const b = s3dBeat(Wd, t), bob = b.on * Math.pow(Math.sin(Math.PI * b.u), 2), bar = Math.floor(b.n / 8) % 2;
+      armP(q, 1, 52, 12, 62 + 6 * Math.sin(TAU * b.u), -16); q[Q.spx] += 7;   // left hand on the deck (a little scratch)
+      if (bar === 0 || !b.on) armP(q, -1, 18, 150 - 14 * bob, 22, 0); else armP(q, -1, 40, 120 - 30 * bob, 70, -10);   // right hand up (pumping)
+      q[Q.nkx] += 9 * bob - 2; q[Q.nkz] += 7; q[Q.by] -= .03 * bob; q[Q.hy] -= .02 * bob; q[Q.spz] += 3 * Math.sin(TAU * (b.n % 2 + b.u) / 2); return true; }
   }
   return false;
 }
@@ -7143,7 +7329,7 @@ function s3PersonPose(Wd, c, t) {
   armP(S3_TMP, 1, 0, 7, 10); q[Q.lsx] += 2.5 * br; q[Q.rsx] -= 2.5 * br;
   const ps = s3PosAt(c, t);
   // extras' place activity
-  if (c.activity && !ps.mv) { let k = c.activity === 'talk2' ? 'talk' : c.activity; if (k === 'talk') { const sp = Math.floor(t / Wd.per(2.6)) % 2 === (c.activity === 'talk2' ? 1 : 0); if (!sp) k = 'nod'; } if (k !== 'idle' && k !== 'look') { S3_TMP.set(q); s3GestPose(S3_TMP, c, { kind: k }, t + ph * 10, t, Wd); for (let i = 0; i < NQ; i++) q[i] = S3_TMP[i]; } }
+  if (c.activity && !ps.mv) { let k = c.activity === 'talk2' ? 'talk' : c.activity; if (k === 'talk') { const sp = Math.floor(t / Wd.per(2.6)) % 2 === (c.activity === 'talk2' ? 1 : 0); if (!sp) k = 'nod'; } if (k !== 'idle' && k !== 'look') { S3_TMP.set(q); s3GestPose(S3_TMP, c, { kind: k }, t + ph * 10, t, Wd); const ka = 1 - s3dStillW(c, t); for (let i = 0; i < NQ; i++) q[i] = lerp(q[i], S3_TMP[i], ka); } }
   // locomotion
   const w = (c.walker && !(c.walkEnd != null && t >= c.walkEnd)) ? 1 : (ps.gait === 'drive' ? 0 : sst(ps.mv * 1.4));
   if (w > 0.001 && (ps.m || c.walker)) { const g = ps.gait || 'walk', G = S3_GAIT[g] || S3_GAIT.walk; s3Gait(q, c, g, frac(ps.d / Math.max(.1, !ps.m ? G.C * (B.legT + B.legS) / .58 * R.sc : ps.m.C) + ph), w, B); }
@@ -7177,7 +7363,7 @@ function s3PersonPose(Wd, c, t) {
     const e = l.pre && t >= l.t0 && t <= l.t1 - .3 ? 1 : S3_ENV(t, l.t0, l.t1, l.kind === 'jump' || l.kind === 'spin' ? .01 : .22, l.kind === 'jump' || l.kind === 'spin' ? .01 : .3);
     if (e <= 0) continue;
     S3_TMP.set(q); s3GestPose(S3_TMP, c, l, t - l.t0, t, Wd);
-    const ew = l.pri < 0 && (ps.mv > .1) ? e * .0 : e;
+    const ew = (l.pri < 0 && (ps.mv > .1) ? e * .0 : e) * (l.kind === 'talk' || !c.stills ? 1 : 1 - s3dStillW(c, t));
     for (let i = 0; i < NQ; i++) q[i] = lerp(q[i], S3_TMP[i], ew);
   }
   // look-at (head first, then a little body)
@@ -7195,7 +7381,8 @@ function s3PersonPose(Wd, c, t) {
 }
 function s3Held(c, t) {
   const h = { R: null, both: null, head: null };
-  for (const p of c.props) { if (p.t > t) break; if (p.tmp != null && t > p.tmp) { if (h[p.slot] === p.item) h[p.slot] = null; continue; } h[p.slot] = p.item; if (p.slot === 'both' && p.item) h.R = null; if (p.slot === 'R' && p.item) h.both = null; }
+  for (const p of c.props) { if (p.t > t) break; if (p.tmp != null && t > p.tmp) continue;   // an expired temporary item: whatever was held before is back
+ h[p.slot] = p.item; if (p.slot === 'both' && p.item) h.R = null; if (p.slot === 'R' && p.item) h.both = null; }
   return h;
 }
 function s3ApplyPerson(Wd, c, t, cam) {
@@ -7222,6 +7409,8 @@ function s3ApplyPerson(Wd, c, t, cam) {
     if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1 }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
   };
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
+  c._bagG = held.R === 'bag' && R.held.R ? R.held.R.g : null;   // posed after every limb is set (Wd.anims), so a seek never sees last frame's arm
+  if (R.face && R.face.powder) R.face.powder.visible = s3dPowder(c, t);
   show('both', R.spine, held.both, g => { g.position.set(0, R.B.torH * .45, R.B.torD / 2 + .1); g.rotation.set(0, 0, 0); });
   show('head', R.head, held.head, g => { g.position.set(0, R.B.head[1] / 2 + .02, 0); if (s3PropKind(held.head) === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.z = 0; g.position.x = -.3; } });
   // face
@@ -7673,7 +7862,8 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (P_.up && aspect < 1) ty += P_.up * fh;
   if (persons.length && P_.mw && aspect >= 1 && sh.type !== 'aftermath') ty = Math.max(hh * P_.ty, hh * .9 - .16 * fh);
   if (sh.type === 'iso' && Wd.room && !sh.explicitSubj) { cx = 0; cz = 0; cy = aspect < 1 ? .9 : 0; }
-  tgt.set(cx, cy + (sh.type === 'iso' ? .6 : sh.type === 'insert' ? .9 : ty), cz);
+  tgt.set(cx, cy + (sh.type === 'iso' ? .6 : sh.type === 'insert' ? (persons.length ? hh * .5 : .9) : ty), cz);
+  if (sh.type === 'insert' && persons.length) { const qi = s3PosAt(persons[0].c, tw); tgt.x += Math.sin(qi.yaw) * .3; tgt.z += Math.cos(qi.yaw) * .3; }
   // facing used for the azimuth: the main person's yaw at the start of the shot (stable through the shot)
   const main = persons[0] ? persons[0].c : null;
   if (main) { const q0 = s3PosAt(main, sh.t0 + .3), qm = s3PosAt(main, (sh.t0 + sh.t1) / 2); anchorYaw = q0.yaw; if (qm.mv > .2 || q0.mv > .2) { const q1 = s3PosAt(main, Math.max(sh.t0, sh.t1 - .3)); const dx = q1.x - q0.x, dz = q1.z - q0.z; if (Math.hypot(dx, dz) > .5) anchorYaw = Math.atan2(dx, dz) + sh.side * 12 * D2R; } if (persons.length > 1) { const pa = s3SmPos(persons[0].c, sh.t0 + .3), pb = s3SmPos(persons[1].c, sh.t0 + .3); anchorYaw = Math.atan2(pb.x - pa.x, pb.z - pa.z) + Math.PI / 2 * (sh.side > 0 ? 1 : -1);   // (frozen at the shot start: a pair walking past each other must not flip the lens)
@@ -8028,7 +8218,7 @@ S.scene3d = (root, v, sc, ctx) => {
     if (subjC.size && cp.sh.type !== 'wide') {
       const th = Math.tan(cam.fov * D2R / 2), sub = [...subjC].map(c => { const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .7, r.z).project(cam); return { x: vtmp.x * aspect, y: vtmp.y, d, rr: (c.rig.height * .3) / (d * th) }; });
       Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .55, r.z).project(cam); const ex = vtmp.x * aspect, ey = vtmp.y, er = (c.rig.height * .42) / (d * th);
-        if (sub.some(q => d < q.d - .3 && (Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr || (d < 4.5 && Math.abs(vtmp.x) > .62)))) c.rig.root.visible = false; });   // also: half-in-frame foreground clutter
+        if (sub.some(q => d < q.d - .3 && (Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr || (d < 4.5 && Math.abs(vtmp.x) > .62) || (cp.sh.type !== 'full' && Math.abs(vtmp.x) < 1.25 && vtmp.y > -1.4 && vtmp.y < 1.3 && vtmp.z < 1)))) c.rig.root.visible = false; });   // B-BAG: no extra in front of a subject in a non-wide shot   // also: half-in-frame foreground clutter
     }
     // shadows follow the framing (texel-snapped so they never shimmer)
     const key = Wd.key, sr = clamp(cp.fh * 1.25 + 4, 6, 34), tg = cp.tgt;
@@ -8278,7 +8468,7 @@ function s3DuoPlan(Wd, s, prevShots) {
 function s3DuoStickerEl(ov, x) {
   const el = h('div', 's3-duo-stk', ov, ''); el.textContent = x.text;   // spec text only ever reaches the page as text
   const [bg, fg] = S3_DUO_TONES[x.tone] || S3_DUO_TONES.fact, u = UNIT, px = v => (v * u).toFixed(1) + 'px';
-  el.style.cssText = `position:absolute;left:0;top:0;opacity:0;white-space:nowrap;background:${bg};color:${fg};font:900 ${px(78)}/1 var(--font-ui,'Avenir Next','Helvetica Neue',sans-serif);letter-spacing:.02em;text-transform:uppercase;` +
+  el.style.cssText = `position:absolute;left:0;top:0;opacity:0;white-space:nowrap;background:${bg};color:${fg};font:900 ${px(x.text.length > 13 ? Math.max(50, 78 * 13 / x.text.length) : 78)}/1 var(--font-ui,'Avenir Next','Helvetica Neue',sans-serif);letter-spacing:.02em;text-transform:uppercase;` +
     `padding:${px(18)} ${px(34)} ${px(20)};border:${px(7)} solid #1b1820;border-radius:${px(26)};box-shadow:0 ${px(10)} 0 #1b1820;transform-origin:50% 60%;will-change:transform`;
   return { x, el, rot: (s3hash(x.text + x.t0) % 2 ? 1 : -1) * (5 + s3hash(x.text) % 4) };
 }
@@ -8305,6 +8495,121 @@ function s3DuoStickerAt(Wd, x, el, rot, t, pin, vis, camAt, aspect, memo) {
 window.__s3 = S3;
 // read-only debug handles for tests and QA tools (no state changes)
 window.__s3d = { subjPt: (c, t) => s3dSubjPt(c, t), posAt: (c, t) => s3PosAt(c, t), postAt: (c, t) => s3PostAt(c, t) };
+
+
+// ---------- B-BAG: hand-overs, the DJ beat clock, paper bags (upright, open state) and soft round puffs ----------
+// beat clock: a pure function of time (loop-safe); "hush" windows (still verb) stop the music-driven motion
+function s3dBeat(Wd, t) {
+  const bp = 60 / clamp(s3num(Wd.bpm, 120), 60, 180), P = Wd.per ? Wd.per(bp) : bp, x = t / P, n = Math.floor(x);
+  let on = 1; for (const w of (Wd.hush || [])) if (t >= w.a && t < w.b) { on = 0; break; }
+  return { u: x - n, n, on, P };
+}
+function s3dStillW(c, t) { let w = 0; for (const s of (c.stills || [])) w = Math.max(w, sst((t - s.a) / .12) * (1 - sst((t - s.b) / .3))); return w; }
+// give: walk over if far, face each other, the item travels from the giver's hand to the taker's at the midpoint
+function s3dGive(Wd, c, a, t0, tg, dur) {
+  const item = s3PropKind(a.item || (c.props.length ? c.props[c.props.length - 1].item : null) || 'bag') || 'bag', slot = S3_TWO_HANDED.has(item) ? 'both' : 'R';
+  const h = s3Held(c, t0); if (h[slot] !== item) c.props.push({ t: t0 - .01, slot, item });
+  if (!tg || !tg.c) { s3Face(c, t0, tg); c.layers.push({ t0, t1: t0 + dur, kind: 'give', tg }); return t0 + dur; }
+  let t = t0; const q = s3PosAt(c, t), p = s3PosAt(tg.c, t);
+  if (Math.hypot(p.x - q.x, p.z - q.z) > 1.35) t = s3Move(Wd, c, {}, t, 'walk', { p: [p.x, p.z], c: tg.c });
+  const q2 = s3PosAt(c, t), p2 = s3PosAt(tg.c, t);
+  c.yawK.push({ t, yaw: Math.atan2(p2.x - q2.x, p2.z - q2.z), d: .3 }); tg.c.yawK.push({ t, yaw: Math.atan2(q2.x - p2.x, q2.z - p2.z), d: .3 });
+  const mid = t + Math.min(dur * .55, 1.2);
+  c.layers.push({ t0: t, t1: mid + .35, kind: 'give', tg }); tg.c.layers.push({ t0: t + .25, t1: mid + .5, kind: 'take', tg: { c, p: [q2.x, q2.z] }, partner: true });
+  c.props.push({ t: mid, slot, item: null }); tg.c.props.push({ t: mid, slot, item });
+  s3dEvent(Wd, c, 'handshake', t);
+  return t + dur;
+}
+// a held paper bag hangs upright from the grip whatever the arm does; its top unrolls while "open_bag" runs
+const S3D_BAGV = {};
+function s3dBagPose(Wd, c, g, t) {
+  const T3 = Wd.T3, V = S3D_BAGV.q || (S3D_BAGV.q = { a: new T3.Quaternion(), b: new T3.Quaternion(), e: new T3.Euler() });
+  const par = g.parent; if (!par) return;
+  par.updateWorldMatrix(true, false); par.getWorldQuaternion(V.a);
+  const ry = c.rig.root.rotation.y + .25; V.e.set(0, ry, 0); V.b.setFromEuler(V.e);
+  g.quaternion.copy(V.a.invert()).multiply(V.b); g.position.set(0, -.02, .02);
+  const bd = g.userData.bag; if (!bd) return;
+  let open = false; for (const w of (c.bagOpen || [])) if (t >= w.a && t < w.b) { open = true; break; }
+  bd.shut.visible = !open; bd.op.visible = open;
+}
+// soft round puffs (sprites with a radial falloff): bursts from open bags, and small periodic ones from extras holding a bag
+function s3dPuffTex(T3) {
+  if (S3.puffTex) return S3.puffTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.75)'); gr.addColorStop(.8, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const tx = new T3.CanvasTexture(cv); if (T3.SRGBColorSpace) tx.colorSpace = T3.SRGBColorSpace; S3.puffTex = tx; return tx;
+}
+// a camera-facing soft quad (the vendored three has no Sprite): the world matrix is rebuilt facing the lens just before drawing
+function s3dSoftQuad(T3, tex, op) {
+  const geo = S3.puffGeo || (S3.puffGeo = new T3.PlaneGeometry(1, 1));
+  const m = new T3.Mesh(geo, new T3.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: op, color: new T3.Color('#ffffff'), fog: false }));
+  m.castShadow = false; m.receiveShadow = false; m.userData.live = 1; m.userData.soft = 1;
+  m.onBeforeRender = (r, sc, cam) => { m.matrixWorld.compose(m.position, cam.quaternion, m.scale); };
+  return m;
+}
+function s3dPuffInstall(Wd) {
+  const T3 = Wd.T3, holders = Wd.chars.filter(c => c.kind === 'person' && c.puffs && c.puffs.length); if (!holders.length) return;
+  const tex = s3dPuffTex(T3), v = new T3.Vector3(), N = 12, LIFE = 1.5;
+  holders.forEach(c => {
+    c.puffs.sort((a, b) => a.t0 - b.t0);
+    const sp = []; for (let i = 0; i < N; i++) { const m = s3dSoftQuad(T3, tex, 0); m.visible = false; m.renderOrder = 5; Wd.scene.add(m); sp.push(m); }
+    Wd.anims.push(t => {
+      const g = c.rig.held && c.rig.held.R && c.rig.held.R.key === 'R:bag' ? c.rig.held.R.g : null;
+      let t0 = null, n = 0, big = 0, head = 0;
+      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + LIFE * (1 + (b.big || 0) * .5) + .1 * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; }
+      if (t0 == null || !c.rig.root.visible || (!head && !(g && g.visible))) { sp.forEach(m => { m.visible = false; }); return; }
+      const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = LIFE * (1 + big * .5);
+      if (head) { c.rig.head.getWorldPosition(v); v.x += fx * .35; v.z += fz * .35; v.y -= .05; } else g.getWorldPosition(v);
+      sp.forEach((m, i) => {
+        const te = t0 + i * (head ? .03 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }
+        const hsh = s3hash(c.name + ':' + i + ':' + t0.toFixed(2)), jx = ((hsh % 101) / 100 - .5), jz = (((hsh >> 7) % 101) / 100 - .5), k = u / LF;
+        m.visible = true;
+        if (head) { const out = (.4 + 1.5 * E.outCubic(Math.min(1, k * 2.2))) * (.6 + .5 * ((hsh >> 9) % 10) / 10), sp2 = jx * 2.6; m.position.set(v.x + fx * out - fz * sp2 * E.outCubic(Math.min(1, k * 2)), v.y + (((hsh >> 3) % 100) / 100 - .3) * 1.1 * E.outCubic(Math.min(1, k * 2)) + .7 * k, v.z + fz * out + fx * sp2 * E.outCubic(Math.min(1, k * 2))); const s2 = (.55 + 2.3 * E.outCubic(Math.min(1, k * 2.4))) * (.8 + .4 * ((hsh >> 5) % 10) / 10); m.scale.set(s2, s2, s2); m.material.opacity = .95 * sst(u / .05) * Math.pow(1 - k, .75); return; }
+        m.position.set(v.x + fx * (.05 + .16 * k) + jx * .22 * k - fz * jx * .05, v.y + .02 + .34 * E.outCubic(k) * sc, v.z + fz * (.05 + .16 * k) + jz * .22 * k + fx * jx * .05);
+        const s2 = (.07 + .26 * E.outCubic(Math.min(1, k * 1.6))) * sc * (.85 + .3 * ((hsh >> 3) % 10) / 10); m.scale.set(s2, s2, s2);
+        m.material.opacity = .82 * sst(u / .07) * Math.pow(1 - k, 1.4);
+      });
+    });
+  });
+}
+// powder nose: cast "powder": true | {"from": seconds into the world} ; every extra carrying a bag by the crowd rule
+function s3dPowder(c, t) { const p = c.powder; if (!p) return false; if (p === true) return true; return t >= (p.from ?? -1e9) && t < (p.to ?? 1e9); }
+// one sniff: a quick head tilt to the bag (or a knuckle swipe when the hands are busy), a small puff, wide eyes, a tiny shiver
+function s3dSniff(c, t0, big, withBag) {
+  if (withBag && s3Held(c, t0).R !== 'bag') { c.props.push({ t: t0 - .05, slot: 'R', item: 'bag', tmp: t0 + 1.0 }); c.props.sort((a, b) => a.t - b.t); }
+  const h = s3Held(c, t0), bag = h.R === 'bag';
+  c.layers.push({ t0, t1: t0 + .9, kind: 'sniff', bag });
+  if (bag) (c.puffs = c.puffs || []).push({ t0: t0 + .28, n: big ? 5 : 3, big: big ? .3 : 0 });
+  c.expr.push({ t: t0 + .4, name: 'wired', d: .8 });
+}
+// background sniffing: bag carriers sniff on their own rhythm (on the beat at a party); cast with "fidget": [sniff, check_watch, sip]
+// cycle through them; never over a scripted gesture or a still window
+function s3dSniffPlan(Wd) {
+  const sc = Wd.chain.scenes, A = sc[0].a, B = sc[sc.length - 1].b;
+  Wd.chars.forEach(c => {
+    if (c.kind !== 'person') return;
+    const d = c.def || {};
+    if (d.powder != null && d.powder !== false) c.powder = d.powder === true || typeof d.powder !== 'object' ? true : { from: A + s3num(d.powder.from, -1e9) };
+    if (c.extra && c.rule && Wd.rule && Wd.rule.carry === 'bag') c.powder = true;
+    const fid = asArr(d.fidget ?? (d.sniffs ? 'sniff' : null)).map(x => s3Verb(x) || s3n(x)).filter(Boolean);
+    const auto = c.extra && c.powder && c.props.some(p => p.item === 'bag');
+    if (!fid.length && !auto) return;
+    let P = auto ? 4.6 + (s3hash('sn' + c.name) % 30) / 10 : clamp(s3num(d.every, 3.2), 1.5, 12);
+    if (Wd.bpm) { const bp = 60 / Wd.bpm; P = Math.max(4, Math.round(P / bp)) * bp; }
+    const off = (s3hash('so' + c.name) % 1000) / 1000 * P, busy = (t0, t1) => c.expr.some(e => e.d < 1e5 && e.name !== 'wired' && e.t < t1 + .2 && e.t + e.d > t0 - .2) || c.layers.some(l => !l.biz && (l.kind !== 'talk' || !c.extra) && l.kind !== 'dance' && l.kind !== 'dj' && l.t1 > t0 - .3 && l.t0 < t1 + .3) || (c.stills || []).some(w => w.b > t0 && w.a < t1);
+    let k = 0;
+    for (let t = A + off + .4; t < B - .9; t += P, k++) {
+      if (busy(t, t + 1)) continue;
+      const v = auto ? 'sniff' : fid[k % fid.length];
+      if (v === 'sniff') s3dSniff(c, t, 0, !!d.sniff_bag);
+      else if (v === 'check_watch') c.layers.push({ t0: t, t1: t + 1.2, kind: 'check_watch' });
+      else if (v === 'sip') { if (!s3Held(c, t).R) c.props.push({ t, slot: 'R', item: 'coffee', tmp: t + 1.3 }); c.layers.push({ t0: t, t1: t + 1.3, kind: 'sip' }); }
+      else c.layers.push({ t0: t, t1: t + 1.2, kind: v });
+    }
+    c.layers.sort((a, b) => (b.biz ? 1 : 0) - (a.biz ? 1 : 0) || a.t0 - b.t0); c.expr.sort((a, b) => a.t - b.t); c.props.sort((a, b) => a.t - b.t);
+  });
+}
 
 // ---------- scene3d looks (toon | ps2 | ps2-cutscene | ps1 | toy), inset frames and the game-UI HUD ----------
 // "look": "ps2" | "ps1" | "toy" | "toon" (default) | "ps2-cutscene" | {"base": "ps2", "pixel": 3, ...}  — video level or on a
@@ -8340,6 +8645,7 @@ function s3LookResolve(x, base0) {
   for (const k in S3_LOOK_NUM) if (o[k] != null && o[k] !== '') { const v = +o[k]; if (Number.isFinite(v)) L[k] = clamp(v, S3_LOOK_NUM[k][0], S3_LOOK_NUM[k][1]); }
   if (typeof o.shadow === 'boolean') L.shadow = o.shadow ? 1024 : 0;
   ['scanlines', 'smooth'].forEach(k => { if (o[k] != null) L[k] = !!o[k]; });
+  if (o.outline != null) L.outline = !!o.outline;   // B-BAG: toy/retro looks may keep the ink outline (hull meshes are unlit, so they pass through)
   if (o.texFilter != null) L.texFilter = s3n(o.texFilter) === 'nearest' ? 'nearest' : 'linear';
   if (o.grade != null) { const g = Array.isArray(o.grade) ? o.grade.slice(0, 3).map(v => clamp(s3num(v, 1), .7, 1.3)) : S3_LOOK_GRADES[s3n(o.grade)]; if (g && g.length === 3) L.grade = g; }
   return L;
@@ -8350,7 +8656,7 @@ function s3LookWorld(Wd) {
   const L = s3LookResolve(own ?? SPEC.look);
   Wd.look = L; Wd.scene.userData.s3W = Wd;
   if (L.family === 'toon') return;
-  Wd.outline = false;
+  Wd.outline = !!L.outline && L.family === 'toy';
   const key = Wd.key;
   if (key) { if (L.shadow > 0) { const n = 1 << Math.round(Math.log2(Math.max(256, L.shadow))); key.shadow.mapSize.set(n, n); if (L.family === 'toy') key.shadow.radius = 5; } else key.castShadow = false; }
   const f = Wd.scene.fog; if (f && L.fog) { f.near *= L.fog; f.far *= Math.max(.5, L.fog * 1.1); }
@@ -10462,8 +10768,22 @@ function moLCS(a, b) {
   while (i < n && j < m) { if (a[i] === b[j]) { pairs.push([i, j]); i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
   return pairs;
 }
+// Garble-free rules (no two different strings are ever legible on top of each other):
+//   * old words that leave fade out first (fully gone by p = MO_OUT);
+//   * a kept word slides only along a path that crosses nothing still visible: if its path crosses an old word it waits
+//     until that word has faded; if it would cross another kept word it is re-written in place instead (old copy fades,
+//     new copy is written) — the same for a number that moves;
+//   * a new word is written on only once its spot is clear (every old word on it faded, every slide across it passed);
+//   * a number that stays in its slot rolls digit by digit in place: each changed digit scrolls up inside its own
+//     clipped column (old digit out the top, new digit in from below), high digits first.
+const MO_OUT = .3, MO_SLIDE = .55;
+function moDigits(a, b) {   // same shape (sign, integer and decimal lengths): column pairs, else null
+  const sh = x => x.replace(/\d/g, '0');
+  return a.length === b.length && sh(a) === sh(b) ? [...b].map((c, k) => [a[k], c]) : null;
+}
 function moTextMorph(el, fmt = s => rich(s)) {
   let key = null, plan = null;
+  const ovl = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 1 && h > 1 ? w * h / Math.max(1, Math.min(a.w * a.h, b.w * b.h)) : 0; };
   const build = (str, prev) => {
     const NT = moToks(str), OT = moToks(prev), nt = NT.map(x => x.t), ot = OT.map(x => x.t), pairs = moLCS(ot, nt);
     const role = nt.map(() => ({ k: 'new' })), orole = ot.map(() => ({ k: 'old' }));
@@ -10476,23 +10796,55 @@ function moTextMorph(el, fmt = s => rich(s)) {
         const a = moNumRe.exec(ot[i0 + d]), b = moNumRe.exec(nt[j0 + d]);
         // only plain quantities roll (30° → 60°, 1.852 → 1.369); π/6 → π/3 or x₁ → x₂ are different symbols, not values
         const plain = m => m && /^[(\[=]*$/.test(m[1]) && /^[)\]°%,:;]*$/.test(m[3]);
-        if (plain(a) && plain(b) && a[1] === b[1] && a[3] === b[3] && !/\$/.test(nt[j0 + d])) { role[j0 + d] = { k: 'roll', o: i0 + d, a: a, b: b }; orole[i0 + d] = { k: 'kept' }; }
+        if (plain(a) && plain(b) && a[1] === b[1] && a[3] === b[3] && !/\$/.test(nt[j0 + d])) {
+          const cols = moDigits(a[2], b[2]);
+          if (cols) { role[j0 + d] = { k: 'roll', o: i0 + d, cols, pre: b[1] || '', suf: b[3] || '' }; orole[i0 + d] = { k: 'kept' }; }
+        }
       }
     }
-    const tokHtml = (t, i, cls) => t === '\n' ? '<br>' : `<span class="mo-t ${cls}" data-i="${i}">${fmt(t)}</span>`;
-    const join = (toks, cls) => toks.map((x, i) => (i && x.t !== '\n' ? esc(x.sep) : '') + tokHtml(x.t, i, cls)).join('');
+    const rollHtml = r => esc(r.pre) + r.cols.map(([x, y], c) => x === y ? esc(y) : `<span class="mo-dig" data-c="${c}"><span class="mo-d1">${esc(y)}</span><span class="mo-d0">${esc(x)}</span></span>`).join('') + esc(r.suf);
+    const tokHtml = (t, i, cls, r) => t === '\n' ? '<br>' : `<span class="mo-t ${cls}" data-i="${i}">${r && r.k === 'roll' ? rollHtml(r) : fmt(t)}</span>`;
+    const join = (toks, cls, roles) => toks.map((x, i) => (i && x.t !== '\n' ? esc(x.sep) : '') + tokHtml(x.t, i, cls, roles && roles[i])).join('');
     el.innerHTML = fmt(prev); const oH = el.getBoundingClientRect().height;   // the old text's natural box (deterministic)
-    el.innerHTML = `<span class="mo-now">${join(NT, 'n')}</span><span class="mo-old" aria-hidden="true">${join(OT, 'o')}</span>`;
+    el.innerHTML = `<span class="mo-now">${join(NT, 'n', role)}</span><span class="mo-old" aria-hidden="true">${join(OT, 'o')}</span>`;
     const now = [...el.querySelectorAll('.mo-now > .mo-t')], old = [...el.querySelectorAll('.mo-old > .mo-t')];
-    const ref = el.getBoundingClientRect();
-    const pos = e => { const r = e.getBoundingClientRect(); return [r.left - ref.left, r.top - ref.top]; };
-    // positions by token index (a line break is a token without a span, so element order != token order)
-    const np = [], op = []; now.forEach(e => { np[+e.dataset.i] = pos(e); }); old.forEach(e => { op[+e.dataset.i] = pos(e); });
-    const fresh = role.map((r, j) => r.k === 'new' && nt[j] !== '\n' ? j : -1).filter(j => j >= 0);
+    const ref = el.getBoundingClientRect(), sc = el.offsetWidth ? ref.width / el.offsetWidth || 1 : 1;
+    const box = e => { const r = e.getBoundingClientRect(); return { x: (r.left - ref.left) / sc, y: (r.top - ref.top) / sc, w: r.width / sc, h: r.height / sc }; };
+    // boxes by token index (a line break is a token without a span, so element order != token order)
+    const rn = [], ro = []; now.forEach(e => { rn[+e.dataset.i] = box(e); }); old.forEach(e => { ro[+e.dataset.i] = box(e); });
+    const nowEl = [], oldEl = []; now.forEach(e => { nowEl[+e.dataset.i] = e; }); old.forEach(e => { oldEl[+e.dataset.i] = e; });
+    const U = Array.from({ length: 33 }, (_, k) => k / 32);
+    const isMover = j => (role[j].k === 'keep' || role[j].k === 'roll') && ro[role[j].o] && rn[j];
+    const at = (j, u) => { const a = ro[role[j].o], b = rn[j], e = moSmooth(u); return { x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e), w: Math.max(a.w, b.w), h: Math.max(a.h, b.h) }; };
+    const dist = j => { const a = ro[role[j].o], b = rn[j]; return Math.abs(a.x - b.x) + Math.abs(a.y - b.y); };
+    const unkeep = j => { const i = role[j].o; if (role[j].k === 'roll') { const e = nowEl[j]; e.innerHTML = fmt(nt[j]); } role[j] = { k: 'new' }; orole[i] = { k: 'old' }; };
+    // 1. kept words whose slides would cross (each other, or a kept word that stays) are re-written: the longest slide first
+    let movers = nt.map((_, j) => j).filter(isMover).sort((a, b) => dist(b) - dist(a));
+    for (const j of movers) {
+      if (!isMover(j) || dist(j) < .5) continue;
+      const hit = nt.some((_, m) => m !== j && isMover(m) && U.some(u => ovl(at(j, u), at(m, u)) > .04));
+      if (hit) unkeep(j);
+    }
+    // 2. the slides wait for the old words on any slide's path to fade (all slides keep one clock, so they never catch up
+    //    with each other)
+    const gone = () => ot.map((_, i) => i).filter(i => orole[i].k === 'old' && ro[i]);
+    const wait = nt.some((_, j) => isMover(j) && dist(j) >= .5 && gone().some(i => U.some(u => ovl(at(j, u), ro[i]) > .02))) ? MO_OUT : 0;
+    const s0 = nt.map(() => wait);
+    // 3. new words are written once their spot is clear
+    const fresh = role.map((r, j) => r.k === 'new' && nt[j] !== '\n' && rn[j] ? j : -1).filter(j => j >= 0), ws = [], wd = [];
+    // the new words are written left to right like a hand writing the line (a sweep over ~0.4 of the transition)
+    const nch = fresh.reduce((a, j) => a + nt[j].length, 0) || 1; let before = 0;
+    fresh.forEach((j, q) => {
+      const sweep = .4 * before / nch; before += nt[j].length; void q;
+      let clear = 0;
+      for (const i of gone()) if (ovl(rn[j], ro[i]) > .01) clear = Math.max(clear, MO_OUT + .02);
+      nt.forEach((_, m) => { if (!isMover(m) || dist(m) < .5) return; for (let k = U.length - 1; k >= 0; k--) if (ovl(at(m, U[k]), rn[j]) > .01) { clear = Math.max(clear, s0[m] + U[Math.min(U.length - 1, k + 1)] * MO_SLIDE + .02); break; } });
+      ws[j] = Math.min(.82, Math.max(MO_OUT * .8 + sweep, clear)); wd[j] = clamp(.97 - ws[j], .15, .3);
+    });
     now.forEach(e => { if (role[+e.dataset.i].k === 'new') e.__w = moWriteEl(e); });
     // a line count change must not resize the box (and the diagram beside it) in one frame: its height is tweened
-    const dh = oH - ref.height;
-    return { nt, ot, role, orole, now, old, np, op, fresh, H: ref.height, dh: Math.abs(dh) > .5 ? dh : 0 };
+    const dh = oH - ref.height / sc;
+    return { nt, ot, role, orole, now, old, rn, ro, s0, ws, wd, H: ref.height / sc, dh: Math.abs(dh) > .5 ? dh : 0 };
   };
   // open: a box that appears mid-scene grows open instead of taking its full height at once (off for the opening)
   const set = (str, prev, p, open = false) => {
@@ -10512,24 +10864,25 @@ function moTextMorph(el, fmt = s => rich(s)) {
     }
     const k = prev + '\u0001' + str;
     if (key !== k) { key = k; el.removeAttribute('style'); plan = build(str, prev); }
-    const e = moSmooth(clamp(p / .85)), fo = moSmooth(clamp(p / .45)), wr = clamp((p - .35) / .65);   // old words mostly gone before new ones are written (no garbled overlap)
-    const nf = plan.fresh.length;
-    if (plan.dh) { el.style.boxSizing = 'border-box'; el.style.height = (plan.H + plan.dh * (1 - e)).toFixed(2) + 'px'; }
+    const fo = moSmooth(clamp(p / MO_OUT));
+    if (plan.dh) { el.style.boxSizing = 'border-box'; el.style.height = (plan.H + plan.dh * (1 - moSmooth(clamp(p / .85)))).toFixed(2) + 'px'; }
     plan.now.forEach(t => {
       const j = +t.dataset.i, r = plan.role[j];
-      if ((r.k === 'keep' || r.k === 'roll') && plan.op[r.o] && plan.np[j]) {
-        const [ox, oy] = plan.op[r.o], [nx, ny] = plan.np[j], dx = (ox - nx) * (1 - e), dy = (oy - ny) * (1 - e);
-        t.style.transform = Math.abs(dx) + Math.abs(dy) > .05 ? `translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px)` : '';
-        if (r.k === 'roll') {
-          const a = +r.a[2].replace('−', '-'), b = +r.b[2].replace('−', '-'), dec = (r.b[2].split('.')[1] || '').length;
-          const v = lerp(a, b, e), s = (r.b[1] || '') + v.toFixed(dec).replace('-', '−') + (r.b[3] || '');
-          const html = fmt(s); if (t.__h !== html) { t.__h = html; t.innerHTML = html; }
+      if (r.k === 'keep' || r.k === 'roll') {
+        const a = plan.ro[r.o], b = plan.rn[j];
+        if (a && b) {
+          const e = moSmooth(clamp((p - (plan.s0[j] || 0)) / MO_SLIDE)), dx = (a.x - b.x) * (1 - e), dy = (a.y - b.y) * (1 - e);
+          t.style.transform = Math.abs(dx) + Math.abs(dy) > .05 ? `translate(${dx.toFixed(2)}px,${dy.toFixed(2)}px)` : '';
         }
-      } else if (t.__w) t.__w(moLag(wr, plan.fresh.indexOf(j), nf, .12));
+        if (r.k === 'roll') t.querySelectorAll('.mo-dig').forEach(d => {
+          const q = moSmooth(clamp((p - .06 - (+d.dataset.c) * .05) / .5));
+          d.children[0].style.transform = `translateY(${((1 - q) * 100).toFixed(2)}%)`; d.children[1].style.transform = `translateY(${(-q * 100).toFixed(2)}%)`;
+        });
+      } else if (t.__w) t.__w(clamp((p - plan.ws[j]) / plan.wd[j]));
     });
     plan.old.forEach(t => {
       if (plan.orole[+t.dataset.i].k === 'kept') { t.style.opacity = '0'; return; }
-      t.style.opacity = String(+(1 - fo).toFixed(3)); t.style.transform = `translateY(${(-.28 * fo).toFixed(3)}em)`;
+      t.style.opacity = String(+(1 - fo).toFixed(3)); t.style.transform = `translateY(${(-.1 * fo).toFixed(3)}em)`;
     });
   };
   set.reset = () => { key = null; plan = null; el.__wr = null; el.removeAttribute('style'); };
@@ -12197,7 +12550,67 @@ function m3Labels() {
 }
 
 // label text: escaped; "x_1" / "x_{ij}" become a lowered, smaller subscript
+const M3_LSIZE = VERT ? 46 : 32, M3_LMIN = VERT ? 40 : 28;   // 3D label sizes (design px at 1080): default, minimum
+let m3Ctx2 = null;
+const m3TextW = (t, font) => { m3Ctx2 = m3Ctx2 || document.createElement('canvas').getContext('2d'); m3Ctx2.font = font; return m3Ctx2.measureText(t).width; };
 const m3LabTxt = t => esc(t).replace(/_(\{([^}]{1,6})\}|([A-Za-z0-9]))/g, (m, a, b, c) => `<tspan baseline-shift="sub" style="font-size:72%">${b ?? c}</tspan>`);
+// ---------- narration → steps, across the whole short ----------
+// The scenes of a short that show this visual each carry a span (their share of the step list, by words). That gives
+// every step a prior time; each step is then pinned to the spoken word that names it (msKeys / msHit — the 2D types'
+// matching), searched near its prior and after the previous step's word. Unmatched steps are placed between their
+// matched neighbours in proportion to their priors. A scene plays the steps whose motion starts inside it, each pinned
+// (a cue time) so it ends on its word. Returns null without word timings (spans then decide alone).
+function m3Sync(steps, v0, sc) {
+  const W = [];
+  (TL.captions || []).forEach(c => (c.words || []).forEach(w => { if (typeof w.s === 'number' && Number.isFinite(w.s)) W.push({ w: msNorm(w.w), s: w.s }); }));
+  const scs = TL.scenes || [], mine = [];
+  scs.forEach((t, i) => { const sv = (SPEC.scenes || [])[i] && SPEC.scenes[i].visual; if (sv && sv.type === v0.type && sv.title === v0.title && Array.isArray(sv.span) && sv.span.length === 2) mine.push({ a: t.start, b: t.start + t.dur, s0: m3n(sv.span[0], 0, 0, 1), s1: m3n(sv.span[1], 1, 0, 1) }); });
+  if (W.length < 4 || !mine.length || !mine.some(m => Math.abs(m.a - (sc.start || 0)) < 1e-3)) return null;
+  mine.sort((x, y) => x.a - y.a);
+  const N = steps.length, lead = .6;
+  // prior: where the spans put the middle of step i
+  const prior = i => { const f = (i + .5) / N; let m = mine.find(q => f >= q.s0 && f < q.s1) || (f < mine[0].s0 ? mine[0] : mine[mine.length - 1]); const u = clamp((f - m.s0) / Math.max(1e-6, m.s1 - m.s0)); return m.a + u * (m.b - m.a); };
+  const T = [], pr = [], pin = [], fq = new Map();
+  W.forEach(w => fq.set(w.w, (fq.get(w.w) || 0) + 1));   // a word said once names its step; one said often ("point") is weak evidence
+  // candidates: every spoken word that names step i, scored by how close it is to where the spans expect the step, how
+  // rare the word is in the narration and whether it matches exactly
+  const C = [];
+  for (let i = 1; i < N; i++) {
+    pr[i] = prior(i); C[i] = [];
+    const keys = msKeys(steps[i]); if (!keys.size) continue;
+    W.forEach(w => { if (Math.abs(w.s - pr[i]) > 12 || !msHit(keys, w.w)) return;
+      // a phrase beats a lone word: +3 for every other key of the step spoken within 2 s
+      const near = new Set(W.filter(u => Math.abs(u.s - w.s) < 2 && u.w !== w.w && msHit(keys, u.w)).map(u => u.w));
+      const c = 10 - .4 * Math.abs(w.s - pr[i]) - 4 * Math.min(2, (fq.get(w.w) || 1) - 1) - (keys.has(w.w) ? 0 : 1.5) + 3 * Math.min(3, near.size); if (c > 0) C[i].push({ s: w.s, c }); });
+  }
+  // the best in-order assignment (each pinned step at least 0.45 s after the previous pinned one): a small DP
+  const best = [];   // best[i][j] = {v, k, l}
+  let top = { v: 0, i: -1, j: -1 };
+  for (let i = 1; i < N; i++) { best[i] = C[i].map((cd, j) => { let o = { v: cd.c, k: -1, l: -1 };
+      for (let k = 1; k < i; k++) C[k].forEach((ck, l) => { if (ck.s < cd.s - .45 && best[k][l].v + cd.c > o.v) o = { v: best[k][l].v + cd.c, k, l }; });
+      if (o.v > top.v) top = { v: o.v, i, j }; return o; }); }
+  for (let i = top.i, j = top.j; i >= 1 && j >= 0;) { T[i] = C[i][j].s; pin[i] = 1; const o = best[i][j]; i = o.k; j = o.l; }
+  // the rest fall between their pinned neighbours, in proportion to the spans (the visual's start and end bound them)
+  const end0 = mine[mine.length - 1].b, P0 = [mine[0].a, mine[0].a], PN = [end0, end0 - .3];
+  for (let i = 1; i < N; i++) {
+    if (pin[i]) continue;
+    let a = i - 1; while (a >= 1 && !pin[a]) a--;
+    let b = i + 1; while (b < N && !pin[b]) b++;
+    const A = a >= 1 ? [pr[a], T[a]] : P0, B = b < N ? [pr[b], T[b]] : PN;
+    T[i] = A[1] + (B[1] - A[1]) * clamp((pr[i] - A[0]) / Math.max(1e-6, B[0] - A[0]));
+  }
+  for (let i = 2; i < N; i++) if (T[i] < T[i - 1] + .45) T[i] = T[i - 1] + .45;
+  const end = mine[mine.length - 1].b;
+  // a scene plays the steps whose motion starts inside it (the last scene takes whatever is left)
+  const me = mine.findIndex(m => Math.abs(m.a - (sc.start || 0)) < 1e-3), m = mine[me], isLast = me === mine.length - 1;
+  const st = i => Math.min(T[i] - lead, end - .8);
+  let from = 1; while (from < N && st(from) < m.a) from++;
+  const nb = isLast ? m.b : Math.min(m.b, mine[me + 1].a);   // scenes can overlap (a cross-fade): the next one's start is the cut
+  let to = from; while (to < N && (isLast || st(to) < nb)) to++;
+  if (me === 0) from = 0;
+  const cues = []; for (let i = Math.max(1, from); i < to; i++) cues.push(Math.max(.1, st(i) - m.a));
+  return { from, to, cues, T };
+}
 // ---------- the frame wrapper (msFrame + a WebGL stage) ----------
 // T: {init(v), gen(v, I), apply(s, d), draw(ctx), live?(v, s, sp, p, c), key(v, I, s) -> camera key}
 function m3Mk(type, T) {
@@ -12207,15 +12620,30 @@ function m3Mk(type, T) {
     const v = { ...v0, motion: { ...mo0, camera: 'off', emphasis: 'none' } };
     const I = T.init(v), D = Array.isArray(v.steps) && v.steps.length ? v.steps : T.gen(v, I);
     const steps = msSnap(I, D, (s, d, i) => T.apply(s, d, i, I));
-    // span → step window: 3D types have few, big steps, so a scene plays step k when its span covers k + 0.3 of the list
-    // (adjacent scenes share their boundary: no step is skipped or replayed, and a beat's step lands inside that beat)
+    // narration → steps: each step is pinned to the spoken word that names it (m3Sync, across the whole short); without
+    // word timings, a span plays step k when it covers k + 0.3 of the list (no step skipped or replayed)
     if (Array.isArray(v0.span) && v0.span.length === 2 && !Number.isInteger(v0.from) && !Number.isInteger(v0.to)) {
-      const N = steps.length, q = x => clamp(Math.round(m3n(x, 0, 0, 1) * N + .2), 0, N), a = q(v0.span[0]);
-      v.from = a; v.to = m3n(v0.span[1], 1, 0, 1) >= 1 ? N : Math.max(a, q(v0.span[1])); delete v.span;
+      const sy = m3Sync(steps, v0, sc);
+      if (sy) { v.from = sy.from; v.to = sy.to; v.cues = sy.cues; }
+      else { const N = steps.length, q = x => clamp(Math.round(m3n(x, 0, 0, 1) * N + .2), 0, N), a = q(v0.span[0]); v.from = a; v.to = m3n(v0.span[1], 1, 0, 1) >= 1 ? N : Math.max(a, q(v0.span[1])); }
+      delete v.span;
     }
     let job = null;
     const upd = msFrame(root, v, sc, ctx, steps, (s, sp, p, praw, uid, lt, c) => { if (!c.scratch) job = { s, sp, p, praw, lt, c }; return ''; }, { live: T.live ? (v_, s, sp, p, c) => T.live(v, I, s, sp, p, c) : undefined });
     const box = root.querySelector('.ms-root'); box.classList.add('m3-root', 'm3-' + type);
+    // vertical: a long title shrinks (to 60 px at most) to stay on one line, so the stage keeps its height
+    const ttl = VERT && box.querySelector('.ms-title');
+    if (ttl && ttl.textContent.trim()) { const cs = getComputedStyle(ttl), f0 = parseFloat(cs.fontSize), k1 = f0 / 76; let fs = f0;
+      const one = () => ttl.getClientRects().length && ttl.offsetHeight < fs * 1.7;
+      while (!one() && fs > 60 * k1) { fs = Math.max(60 * k1, fs - 2 * k1); ttl.style.fontSize = fs.toFixed(2) + 'px'; } }
+    // the text under the stage keeps one height for the whole scene (its tallest step), so the stage never resizes
+    for (const [cls, fld, vf] of [['ms-read', 'read', 'readout'], ['ms-state', 'cap', 'caption'], ['ms-note', 'note', 'note']]) {
+      const el = box.querySelector('.' + cls); if (!el) continue;
+      let mh = 0; const keep = el.innerHTML;
+      for (const s of steps) { const t = s[fld] || v[vf] || ''; if (!t) continue; el.innerHTML = rich(msStr(t, 140)); mh = Math.max(mh, el.offsetHeight); }
+      el.innerHTML = keep;
+      if (mh > 0) { box.style.setProperty('--m3-' + fld, Math.ceil(mh) + 'px'); box.classList.add('m3-has-' + fld); }
+    }
     const camEl = root.querySelector('.ms-cam');
     const cv = document.createElement('canvas'); cv.className = 'm3-cv'; camEl.insertBefore(cv, camEl.firstChild);
     const lab = svgEl('svg', { class: 'm3-lab' }, camEl);
@@ -12286,16 +12714,24 @@ function m3Mk(type, T) {
       labels.sort((a, b) => (b.pri ?? 0) - (a.pri ?? 0));
       let out = '';
       const mono = /^[\d−\-+.,=() a-z|∇]*$/i;
+      if (!M3.fam) { const cs = getComputedStyle(box); M3.fam = { serif: cs.getPropertyValue('--ms-serif').trim() || 'Georgia, serif', mono: cs.getPropertyValue('--ms-mono').trim() || 'monospace' }; }
       for (const Lb of labels) {
         const [px, py, pz] = proj(Lb.p); if (pz > 1 || !Number.isFinite(px)) continue;
-        const size = Math.max(VERT ? 34 : 26, (Lb.size || (VERT ? 40 : 30))) * k;
+        const size = Math.max(M3_LMIN, (Lb.size || M3_LSIZE)) * k;
         const serif = Lb.font !== 'mono' && !(Lb.font == null && mono.test(Lb.text) && /\d/.test(Lb.text));
-        const tw = String(Lb.text).length * size * (serif ? .5 : .6), th = size * 1.1;
+        // the real ink width (measured with the same font), plus the outline stroke and an italic overhang
+        const tw = m3TextW(String(Lb.text).replace(/_\{?([^}]{1,6})\}?/g, '$1'), `${Lb.italic ? 'italic ' : ''}400 ${size}px ${serif ? M3.fam.serif : M3.fam.mono}`) + size * (.24 + (Lb.italic ? .14 : 0)), th = size * 1.22;
         let anchor = Lb.anchor || 'middle';
         let x = px + (Lb.dx || 0) * k, y = py + (Lb.dy || 0) * k;
-        let x0 = anchor === 'start' ? x : anchor === 'end' ? x - tw : x - tw / 2;
-        const m = 6 * k; const cx0 = clamp(x0, m, Math.max(m, w - tw - m)); x += cx0 - x0; x0 = cx0;
+        // the anchor point of the measured box (the stroke half-width sits outside the glyphs on both sides)
+        let x0 = (anchor === 'start' ? x : anchor === 'end' ? x - tw : x - tw / 2) - size * .06;
+        const m = 12 * k; const cx0 = clamp(x0, m, Math.max(m, w - tw - m)); x += cx0 - x0; x0 = cx0;
         y = clamp(y, th / 2 + m, hgt - th / 2 - m);
+        const hit = (yy, q) => Math.max(0, Math.min(x0 + tw, q.x + q.w) - Math.max(x0, q.x)) * Math.max(0, Math.min(yy + th / 2, q.y + q.h) - Math.max(yy - th / 2, q.y)) / (tw * th);
+        const busy = yy => place.reduce((a, q) => a + (q.op > .05 ? hit(yy, q) : 0), 0);
+        // a label that would mostly cover one already placed moves a line down or up (nearest free spot); only if none is
+        // free does it fade where it is
+        if (busy(y) > .3) for (const d of [1.05, -1.05, 2.1, -2.1]) { const yy = y + d * th; if (yy < th / 2 + m || yy > hgt - th / 2 - m) continue; if (busy(yy) <= .05) { y = yy; break; } }
         const rr = { x: x0, y: y - th / 2, w: tw, h: th };
         let op = (Lb.op ?? 1) * (T.occ ? T.occ(I, Lb.p, pose.pos) : 1);
         for (const q of place) { const ox = Math.max(0, Math.min(rr.x + rr.w, q.x + q.w) - Math.max(rr.x, q.x)), oy = Math.max(0, Math.min(rr.y + rr.h, q.y + q.h) - Math.max(rr.y, q.y)); const f = ox * oy / (rr.w * rr.h); if (f > 0) op *= clamp(1 - f * 2.2 * q.op); }
@@ -12310,12 +12746,13 @@ function m3Mk(type, T) {
       const toPage = (x, y) => [rect.left + x * sx, rect.top + y * sx];
       const [bx0, by0] = toPage(Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1]))), [bx1, by1] = toPage(Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1])));
       Object.assign(probe, { t: c.gt, stage: [rect.left, rect.top, rect.right, rect.bottom], subject: [bx0, by0, bx1, by1], labels: place.filter(q => q.op > .3).map(q => [...toPage(q.x, q.y), ...toPage(q.x + q.w, q.y + q.h)]),
-        minLabelPx: labels.length ? Math.max(VERT ? 34 : 26, Math.min(...labels.map(L => L.size || (VERT ? 40 : 30)))) * k : null, ss, size: [rw, rh], ia, az: K.az, el: K.el, d: pose.d });
+        minLabelPx: labels.length ? Math.max(M3_LMIN, Math.min(...labels.map(L => L.size || M3_LSIZE))) * k : null, ss, size: [rw, rh], ia, az: K.az, el: K.el, d: pose.d });
     };
   };
 }
 // a shared list of the generated step captions (tests / director checks), like window.__msSteps
 const M3_DEFS = {};
+window.__m3Sync = (v, i) => { const T = M3_DEFS[v && v.type], I = T.init(v), D = T.gen(v, I), st = msSnap(I, D, (s, d, k) => T.apply(s, d, k, I)); return { keys: st.map(s => [...msKeys(s)]), sy: m3Sync(st, v, TL.scenes[i]) }; };   // tests
 window.__m3Steps = v => { const T = M3_DEFS[v && v.type]; if (!T) return null; const I = T.init(v); const D = Array.isArray(v.steps) && v.steps.length ? v.steps : T.gen(v, I); return msSnap(I, D, (s, d, i) => T.apply(s, d, i, I)).map(s => ({ cap: s.cap, read: s.read, note: s.note, g: s.g, ...(T.facts ? T.facts(v, I, s) : {}) })); };
 
 // =====================================================================================================
@@ -12416,14 +12853,14 @@ function m3SurfGen(v, I) {
   const sizes = [1, 1, 1, 2, 2, 3, 4, 6, 8, 12, 16, 24, 32];
   if (!I.multi) {
     const lrs = `learning rate = ${msG(R0.lr, 3)}${R0.mom ? `,  momentum = ${msG(R0.mom, 2)}` : ''}${R0.noise ? ',  noisy (SGD)' : ''}`;
-    D.push({ cap: 'height is the loss', read: `loss = ${L(0)}\nstep 0`, note: lrs });
+    D.push({ cap: 'height is the loss', read: `step 0 · loss = ${L(0)}`, note: lrs });
     D.push({ g: 1, grad: 1, cap: 'the gradient points uphill' });
     let it = 0, k = 0;
     while (it < R0.n && k < 40) {
       const nx = Math.min(R0.n, it + sizes[Math.min(k, sizes.length - 1)]), l0 = m3SurfLoss(I, 0, it), l1 = m3SurfLoss(I, 0, nx);
       const gm = (() => { const q = R0.path[nx], g = I.F.g(I.P, q[0], q[1]); return Math.hypot(g[0], g[1]); })();
       const cap = k === 0 ? 'step downhill, against the gradient' : R0.div && nx === R0.n ? 'it blew up: loss is exploding' : l1 > l0 * 1.001 ? 'overshoot: the loss went up' : I.fn === 'saddle' && gm < .08 && Math.abs(R0.path[nx][1]) < .5 ? 'the slope flattens: almost no push' : `loss ${m3L(l0)} → ${m3L(l1)}`;
-      D.push({ g: k % 3 === 0 ? 1 : 0, it: nx, grad: k === 0 ? 2 : 0, cap, read: `loss = ${L(nx)}\nstep ${nx}`, ...(I.fn === 'saddle' ? { note: `|gradient| = ${msF(gm, 3)}` } : {}) });
+      D.push({ g: k % 3 === 0 ? 1 : 0, it: nx, grad: k === 0 ? 2 : 0, cap, read: `step ${nx} · loss = ${L(nx)}`, ...(I.fn === 'saddle' ? { note: `|gradient| = ${msF(gm, 3)}` } : {}) });
       it = nx; k++;
     }
     const outc = { minimum: 'settled at the bottom', local: 'stuck in a local minimum', saddle: 'stalled at the saddle', diverged: 'it diverged', moving: 'still rolling downhill' }[R0.out];
@@ -12431,7 +12868,7 @@ function m3SurfGen(v, I) {
   } else {
     const names = runs.map(r => r.lab);
     const L0 = i => m3L(m3SurfLoss(I, i, 0));
-    D.push({ cap: `same surface, ${runs.length} runs`, read: runs.map((r, i) => `${names[i]}: ${L0(i)}`).join('\n'), note: runs.map(r => r.mom ? `momentum ${msG(r.mom, 2)}` : r.noise ? 'noisy' : `lr ${msG(r.lr, 3)}`).join('  ·  ') });
+    D.push({ cap: `same surface, ${runs.length} runs`, read: runs.map((r, i) => `${names[i]}: ${L0(i)}`).join(' · '), note: runs.map(r => r.mom ? `momentum ${msG(r.mom, 2)}` : r.noise ? 'noisy' : `lr ${msG(r.lr, 3)}`).join('  ·  ') });
     const N = Math.max(...runs.map(r => r.n)); let it = 0, k = 0;
     while (it < N && k < 40) {
       const nx = Math.min(N, it + sizes[Math.min(k, sizes.length - 1)]);
@@ -12441,13 +12878,13 @@ function m3SurfGen(v, I) {
       const up = runs.findIndex((r, i) => m3SurfLoss(I, i, its[i]) > m3SurfLoss(I, i, Math.min(r.n, it)) * 1.001 && its[i] > Math.min(r.n, it));
       if (big >= 0) cap = `${names[big]}: blew up`;
       else if (up >= 0 && k > 0) cap = `${names[up]}: overshoots`;
-      D.push({ g: k % 3 === 0 ? 1 : 0, it: its, cap, read: runs.map((r, i) => `${names[i]}: ${m3L(m3SurfLoss(I, i, its[i]))}`).join('\n') });
+      D.push({ g: k % 3 === 0 ? 1 : 0, it: its, cap, read: runs.map((r, i) => `${names[i]}: ${m3L(m3SurfLoss(I, i, its[i]))}`).join(' · ') });
       it = nx; k++;
     }
     const word = { minimum: 'lands', local: 'gets stuck', saddle: 'stalls', diverged: 'blows up', moving: 'crawls' };
     const outs = runs.map(r => r.out), best = runs.filter(r => r.out === 'minimum');
     const cap = outs.includes('moving') && outs.includes('diverged') ? 'small crawls, big blows up' : best.length === 1 ? `only ${best[0].lab} reaches the bottom` : best.length > 1 ? `${best[0].lab} gets there first` : `${runs[0].lab} ${word[outs[0]]}`;
-    D.push({ g: 1, focus: outs.includes('diverged') ? 0 : 1, cap, read: runs.map((r, i) => `${names[i]}: ${word[r.out]}`).join('\n') });
+    D.push({ g: 1, focus: outs.includes('diverged') ? 0 : 1, cap, read: runs.map((r, i) => `${names[i]}: ${word[r.out]}`).join(' · ') });
   }
   return D;
 }
@@ -12468,25 +12905,41 @@ function m3Hop(I, r, i, s, lift) {
 }
 function m3SurfPos(I, r, u, lift) { const n = I.runs[r].n; u = clamp(u, 0, n); const i = Math.min(n - 1, Math.floor(u)); if (n === 0) { const q = I.runs[r].path[0]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift; return P0; } return m3Hop(I, r, Math.max(0, i), u - Math.max(0, i), lift); }
 function m3SurfKey(v, I, s) {
-  const R = I.R, z0 = M3_FLOOR * I.H;
-  if (!I.kp) {   // what must stay in frame: the rim (at its height), the floor outline, the loss axis and the axis tips
+  const R = I.R, z0 = M3_FLOOR * I.H, fl = v.contours === true;
+  if (!I.kp) {   // what must stay in frame: the rim (at its height), the floor outline (when drawn), the axes and their tips
     const pts = [];
-    for (let k = 0; k < 16; k++) { const th = 2 * Math.PI * k / 16, x = R * (I.disc ? Math.cos(th) : clamp(Math.cos(th) * 1.42, -1, 1)), y = R * (I.disc ? Math.sin(th) : clamp(Math.sin(th) * 1.42, -1, 1)); pts.push(m3SurfAt(I, x, y), [x, y, z0]); }
-    pts.push([-R * 1.05, R * 1.05, I.H * 1.12], [R * 1.25, 0, z0], [0, R * 1.25, z0]);
+    for (let k = 0; k < 24; k++) { const th = 2 * Math.PI * k / 24, x = R * (I.disc ? Math.cos(th) : clamp(Math.cos(th) * 1.42, -1, 1)), y = R * (I.disc ? Math.sin(th) : clamp(Math.sin(th) * 1.42, -1, 1)); pts.push(m3SurfAt(I, x, y)); if (fl) pts.push([x, y, z0]); }
+    for (let i = 0; i <= 8; i++) for (let j = 0; j <= 8; j++) { const x = -R + 2 * R * i / 8, y = -R + 2 * R * j / 8; if (I.inside(x, y)) pts.push(m3SurfAt(I, x, y)); }
+    const ax = m3SurfAxes(I, fl); pts.push(ax.w1[1], ax.w2[1], ax.loss[1], V3.add(ax.loss[1], [0, 0, I.H * .12]));
     I.runs.forEach((run, r) => { for (let i = 0; i < run.n; i++) pts.push(m3Hop(I, r, i, 0, 0), m3Hop(I, r, i, .5, R * .1)); pts.push(m3SurfPos(I, r, run.n, R * .1)); });
     m3Hide(I, 'kp', pts);
   }
   // a long narrow valley is seen along its trough (from the end the balls roll toward), so its walls never hide them
-  let az0 = -58, el0 = I.fn === 'two_minima' || I.fn === 'ripples' ? 36 : 28;
+  let az0 = -58, el0 = I.fn === 'two_minima' || I.fn === 'ripples' ? 46 : I.fn === 'saddle' ? 36 : 40;
   const P = I.P, ratio = P.b / P.a;
   if (I.fn === 'bowl' && (ratio > 2.5 || ratio < .4)) {
     const th = P.rot + (ratio > 1 ? 0 : Math.PI / 2), ax = [Math.cos(th), Math.sin(th)], st = I.runs[0].path[0], side = Math.sign(ax[0] * st[0] + ax[1] * st[1]) || 1;
-    az0 = Math.atan2(-side * ax[1], -side * ax[0]) / D2R + 34; el0 = 34;
+    az0 = Math.atan2(-side * ax[1], -side * ax[0]) / D2R + 34; el0 = 40;
   }
-  const base = { az: m3n(v.az, az0, -360, 360), el: m3n(v.el, el0, 5, 80), pts: I.kp, sway: 12, mx: .93, my: .9 };
-  if (!s.focus) return base;
-  // the finish: a slow swing higher, looking down into the bowl (the whole surface stays in frame: no crop)
-  return { ...base, el: Math.min(75, base.el + 14), az: base.az + 14 };
+  const base = { az: m3n(v.az, az0, -360, 360), el: m3n(v.el, el0, 5, 80), pts: I.kp, sway: 12, mx: .94, my: .92 };
+  if (s.focus) return { ...base, el: Math.min(75, base.el + 12), az: base.az + 14 };   // the finish: a swing higher, into the bowl
+  // while the ball is under way the camera leans in: the region the runs travel through (the rim stays mostly in view)
+  const its = s.it, moving = !I.multi && its[0] > 0 && its[0] < I.runs[0].n;
+  if (moving || s.grad) {
+    const run = I.runs[0], q = run.path[Math.min(run.n, its[0])], P0 = m3SurfAt(I, q[0], q[1]), near = [];
+    for (const p0 of I.kp) near.push(V3.lerp(p0, P0, .22));
+    return { ...base, pts: near, az: base.az + 6, el: base.el + 2 };
+  }
+  return base;
+}
+// the weight axes and the loss axis: on the floor (with contours) or, by default, short arrows standing off the rim
+function m3SurfAxes(I, fl) {
+  const R = I.R, H = I.H, z0 = M3_FLOOR * H;
+  if (fl) return { w1: [[-R * 1.08, 0, z0], [R * 1.2, 0, z0]], w2: [[0, -R * 1.08, z0], [0, R * 1.2, z0]], loss: [[-R * 1.05, R * 1.05, z0], [-R * 1.05, R * 1.05, H * 1.1]] };
+  const rim = (x, y) => m3SurfAt(I, x, y), c = I.disc ? Math.SQRT1_2 : 1;
+  const a1 = rim(R, 0), a2 = rim(0, R), a3 = rim(-R * c, R * c);
+  return { w1: [V3.add(a1, [R * .06, 0, 0]), V3.add(a1, [R * .42, 0, 0])], w2: [V3.add(a2, [0, R * .06, 0]), V3.add(a2, [0, R * .42, 0])],
+    loss: [V3.add(a3, [-R * .05, R * .05, 0]), V3.add(a3, [-R * .05, R * .05, H * .5])] };
 }
 // a label is hidden (continuously) when the surface lies between it and the camera
 function m3SurfOcc(I, p, cam) {
@@ -12498,21 +12951,23 @@ const smoothstepM3 = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t
 function m3SurfDraw(X) {
   const { I, s, sp, p, praw, lt, c, ia, B, L, col, bg, v } = X, R = I.R, H = I.H, F = I.F, P = I.P, z0 = M3_FLOOR * H;
   const blue = col('a'), fg = col('fg'), mut = col('mut');
-  const ramp = zn => { zn = clamp(zn); return zn < .5 ? m3Mix(m3Mix(bg, blue, .5), blue, zn * 2) : m3Mix(blue, m3Mix(blue, fg, .55), (zn - .5) * 2); };
-  const iaQ = Math.round(ia * 300) / 300, base = `${I.fn}|${P.a}|${P.b}|${P.rot}|${I.disc}|${H}|${m3i(v.grid, 22, 8, 40)}|${bg}|${blue}|${VERT}`, key = base + '|' + iaQ;
+  // height colour: deep blue in the valleys → blue → lilac → pale on the peaks (the amber ball stays the hottest thing)
+  const vio = col('v'), deep = m3Mix(m3Mix(bg, blue, .62), [0.12, 0.3, 0.85], .25);
+  const ramp = zn => { zn = clamp(zn); return zn < .4 ? m3Mix(deep, blue, zn / .4) : zn < .8 ? m3Mix(blue, vio, (zn - .4) / .4) : m3Mix(vio, m3Mix(vio, fg, .6), (zn - .8) / .2); };
+  const iaQ = Math.round(ia * 300) / 300, base = `${I.fn}|${P.a}|${P.b}|${P.rot}|${I.disc}|${H}|${m3i(v.grid, 18, 8, 40)}|${bg}|${blue}|${VERT}`, key = base + '|' + iaQ, fl = v.contours === true;
   const xr = y => I.disc ? Math.sqrt(Math.max(0, R * R - y * y)) : R;
   // ---- the surface: fill, wire grid, rim (static while nothing about it changes) ----
   m3Static(B.fill, 'f' + base, () => {
     const NR = I.disc ? 30 : 56, NS = I.disc ? 120 : 56, Lt = V3.norm([-.45, -.6, .75]);
     const vert = (x, y) => { const z = m3SurfZ(I, F.f(P, x, y)), e = .02, dx = (m3SurfZ(I, F.f(P, x + e, y)) - m3SurfZ(I, F.f(P, x - e, y))) / (2 * e), dy = (m3SurfZ(I, F.f(P, x, y + e)) - m3SurfZ(I, F.f(P, x, y - e))) / (2 * e);
-      const n = V3.norm([-dx, -dy, 1]), lam = Math.max(0, V3.dot(n, Lt)), hc = ramp(z / H); return { p: [x, y, z], c: m3A(m3Mix(bg, hc, .10 + .24 * lam), .8) }; };
+      const n = V3.norm([-dx, -dy, 1]), lam = Math.max(0, V3.dot(n, Lt)), hc = ramp(z / H); return { p: [x, y, z], c: m3A(m3Mix(bg, hc, .16 + .3 * lam), .86) }; };
     const G = [];
     for (let i = 0; i <= NR; i++) { const row = []; for (let j = 0; j <= NS; j++) { let x, y; if (I.disc) { const rr = R * i / NR, th = 2 * Math.PI * j / NS; x = rr * Math.cos(th); y = rr * Math.sin(th); } else { x = -R + 2 * R * j / NS; y = -R + 2 * R * i / NR; } row.push(vert(x, y)); } G.push(row); }
     for (let i = 0; i < NR; i++) for (let j = 0; j < NS; j++) { const a = G[i][j], b = G[i][j + 1], cc = G[i + 1][j + 1], d = G[i + 1][j]; m3Tri(B.fill, a.p, b.p, cc.p, [a.c, b.c, cc.c]); m3Tri(B.fill, a.p, cc.p, d.p, [a.c, cc.c, d.c]); }
   });
   B.fill.mesh.material.uniforms.uAlpha.value = moSmooth(clamp((ia - .25) / .75));
   m3Static(B.wire, 'w' + key, () => {
-    const NG = m3i(v.grid, 22, 8, 40), NP = 80, lw = 1.7;
+    const NG = m3i(v.grid, 18, 8, 40), NP = 80, lw = 3.2;
     const line = (fix, along) => {   // fix = coordinate held, along = 'x' or 'y'
       const lim = xr(fix); if (lim < .05) return;
       const pts = []; for (let k = 0; k <= NP; k++) { const t = -lim + 2 * lim * k / NP, x = along === 'x' ? t : fix, y = along === 'x' ? fix : t; pts.push(m3SurfAt(I, x, y)); }
@@ -12526,62 +12981,62 @@ function m3SurfDraw(X) {
     const rim = []; if (I.disc) for (let k = 0; k <= 240; k++) { const th = 2 * Math.PI * k / 240; rim.push(m3SurfAt(I, R * Math.cos(th), R * Math.sin(th))); }
     else for (const [ax, ay, bx, by] of [[-R, -R, R, -R], [R, -R, R, R], [R, R, -R, R], [-R, R, -R, -R]]) for (let k = 0; k < 60; k++) rim.push(m3SurfAt(I, lerp(ax, bx, k / 60), lerp(ay, by, k / 60)));
     if (!I.disc) rim.push(rim[0]);
-    m3Poly(B.wire, rim, q3 => m3A(ramp(rim[q3][2] / H)), 2.6, ia);
+    m3Poly(B.wire, rim, q3 => m3A(ramp(rim[q3][2] / H)), 5, ia);
   });
   // ---- floor: contour lines of the same function, the domain outline and the two weight axes ----
-  if (v.contours !== false) m3Static(B.floor, 'c' + key, () => {
+  if (fl) m3Static(B.floor, 'c' + key, () => {
     const N = 72, levels = 11, val = [], xs = i => -R + 2 * R * i / N;
     for (let i = 0; i <= N; i++) { val.push([]); for (let j = 0; j <= N; j++) val[i].push(I.inside(xs(i), xs(j)) ? m3SurfZ(I, F.f(P, xs(i), xs(j))) / H : NaN); }
     const fc = clamp((ia - .2) / .8);
     for (let l = 1; l <= levels; l++) {
-      const lev = Math.pow(l / (levels + 1), 1.6), cc = m3A(m3Mix(bg, ramp(lev), .5));
+      const lev = Math.pow(l / (levels + 1), 1.6), cc = m3A(m3Mix(bg, ramp(lev), .8));
       for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
         const q = [val[i][j], val[i + 1][j], val[i + 1][j + 1], val[i][j + 1]]; if (q.some(x => !Number.isFinite(x))) continue;
         const P4 = [[xs(i), xs(j)], [xs(i + 1), xs(j)], [xs(i + 1), xs(j + 1)], [xs(i), xs(j + 1)]], cut = [];
         for (let e = 0; e < 4; e++) { const a = q[e], b = q[(e + 1) % 4]; if ((a < lev) !== (b < lev)) { const t = (lev - a) / (b - a); cut.push([lerp(P4[e][0], P4[(e + 1) % 4][0], t), lerp(P4[e][1], P4[(e + 1) % 4][1], t), z0]); } }
         // reveal: contours appear from the centre outward during the opening
-        for (let e = 0; e + 1 < cut.length; e += 2) { const rr = Math.hypot(cut[e][0], cut[e][1]) / R; if (rr / 1.42 <= fc) m3Seg(B.floor, cut[e], cut[e + 1], cc, 1.5, 1); }
+        for (let e = 0; e + 1 < cut.length; e += 2) { const rr = Math.hypot(cut[e][0], cut[e][1]) / R; if (rr / 1.42 <= fc) m3Seg(B.floor, cut[e], cut[e + 1], cc, 2.6, 1); }
       }
     }
     const out = []; if (I.disc) for (let k = 0; k <= 160; k++) { const th = 2 * Math.PI * k / 160; out.push([R * Math.cos(th), R * Math.sin(th), z0]); } else out.push([-R, -R, z0], [R, -R, z0], [R, R, z0], [-R, R, z0], [-R, -R, z0]);
-    m3Poly(B.floor, out, m3A(m3Mix(bg, mut, .55)), 1.6, ia);
-    m3Arrow(B.floor, [-R * 1.08, 0, z0], [R * 1.2, 0, z0], m3A(m3Mix(bg, mut, .8)), 1.8, null, R * .07);
-    m3Arrow(B.floor, [0, -R * 1.08, z0], [0, R * 1.2, z0], m3A(m3Mix(bg, mut, .8)), 1.8, null, R * .07);
+    m3Poly(B.floor, out, m3A(m3Mix(bg, mut, .55)), 2.4, ia);
   });
-  if (v.contours !== false) { L.add([R * 1.32, 0, z0], 'w_1', { c: 'mut', italic: true, op: ia, pri: 1 }); L.add([0, R * 1.32, z0], 'w_2', { c: 'mut', italic: true, op: ia, pri: 1 }); }
-  const zax = [-R * 1.05, R * 1.05];   // the loss axis stands at a back corner
-  m3Arrow(B.lines, [zax[0], zax[1], z0], [zax[0], zax[1], H * 1.1], m3A(m3Mix(bg, mut, .8)), 1.8, null, R * .07);
-  L.add([zax[0], zax[1], H * 1.18], 'loss', { c: 'mut', italic: true, op: ia, pri: 1 });
+  // axes: w₁, w₂ (the two weights) and the loss, as short arrows off the rim (or on the floor with contours)
+  const AX = m3SurfAxes(I, fl), axc = m3A(m3Mix(bg, mut, .9 * clamp(ia * 1.4 - .3))), aq = moSmooth(clamp(ia * 1.4 - .3));
+  if (aq > .01) for (const [nm, lab] of [['w1', 'w_1'], ['w2', 'w_2'], ['loss', 'loss']]) {
+    const [A0, B0] = AX[nm]; m3Arrow(B.lines, A0, V3.lerp(A0, B0, aq), axc, 3.4, null, R * .08);
+    L.add(V3.add(B0, V3.mul(V3.norm(V3.sub(B0, A0)), R * (nm === 'loss' ? .14 : .2))), lab, { c: 'mut', italic: true, op: aq, pri: 1 });
+  }
   // ---- runs: trails (with a glow), the floor shadow of the path, iterate dots, the ball ----
   const lift = R * .055, idle = c.idle || 0;
   I.runs.forEach((run, r) => {
     const on = lerp(sp.on[r], s.on[r], p) * clamp(ia * 1.6 - .4); if (on <= .01) return;
     const U = m3SurfU(s, sp, praw, r), u = U.u, rc = col(run.col), i0 = Math.floor(u);
-    const pts = [], fl = [];
+    const pts = [], flr = [];
     for (let i = 0; i < Math.min(i0, run.n); i++) for (let k = 0; k < 12; k++) pts.push(m3Hop(I, r, i, k / 12, lift * .35));
     if (u > i0 && i0 < run.n) for (let k = 0; k <= 12; k++) { const t = (u - i0) * k / 12; pts.push(m3Hop(I, r, i0, t, lift * .35)); }
     else pts.push(m3SurfPos(I, r, Math.min(u, run.n), lift * .35));
-    pts.forEach(q => fl.push([q[0], q[1], z0]));
+    pts.forEach(q => flr.push([q[0], q[1], z0]));
     if (pts.length > 1) {
       const n = pts.length, cf = i => m3A(m3Mix(bg, rc, (.45 + .55 * Math.pow(i / (n - 1), 1.5)) * on));
-      m3Poly(B.lines, pts, cf, 3.6, 1);
-      m3Poly(B.glow, pts, i => m3A(rc, .16 * on * Math.pow(i / (n - 1), 2)), 13, 1);
-      if (v.contours !== false) m3Poly(B.lines, fl, m3A(m3Mix(bg, rc, .55 * on)), 2.4, 1, { dash: R * .05 });
+      m3Poly(B.lines, pts, cf, 7, 1);
+      m3Poly(B.glow, pts, i => m3A(rc, .2 * on * Math.pow(i / (n - 1), 2)), 26, 1);
+      if (fl) m3Poly(B.lines, flr, m3A(m3Mix(bg, rc, .55 * on)), 3, 1, { dash: R * .05 });
     }
-    for (let i = 1; i <= Math.min(i0, run.n); i++) { const q = run.path[i]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift * .35; m3Dot(B.dots, P0, 0, m3A(m3Mix(bg, rc, .85 * on)), 1, 4.2); }
+    for (let i = 1; i <= Math.min(i0, run.n); i++) { const q = run.path[i]; const P0 = m3SurfAt(I, q[0], q[1]); P0[2] += lift * .35; m3Dot(B.dots, P0, 0, m3A(m3Mix(bg, rc, .85 * on)), 1, 8.5); }
     const gone = run.exit ? clamp((u - (run.n - .4)) / .4) : 0, onB = on * (1 - gone);
-    const bp = m3SurfPos(I, r, u, lift), br = R * .052 * (1 + .05 * Math.sin(2 * Math.PI * (c.gt || 0) / 1.6) * idle) * clamp(ia * 2 - .6);
+    const bp = m3SurfPos(I, r, u, lift), br = R * .088 * (1 + .05 * Math.sin(2 * Math.PI * (c.gt || 0) / 1.6) * idle) * clamp(ia * 2 - .6);
     if (br > 0) {
-      if (onB > .01) { m3Dot(B.dots, bp, br * (1 - .5 * gone), m3A(m3Mix(bg, rc, onB), 1), 0); m3Dot(B.halo, bp, br * 3.4, m3A(rc, .55 * onB), 3); }
+      if (onB > .01) { m3Dot(B.dots, bp, br * (1 - .5 * gone), m3A(m3Mix(bg, rc, onB), 1), 0); m3Dot(B.halo, bp, br * 3, m3A(rc, .6 * onB), 3); }
       // drop line to the floor (the 2D contour picture below)
-      if (v.contours !== false && onB > .01) m3Poly(B.lines, [bp, [bp[0], bp[1], z0]], m3A(m3Mix(bg, rc, .35 * onB)), 1.4, 1, { dash: R * .03 });
-      if (run.lab && I.multi) L.add(bp, run.lab, { c: run.col, dy: -52, op: onB, pri: 3 - r * .1, font: 'mono' });
+      if (fl && onB > .01) m3Poly(B.lines, [bp, [bp[0], bp[1], z0]], m3A(m3Mix(bg, rc, .35 * onB)), 2, 1, { dash: R * .03 });
+      if (run.lab && I.multi) L.add(bp, run.lab, { c: run.col, dy: -64, op: onB, pri: 3 - r * .1, font: 'mono' });
     }
     // the step arrow (main run): grows first, the ball then hops along it
     if (r === 0 && U.moving && U.single) {
       const a = Math.floor(sp.it[r]), A0 = m3SurfPos(I, r, a, lift), B0 = m3SurfPos(I, r, a + 1, lift);
       const g = moSmooth(clamp(praw / .3)), fade = 1 - clamp((praw - .7) / .3);
-      if (fade > 0 && V3.len(V3.sub(B0, A0)) > 1e-3) m3Arrow(B.top, A0, V3.lerp(A0, B0, g), m3A(m3Mix(bg, rc, fade)), 3.4);
+      if (fade > 0 && V3.len(V3.sub(B0, A0)) > 1e-3) m3Arrow(B.top, A0, V3.lerp(A0, B0, g), m3A(m3Mix(bg, rc, fade)), 6);
     }
   });
   // ---- the gradient at the ball: ∇L uphill (coral) and −∇L downhill (amber), in the tangent plane ----
@@ -12597,18 +13052,18 @@ function m3SurfDraw(X) {
     const t1 = V3.norm([dx, dy, dz]), nrm = V3.norm(V3.cross(t1, [-dy, dx, 0])), t2 = V3.norm(V3.cross(nrm, t1)), hs = R * .32;
     const corner = (a, b) => V3.add(P0, V3.add(V3.mul(t1, a * hs), V3.mul(t2, b * hs)));
     m3Quad(B.glass, corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), m3A(col('v'), .16 * gr));
-    m3Poly(B.lines, [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)], m3A(m3Mix(bg, col('v'), .7 * gr)), 1.6, gr);
-    m3Arrow(B.top, P0, V3.lerp(P0, up, gr), m3A(col('no')), 3.6);
-    m3Arrow(B.top, P0, V3.lerp(P0, dn, gr), m3A(col('hot')), 3.6);
-    L.add(up, '∇L', { c: 'no', dy: -34, op: gr, pri: 4 }); L.add(dn, '−∇L', { c: 'hot', dy: 38, op: gr, pri: 4 });
+    m3Poly(B.lines, [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1), corner(-1, -1)], m3A(m3Mix(bg, col('v'), .7 * gr)), 2.6, gr);
+    m3Arrow(B.top, P0, V3.lerp(P0, up, gr), m3A(col('no')), 6.4);
+    m3Arrow(B.top, P0, V3.lerp(P0, dn, gr), m3A(col('hot')), 6.4);
+    L.add(up, '∇L', { c: 'no', dy: -40, op: gr, pri: 4 }); L.add(dn, '−∇L', { c: 'hot', dy: 44, op: gr, pri: 4 });
   }
   void lt; void mut;
 }
 function m3SurfLive(v, I, s, sp, p, c) {
   const moving = s.it.some((x, r) => x !== sp.it[r]); if (!moving) return null;
   const val = r => { const U = m3SurfU(s, sp, c.praw, r), q = m3SurfPos(I, r, U.u, 0); return Math.max(0, I.F.f(I.P, q[0], q[1]) - I.fmin); };
-  if (!I.multi) return `loss = ${m3L(val(0))}\nstep ${s.it[0]}`;
-  return I.runs.map((r, i) => `${r.lab}: ${m3L(val(i))}`).join('\n');
+  if (!I.multi) return `step ${s.it[0]} · loss = ${m3L(val(0))}`;
+  return I.runs.map((r, i) => `${r.lab}: ${m3L(val(i))}`).join(' · ');
 }
 M3_DEFS.surface3d = { init: m3SurfInit, gen: m3SurfGen, apply: m3SurfApply, draw: m3SurfDraw, live: m3SurfLive, key: m3SurfKey, occ: m3SurfOcc,
   facts: (v, I, s) => ({ out: I.runs.map(r => r.out), n: I.runs.map(r => r.n), it: s.it }) };
@@ -12623,7 +13078,7 @@ function m3Axes(X, Lx, o = {}) {
   for (let i = 0; i < 3; i++) {
     const e = [0, 0, 0]; e[i] = 1;
     const A0 = V3.add(org, V3.mul(e, -Lx * neg)), B0 = V3.add(org, V3.mul(e, Lx));
-    m3Arrow(B.lines, A0, V3.lerp(A0, B0, moSmooth(clamp(a * 1.25))), c, 1.8, null, Lx * .07);
+    m3Arrow(B.lines, A0, V3.lerp(A0, B0, moSmooth(clamp(a * 1.25))), c, 3, null, Lx * .07);
     if (nm[i]) L.add(V3.add(org, V3.mul(e, Lx * 1.13)), nm[i], { c: 'mut', italic: true, op: clamp(a * 1.5 - .5), pri: 1 });
   }
 }
@@ -12633,8 +13088,8 @@ function m3FloorGrid(X, n, step, z, key, alpha = .2) {
     const c = m3A(m3Mix(bg, col('a'), alpha)), Lg = n * step;
     for (let i = -n; i <= n; i++) {
       const t = i * step, q = clamp(iq * 1.5 - Math.abs(i) / n * .5); if (q <= 0) continue;
-      m3Poly(B.floor, [[t, 0, z], [t, Lg, z]], c, 1.2, q); m3Poly(B.floor, [[t, 0, z], [t, -Lg, z]], c, 1.2, q);
-      m3Poly(B.floor, [[0, t, z], [Lg, t, z]], c, 1.2, q); m3Poly(B.floor, [[0, t, z], [-Lg, t, z]], c, 1.2, q);
+      m3Poly(B.floor, [[t, 0, z], [t, Lg, z]], c, 1.8, q); m3Poly(B.floor, [[t, 0, z], [t, -Lg, z]], c, 1.8, q);
+      m3Poly(B.floor, [[0, t, z], [Lg, t, z]], c, 1.8, q); m3Poly(B.floor, [[0, t, z], [-Lg, t, z]], c, 1.8, q);
     }
   });
 }
@@ -12652,7 +13107,7 @@ const m3Vec = q => `(${q.map(m3Num).join(', ')})`;
 const M3_VMODES = ['vectors', 'span', 'transform', 'cross', 'project', 'eigen'];
 const M3_VDEF = { vectors: [[2, 1.2, 1.6]], span: [[2, .4, .5], [.3, 1.8, .7], [.6, .5, 2]], cross: [[1.8, .3, 0], [.6, 1.6, 0]], project: [[2.6, .7, .2], [1.1, 1.5, 1.6]], transform: [], eigen: [] };
 const M3_VMAT = { transform: [[1.5, 1, 0], [0, 1, 0], [0, .5, 1.2]], eigen: [[2, 1, 0], [1, 2, 0], [0, 0, .5]] };
-const M3_VCOL = ['a', 'hot', 'ok', 'no', 'v', 'fg'];
+const M3_VCOL = ['a', 'hot', 'ok', 'no', 'v', 'fg'], M3_EIGL = 2.1;
 function m3VecInit(v) {
   const mode = m3e(v.mode, M3_VMODES, v.matrix ? 'transform' : 'vectors');
   let raw = asArr(v.vectors).slice(0, 6); if (!raw.length) raw = M3_VDEF[mode];
@@ -12710,7 +13165,7 @@ function m3VecGen(v, I) {
       const E = I.eigs;
       D.push({ g: 1, basis: 1, cap: 'a matrix moves almost every arrow off its line', read: rows });
       D.push({ g: 1, eig: 1, basis: 0, cap: E.length > 1 ? `but ${E.length} directions are special` : 'but one direction is special' });
-      D.push({ g: 1, t: 1, long: 1, cap: 'they only stretch: eigenvectors', read: E.map((e, i) => `λ${i + 1} = ${m3Num(e.l)}`).join('\n') });
+      D.push({ g: 1, t: 1, long: 1, cap: 'they only stretch: eigenvectors', read: E.map((e, i) => `λ${i + 1} = ${m3Num(e.l)}`).join(' · ') });
       D.push({ g: 1, cap: 'the stretch factor is the eigenvalue' });
       break; }
     case 'cross':
@@ -12729,13 +13184,15 @@ function m3VecGen(v, I) {
   return D;
 }
 function m3VecKey(v, I, s) {
-  const Lx = I.Lx, Mt = M3x.lerp(M3x.I(), I.M, s.t), pts = [];
-  for (let i = 0; i < 3; i++) { const e = [0, 0, 0]; e[i] = Lx * 1.13; pts.push(e); const n = [0, 0, 0]; n[i] = -Lx * .7; pts.push(n); }
+  const Lx = I.Lx, Mt = M3x.lerp(M3x.I(), I.M, s.t), pts = [], moved = I.mode === 'transform' || I.mode === 'eigen';
+  // the axes' reach (a tighter frame when a matrix acts: the cube, the arrows and the eigen-lines are the subject)
+  const ax = moved ? .82 : 1.02, an = moved ? .45 : .4;
+  for (let i = 0; i < 3; i++) { const e = [0, 0, 0]; e[i] = Lx * ax; pts.push(e); const n = [0, 0, 0]; n[i] = -Lx * an; pts.push(n); }
   I.vecs.forEach((q, i) => { if (s.on[i]) pts.push(M3x.ap(Mt, q.v)); });
   if (s.cube || s.basis) for (let i = 0; i < 8; i++) pts.push(M3x.ap(Mt, [i & 1, i & 2 ? 1 : 0, i & 4 ? 1 : 0]));
   if (s.cross > 1) pts.push(I.cr);
-  if (s.eig) I.eigs.forEach(e => pts.push(M3x.ap(Mt, V3.mul(e.v, 1.6))));
-  return { az: m3n(v.az, I.mode === 'eigen' ? -14 : -52, -360, 360), el: m3n(v.el, I.mode === 'eigen' ? 24 : 20, -10, 80), pts, sway: 12, mx: .9, my: .88 };
+  if (s.eig) I.eigs.forEach(e => pts.push(M3x.ap(Mt, V3.mul(e.v, M3_EIGL)), V3.mul(e.v, Lx * .95)));
+  return { az: m3n(v.az, I.mode === 'eigen' ? -20 : -52, -360, 360), el: m3n(v.el, I.mode === 'eigen' ? 28 : 26, -10, 80), pts, sway: 12, mx: .92, my: .9 };
 }
 function m3VecDraw(X) {
   const { I, s, sp, p, ia, B, L, col, bg } = X, Lx = I.Lx, V = I.vecs;
@@ -12743,35 +13200,36 @@ function m3VecDraw(X) {
   const fade = k => lerp(sp[k] ? 1 : 0, s[k] ? 1 : 0, p);
   const moved = I.mode === 'transform' || I.mode === 'eigen';
   // the floor grid: a still ghost, and (when a matrix acts) the moving grid
-  m3FloorGrid(X, Math.ceil(Lx), 1, 0, 'v', moved ? .1 : .2);
+  m3FloorGrid(X, Math.ceil(Lx * (moved ? 1 : .8)), 1, 0, 'v', moved ? .1 : .2);
   if (moved) {
     const n = Math.ceil(Lx * .75), cg = m3A(m3Mix(bg, col('a'), .5)), cz = m3A(m3Mix(bg, col('a'), .78));
     for (let i = -n; i <= n; i++) {
       const q = clamp(ia * 1.5 - Math.abs(i) / n * .5); if (q <= 0) continue;
-      m3Poly(B.lines, [ap([i, 0, 0]), ap([i, n, 0])], i ? cg : cz, i ? 1.3 : 2, q); m3Poly(B.lines, [ap([i, 0, 0]), ap([i, -n, 0])], i ? cg : cz, i ? 1.3 : 2, q);
-      m3Poly(B.lines, [ap([0, i, 0]), ap([n, i, 0])], i ? cg : cz, i ? 1.3 : 2, q); m3Poly(B.lines, [ap([0, i, 0]), ap([-n, i, 0])], i ? cg : cz, i ? 1.3 : 2, q);
+      m3Poly(B.lines, [ap([i, 0, 0]), ap([i, n, 0])], i ? cg : cz, i ? 2 : 3, q); m3Poly(B.lines, [ap([i, 0, 0]), ap([i, -n, 0])], i ? cg : cz, i ? 2 : 3, q);
+      m3Poly(B.lines, [ap([0, i, 0]), ap([n, i, 0])], i ? cg : cz, i ? 2 : 3, q); m3Poly(B.lines, [ap([0, i, 0]), ap([-n, i, 0])], i ? cg : cz, i ? 2 : 3, q);
     }
     // the vertical lattice lines through the grid's middle rows, so depth moves too
     for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) m3Poly(B.lines, [ap([x, y, -1]), ap([x, y, 2])], m3A(m3Mix(bg, col('a'), .35)), 1.2, ia);
   }
-  m3Axes(X, Lx, { names: asArr(X.v.names).slice(0, 3).map(x => msStr(x, 6)).concat(['x', 'y', 'z']).slice(0, 3) });
+  m3Axes(X, Lx, { neg: moved ? .7 : .4, names: asArr(X.v.names).slice(0, 3).map(x => msStr(x, 6)).concat(['x', 'y', 'z']).slice(0, 3) });
   // basis arrows î ĵ k̂ (green, coral, blue) and the unit cube (amber; its volume is the determinant)
   const fb = fade('basis');
-  if (fb > .01) [['ok', 'î'], ['no', 'ĵ'], ['a', 'k̂']].forEach(([r, nm], i) => { const e = [0, 0, 0]; e[i] = 1; const tip = ap(e); m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fb)), m3A(m3Mix(bg, col(r), fb)), 4); L.add(tip, nm, { c: r, dy: -30, op: fb, pri: 5 }); });
+  if (fb > .01) [['ok', 'î'], ['no', 'ĵ'], ['a', 'k̂']].forEach(([r, nm], i) => { const e = [0, 0, 0]; e[i] = 1; const tip = ap(e); m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fb)), m3A(m3Mix(bg, col(r), fb)), 6.4); L.add(tip, nm, { c: r, dy: -30, op: fb, pri: 5 }); });
   const fc = fade('cube');
   if (fc > .01) {
     const C = i => ap([i & 1, i & 2 ? 1 : 0, i & 4 ? 1 : 0]), hot = col('hot'), gl = m3A(hot, .13 * fc), ed = m3A(m3Mix(bg, hot, .8 * fc));
     for (const f of [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]]) m3Quad(B.glass, C(f[0]), C(f[1]), C(f[2]), C(f[3]), gl);
-    for (const [a, b] of [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) m3Seg(B.lines, C(a), C(b), ed, 2);
+    for (const [a, b] of [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) m3Seg(B.lines, C(a), C(b), ed, 3.2);
   }
   // eigen-lines: through the origin; an arrow on each only stretches by λ while the matrix acts
   const fe = fade('eig');
   if (fe > .01) I.eigs.forEach((e, i) => {
     const vcol = col('v'), Lq = Lx * 1.05;
-    m3Poly(B.lines, [V3.mul(e.v, -Lq * fe), V3.mul(e.v, Lq * fe)], m3A(m3Mix(bg, vcol, .5 * fe)), 1.8, 1, { dash: Lx * .04 });
-    const base = V3.mul(e.v, 1.6), tip = ap(base);
-    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fe)), m3A(m3Mix(bg, vcol, fe)), 4.2);
-    L.add(tip, `λ${i + 1} = ${m3Num(e.l)}`, { c: 'v', dy: -34, op: fe * clamp(tt * 3), pri: 4, font: 'mono' });
+    m3Poly(B.lines, [V3.mul(e.v, -Lq * fe), V3.mul(e.v, Lq * fe)], m3A(m3Mix(bg, vcol, .55 * fe)), 2.6, 1, { dash: Lx * .04 });
+    const base = V3.mul(e.v, M3_EIGL), tip = ap(base);
+    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(fe)), m3A(m3Mix(bg, vcol, fe)), 6.4);
+    // λ at the far end of its own line (the arrows all start at the origin, so their tips can crowd)
+    L.add(V3.mul(e.v, Lq * fe * .97), `λ${i + 1} = ${m3Num(e.l)}`, { c: 'v', dy: -34, op: fe * clamp(tt * 3), pri: 4 - i * .1, font: 'mono' });
   });
   // span: the plane of every a·u + b·v (a translucent sheet with its own grid)
   const fs = fade('span');
@@ -12790,7 +13248,7 @@ function m3VecDraw(X) {
     const a = V[0].v, b = V[1].v, ab = V3.add(a, b), hc = col('hot');
     m3Quad(B.glass, [0, 0, 0], V3.mul(a, 1), V3.lerp(a, ab, fx), V3.mul(b, fx), m3A(hc, .2 * fx));
     m3Poly(B.lines, [a, V3.lerp(a, ab, fx)], m3A(m3Mix(bg, hc, .7 * fx)), 1.6, 1, { dash: Lx * .03 }); m3Poly(B.lines, [b, V3.lerp(b, ab, fx)], m3A(m3Mix(bg, hc, .7 * fx)), 1.6, 1, { dash: Lx * .03 });
-    if (fx2 > .01) { const c = I.cr, vc = col('v'); m3Arrow(B.top, [0, 0, 0], V3.mul(c, moSmooth(fx2)), m3A(m3Mix(bg, vc, fx2)), 4.4);
+    if (fx2 > .01) { const c = I.cr, vc = col('v'); m3Arrow(B.top, [0, 0, 0], V3.mul(c, moSmooth(fx2)), m3A(m3Mix(bg, vc, fx2)), 7);
       L.add(c, `${V[0].lab} × ${V[1].lab}`, { c: 'v', dy: -36, op: fx2, pri: 5 });
       // right-angle ticks at the origin
       const e1 = V3.mul(V3.norm(c), Lx * .07), ea = V3.mul(V3.norm(a), Lx * .07), eb = V3.mul(V3.norm(b), Lx * .07), wc = m3A(m3Mix(bg, vc, .8 * fx2));
@@ -12802,14 +13260,14 @@ function m3VecDraw(X) {
     const a = V[0].v, b = V[1].v, pr = I.pr, hc = col('hot');
     m3Poly(B.lines, [V3.mul(a, -Lx / Math.max(.1, V3.len(a))), V3.mul(a, Lx * 1.05 / Math.max(.1, V3.len(a)))], m3A(m3Mix(bg, col('mut'), .45 * fp)), 1.4, 1, { dash: Lx * .03 });
     m3Poly(B.lines, [b, V3.lerp(b, pr, moSmooth(fp))], m3A(m3Mix(bg, hc, .85 * fp)), 2.2, 1, { dash: Lx * .025 });
-    if (fp2 > .01) { m3Arrow(B.top, [0, 0, 0], V3.mul(pr, moSmooth(fp2)), m3A(m3Mix(bg, hc, fp2)), 5.2); L.add(V3.mul(pr, .6), 'proj', { c: 'hot', dy: 40, op: fp2, pri: 5, italic: true }); }
+    if (fp2 > .01) { m3Arrow(B.top, [0, 0, 0], V3.mul(pr, moSmooth(fp2)), m3A(m3Mix(bg, hc, fp2)), 7.6); L.add(V3.mul(pr, .6), 'proj', { c: 'hot', dy: 40, op: fp2, pri: 5, italic: true }); }
     const dn = V3.sub(b, pr); if (V3.len(dn) > 1e-3) { const e1 = V3.mul(V3.norm(dn), Lx * .06), e2 = V3.mul(V3.norm(a), -Lx * .06 * Math.sign(V3.dot(a, pr) || 1)); m3Poly(B.lines, [V3.add(pr, e1), V3.add(V3.add(pr, e1), e2), V3.add(pr, e2)], m3A(m3Mix(bg, hc, .7 * fp)), 1.5, 1); }
   }
   // the arrows themselves (with component guides: tip → floor → axis)
   V.forEach((q, i) => {
     const f = lerp(sp.on[i], s.on[i], p) * clamp(ia * 1.5 - .4); if (f <= .01) return;
     const tip = ap(q.v), c = col(q.col);
-    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(f)), m3A(m3Mix(bg, c, f)), 4.6);
+    m3Arrow(B.top, [0, 0, 0], V3.mul(tip, moSmooth(f)), m3A(m3Mix(bg, c, f)), 7);
     m3Dot(B.halo, tip, Lx * .03, m3A(c, .35 * f), 3);
     if (q.lab) L.add(tip, q.lab, { c: q.col, dy: -36, dx: 10, op: f, pri: 6 - i * .1, italic: true });
     const fg = lerp(sp.guide ? 1 : 0, s.guide ? 1 : 0, p) * f * (i === V.length - 1 || I.mode === 'vectors' ? 1 : 0);
@@ -12820,7 +13278,7 @@ function m3VecDraw(X) {
     const f = fade('sum') * (s.on[0] && s.on[1] ? 1 : 0);
     if (f > .01) { const a = V[0].v, b = V[1].v, sm = V3.add(a, b), c = col('v');
       m3Poly(B.lines, [a, V3.lerp(a, sm, moSmooth(f))], m3A(m3Mix(bg, col(V[1].col), .6 * f)), 2, 1, { dash: Lx * .03 });
-      m3Arrow(B.top, [0, 0, 0], V3.mul(sm, moSmooth(f)), m3A(m3Mix(bg, c, f)), 4.6); L.add(sm, `${V[0].lab} + ${V[1].lab}`, { c: 'v', dy: -36, op: f, pri: 6 }); }
+      m3Arrow(B.top, [0, 0, 0], V3.mul(sm, moSmooth(f)), m3A(m3Mix(bg, c, f)), 7); L.add(sm, `${V[0].lab} + ${V[1].lab}`, { c: 'v', dy: -36, op: f, pri: 6 }); }
   }
 }
 M3_DEFS.vectors3d = { init: m3VecInit, gen: m3VecGen, apply: m3VecApply, draw: m3VecDraw, key: m3VecKey,
@@ -12863,11 +13321,16 @@ function m3NetInit(v) {
   const dW = W.map((Wl, l) => Wl.map((row, j) => row.map((w, i) => dlt[l + 1][j] * F0.A[l][i])));
   let lr = m3n(v.lr, .5, .01, 5), W1, B1, p1;
   for (let k = 0; k < 6; k++) { W1 = W.map((Wl, l) => Wl.map((row, j) => row.map((w, i) => w - lr * dW[l][j][i]))); B1 = Bv.map((bl, l) => bl.map((b, j) => b - lr * dlt[l + 1][j])); p1 = m3NetFwd(N, W1, B1, x).A[nL - 1]; if ((out > 1 ? p1[tgt] : (tgt ? p1[0] : 1 - p1[0])) > (out > 1 ? pOut[tgt] : (tgt ? pOut[0] : 1 - pOut[0]))) break; lr /= 2; }
-  // positions: layers along x, neurons stacked in z (two staggered columns in depth past 5)
-  const gap = 2.2, pos = Ls.map((n, l) => Array.from({ length: n }, (_, j) => { const two = n > 5, r = two ? Math.floor(j / 2) : j, rows = two ? Math.ceil(n / 2) : n; return [(l - (nL - 1) / 2) * gap, two ? (j % 2 ? .45 : -.45) : 0, ((rows - 1) / 2 - r) * (two ? 1.25 : 1.15) + (two && j % 2 ? -.28 : 0)]; }));
+  // positions. Landscape: layers along x (left → right), neurons stacked in z. Vertical (a tall stage): the signal flows
+  // top → bottom, layers stacked in z, neurons side by side in x. Past 5 neurons a layer folds into two staggered rows in depth.
+  const flow = VERT ? 'down' : 'right', gap = VERT ? clamp(4.2 / Math.max(1, nL - 1), 1.2, 1.7) : 2.2;
+  const pos = Ls.map((n, l) => Array.from({ length: n }, (_, j) => {
+    const two = n > 5, r = two ? Math.floor(j / 2) : j, rows = two ? Math.ceil(n / 2) : n, across = ((rows - 1) / 2 - r) * (two ? (VERT ? 1.7 : 1.25) : (VERT ? 2.1 : 1.15)) + (two && j % 2 ? -.28 : 0), depth = two ? (j % 2 ? .45 : -.45) : 0, along = (l - (nL - 1) / 2) * gap;
+    return flow === 'down' ? [-across, depth, -along] : [along, depth, across];
+  }));
   const labs = (a, n, d) => Array.from({ length: n }, (_, i) => asArr(a)[i] != null ? msStr(asArr(a)[i], 10) : d(i));
   const I = { f: -1, b: 0, hl: -1, upd: 0 };
-  m3Hide(I, 'N', N); m3Hide(I, 'W', W); m3Hide(I, 'B', Bv); m3Hide(I, 'W1', W1); m3Hide(I, 'x', x); m3Hide(I, 'F', F0); m3Hide(I, 'p0', pOut); m3Hide(I, 'p1', p1); m3Hide(I, 'tgt', tgt);
+  m3Hide(I, 'flow', flow); m3Hide(I, 'N', N); m3Hide(I, 'W', W); m3Hide(I, 'B', Bv); m3Hide(I, 'W1', W1); m3Hide(I, 'x', x); m3Hide(I, 'F', F0); m3Hide(I, 'p0', pOut); m3Hide(I, 'p1', p1); m3Hide(I, 'tgt', tgt);
   m3Hide(I, 'loss', loss); m3Hide(I, 'dlt', dlt); m3Hide(I, 'dW', dW); m3Hide(I, 'pos', pos); m3Hide(I, 'lr', lr);
   m3Hide(I, 'inL', labs(v.inputs, Ls[0], i => `x_${i + 1}`)); m3Hide(I, 'outL', labs(v.outputs, Ls[nL - 1], i => `y_${i + 1}`));
   m3Hide(I, 'wmax', Math.max(1e-6, ...W.flat(2).map(Math.abs))); m3Hide(I, 'gmax', Math.max(1e-9, ...dW.flat(2).map(Math.abs)));
@@ -12881,7 +13344,7 @@ function m3NetApply(s, d, i, I) {
   if (d.hl !== undefined) { const a = asArr(d.hl); const l = m3i(a[0], -1, -1, nL - 1); s.hl = Array.isArray(d.hl) && l >= 0 ? l * 16 + m3i(a[1], 0, 0, I.N.Ls[l] - 1) : -1; }
   return s;
 }
-const m3NetProbs = (I, p) => I.outL.map((nm, j) => `${nm} ${msF(p[j], 2)}`).join('\n');
+const m3NetProbs = (I, p) => I.outL.map((nm, j) => `${nm} ${msF(p[j], 2)}`).join(' · ');
 function m3NetGen(v, I) {
   const D = [], { Ls, nL, act } = I.N, mode = m3e(v.mode, ['forward', 'backprop', 'both'], 'both'), F = I.F;
   // the neuron to open up: the most active one in the first hidden layer
@@ -12892,7 +13355,7 @@ function m3NetGen(v, I) {
     D.push({ g: 1, f: 0, cap: 'the input goes in', read: `x = (${I.x.map(q => msG(q, 2)).join(', ')})` });
     for (let l = 1; l < nL; l++) {
       D.push({ g: 1, f: l, long: 1, cap: l === 1 ? `weighted sums, then ${act}` : l === nL - 1 ? 'the last layer gives the answer' : 'and again, layer by layer', read: l === nL - 1 ? m3NetProbs(I, I.p0) : undefined });
-      if (l === 1 && nL > 2) { D.push({ g: 1, hl: [l1, j1], cap: 'one neuron, up close', read: `z = Σ w·x + b = ${msF(zz, 2)}\n${act}(z) = ${msF(aa, 2)}` }); D.push({ hl: -1, cap: 'every neuron does the same' }); }
+      if (l === 1 && nL > 2) { D.push({ g: 1, hl: [l1, j1], cap: 'one neuron, up close', read: `z = ${msF(zz, 2)} → ${act}(z) = ${msF(aa, 2)}` }); D.push({ hl: -1, cap: 'every neuron does the same' }); }
     }
     if (mode === 'forward') D.push({ g: 1, cap: `its guess: ${I.outL[best]}`, read: m3NetProbs(I, I.p0) });
   } else D.push({ f: nL - 1, cap: 'the forward pass made a guess', read: m3NetProbs(I, I.p0) });
@@ -12907,9 +13370,18 @@ function m3NetGen(v, I) {
 }
 function m3NetKey(v, I, s) {
   const pos = I.pos, nL = I.N.nL, pts = [];
-  pos.forEach((L0, l) => L0.forEach(q => { pts.push(V3.add(q, [0, 0, .3]), V3.add(q, [0, 0, -.3])); if (l === 0) pts.push(V3.add(q, [-1.2, 0, 0])); if (l === nL - 1) pts.push(V3.add(q, [1.5, 0, 0])); }));
-  const base = { az: m3n(v.az, -68, -360, 360), el: m3n(v.el, 14, -20, 70), pts, sway: 10, mx: .92, my: .84 };
-  if (s.hl >= 0) { const l = Math.floor(s.hl / 16), j = s.hl % 16, sub = [...pos[l - 1] || [], ...pos[l]].flatMap(q => [V3.add(q, [0, 0, .45]), V3.add(q, [0, 0, -.45]), V3.add(q, [-.6, 0, 0]), V3.add(q, [.6, 0, 0])]); void j; return { ...base, pts: sub, az: base.az + 16, el: base.el + 4, mx: .8, my: .75 }; }
+  const down = I.flow === 'down';
+  // every neuron (with room for its sphere) and its labels: inputs above / left, outputs below / right
+  pos.forEach((L0, l) => L0.forEach(q => {
+    for (const d of [[.36, 0, 0], [-.36, 0, 0], [0, 0, .36], [0, 0, -.36]]) pts.push(V3.add(q, d));
+    if (l === 0) pts.push(V3.add(q, down ? [0, 0, .78] : [-1.2, 0, 0]));
+    if (l === nL - 1) pts.push(...(down ? [V3.add(q, [0, 0, -1.25]), V3.add(q, [.45, 0, -1.25]), V3.add(q, [-.45, 0, -1.25])] : [V3.add(q, [1.5, 0, 0])]));
+  }));
+  const base = { az: m3n(v.az, down ? -80 : -68, -360, 360), el: m3n(v.el, down ? 10 : 14, -20, 70), pts, sway: 9, mx: .93, my: .92 };
+  if (s.hl >= 0) {   // one neuron up close: the camera fills the stage with its layer and the layer feeding it
+    const l = Math.floor(s.hl / 16), sub = [...pos[l - 1] || [], ...pos[l]].flatMap(q => [V3.add(q, [0, 0, .45]), V3.add(q, [0, 0, -.45]), V3.add(q, [-.5, 0, 0]), V3.add(q, [.5, 0, 0])]);
+    return { ...base, pts: sub, az: base.az + 14, el: base.el + 6, mx: .9, my: .86 };
+  }
   return base;
 }
 function m3NetDraw(X) {
@@ -12927,7 +13399,7 @@ function m3NetDraw(X) {
     const Wl = I.W[l], W1 = I.W1[l], g = I.dW[l];
     const into = lit(l + 1), passing = clamp(Ff - l), bk = back(l);
     for (let j = 0; j < Ls[l + 1]; j++) for (let i = 0; i < Ls[l]; i++) {
-      const w = lerp(Wl[j][i], W1[j][i], up), aw = Math.abs(w) / I.wmax, dd = V3.norm(V3.sub(pos[l + 1][j], pos[l][i])), A0 = V3.add(pos[l][i], V3.mul(dd, .26)), B0 = V3.sub(pos[l + 1][j], V3.mul(dd, .28));
+      const w = lerp(Wl[j][i], W1[j][i], up), aw = Math.abs(w) / I.wmax, dd = V3.norm(V3.sub(pos[l + 1][j], pos[l][i])), A0 = V3.add(pos[l][i], V3.mul(dd, .29)), B0 = V3.sub(pos[l + 1][j], V3.mul(dd, .31));
       const sig = Math.abs(w * F.A[l][i]) / Math.max(1e-6, ...Wl.flat().map(Math.abs)) / amax[l];   // how much flows on this edge
       const h1 = hlA(l + 1, j);
       let a = (.16 + .5 * aw) * (1 + .9 * into * clamp(sig)) * (1 - .75 * anyHl * (1 - h1));
@@ -12935,7 +13407,7 @@ function m3NetDraw(X) {
       const gb = Math.abs(g[j][i]) / I.gmax * clamp(bk * 1.5 - .5) * (1 - up * .6);
       if (gb > .01) cc = m3Mix(cc, hot, clamp(gb * 1.2));
       const rev = clamp(ia * 1.6 - .35 - l * .12);
-      if (rev > 0) m3Seg(B.lines, A0, V3.lerp(A0, B0, moSmooth(rev)), m3A(cc), (1 + 2.6 * aw) * (1 + .5 * h1));
+      if (rev > 0) m3Seg(B.lines, A0, V3.lerp(A0, B0, moSmooth(rev)), m3A(cc), (1.6 + 3.6 * aw) * (1 + .5 * h1));
       // forward pulse
       if (passing > 0 && passing < 1 && Ff > sp.f - 1e-6 && s.f > sp.f) { const u = moSmooth(passing), q = V3.lerp(A0, B0, u), st = clamp(sig) * Math.sin(Math.PI * u);
         if (st > .03) { m3Dot(B.halo, q, .32, m3A(blue, .6 * st), 3); m3Dot(B.dots, q, .055 + .04 * clamp(sig), m3A(m3Mix(bg, fg, st)), 0); } }
@@ -12951,7 +13423,7 @@ function m3NetDraw(X) {
     const rev = clamp(ia * 1.8 - .2 - l * .1); if (rev <= 0) return;
     const on = lit(l), act = l === nL - 1 ? pOut[j] : Math.abs(F.A[l][j]) / amax[l], h1 = hlA(l, j);
     const base = m3Mix(bg, fg, .07), body = m3Mix(base, l === nL - 1 ? hot : fg, clamp(on * (.12 + .88 * act)));
-    const r = .24 * moSmooth(rev) * (1 + .15 * h1);
+    const r = .27 * moSmooth(rev) * (1 + .15 * h1);
     m3Dot(B.dots, q, r, m3A(body), 0);
     m3Dot(B.dots, q, r * 1.08, m3A(m3Mix(bg, h1 > .01 ? hot : mut, (.5 + .5 * h1) * (1 - .6 * anyHl * (1 - h1)))), 2, 2.2);
     if (on * act > .05) m3Dot(B.halo, q, r * 2.2, m3A(l === nL - 1 ? hot : fg, .22 * on * act), 3);
@@ -12959,9 +13431,13 @@ function m3NetDraw(X) {
     const rb = clamp(Bf - (nL - 1 - l)), dv = Math.abs(asArr(I.dlt[l])[j] || 0) / dmax[l];
     if (rb > .01) m3Dot(B.dots, q, r * (1.32 + .2 * dv), m3A(m3Mix(bg, hot, rb * (.35 + .65 * dv) * (1 - .7 * up))), 2, 2.6);
     // values beside the neurons: inputs on the left, output probabilities on the right
-    if (l === 0) L.add(q, `${I.inL[j]}`, { dx: -40, anchor: 'end', c: 'mut', italic: true, op: rev * (1 - .6 * anyHl), pri: 2 });
-    if (l === nL - 1) L.add(q, `${I.outL[j]} ${msF(pOut[j], 2)}`, { dx: 40, anchor: 'start', c: j === I.tgt && Bf >= 1 ? 'hot' : 'fg', op: rev * clamp(on * 1.2 - .1 + (s.f < nL - 1 ? 0 : 0)), pri: 3, font: 'mono' });
-    if (h1 > .01) L.add(q, msF(F.A[l][j], 2), { dy: -48, c: 'hot', op: h1, pri: 5, font: 'mono' });
+    const down = I.flow === 'down', oc = j === I.tgt && Bf >= 1 ? 'hot' : 'fg', oo = rev * clamp(on * 1.2 - .1);
+    if (l === 0) L.add(q, `${I.inL[j]}`, down ? { dy: -62, c: 'mut', italic: true, op: rev * (1 - .6 * anyHl), pri: 2 } : { dx: -44, anchor: 'end', c: 'mut', italic: true, op: rev * (1 - .6 * anyHl), pri: 2 });
+    if (l === nL - 1) {
+      if (down) { L.add(q, `${I.outL[j]}`, { dy: 64, c: oc, op: oo, pri: 3, italic: true }); L.add(q, msF(pOut[j], 2), { dy: 122, c: oc, op: oo, pri: 3, font: 'mono' }); }
+      else L.add(q, `${I.outL[j]} ${msF(pOut[j], 2)}`, { dx: 44, anchor: 'start', c: oc, op: oo, pri: 3, font: 'mono' });
+    }
+    if (h1 > .01) L.add(q, msF(F.A[l][j], 2), { dy: -60, c: 'hot', op: h1, pri: 5, font: 'mono' });
   }));
   void praw; void c;
 }
@@ -13061,9 +13537,9 @@ function m3PtsGen(v, I) {
     case 'pca': {
       const f = I.frac;
       D.push({ cap: 'a cloud: three numbers per point', read: `${n} points` });
-      D.push({ g: 1, pc: 1, cap: 'the direction of most spread', read: `PC1: ${m3Pct(f[0])}` });
-      D.push({ g: 1, pc: 2, cap: 'the most spread at right angles', read: `PC1: ${m3Pct(f[0])}\nPC2: ${m3Pct(f[1])}` });
-      D.push({ g: 1, pc: 3, cap: 'what is left is thin', read: `PC1: ${m3Pct(f[0])}\nPC2: ${m3Pct(f[1])}\nPC3: ${m3Pct(f[2])}` });
+      D.push({ g: 1, pc: 1, cap: 'the direction of most spread', read: `PC1 ${m3Pct(f[0])}` });
+      D.push({ g: 1, pc: 2, cap: 'the most spread at right angles', read: `PC1 ${m3Pct(f[0])} · PC2 ${m3Pct(f[1])}` });
+      D.push({ g: 1, pc: 3, cap: 'what is left is thin', read: `PC1 ${m3Pct(f[0])} · PC2 ${m3Pct(f[1])} · PC3 ${m3Pct(f[2])}` });
       D.push({ g: 1, plane: 1, cap: 'keep the top two: a plane' });
       D.push({ g: 1, flat: 1, long: 1, cap: 'project every point onto it' });
       D.push({ g: 1, cap: `two numbers each, ${m3Pct(f[0] + f[1])} of the spread kept`, read: `kept: ${m3Pct(f[0] + f[1])}` });
@@ -13088,11 +13564,15 @@ function m3PtsGen(v, I) {
   return D;
 }
 function m3PtsKey(v, I, s) {
-  const b = I.bb, pts = m3BoxPts([b[0], b[1], I.zf, b[3], b[4], b[5]]);
-  return { az: m3n(v.az, I.mode === 'classify' ? -15 : -50, -360, 360), el: m3n(v.el, I.mode === 'pca' ? 24 : 18, -10, 80), pts, sway: 14, mx: .9, my: .86 };
+  // the frame hugs the points themselves and their floor shadows (not the bounding box, whose corners are empty air)
+  const P = I.P, st = Math.max(1, Math.floor(P.length / 90)), pts = [];
+  for (let i = 0; i < P.length; i += st) pts.push(P[i], [P[i][0], P[i][1], I.zf]);
+  if (I.mode === 'classify' && s.plane) { const w = I.w, m = I.mean, ctr = V3.sub(m, V3.mul(w, V3.dot(w, m) + I.b)), t1 = V3.norm(V3.cross(w, Math.abs(w[2]) < .9 ? [0, 0, 1] : [1, 0, 0])), t2 = V3.cross(w, t1), S0 = I.ext * .42;
+    for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) pts.push(V3.add(ctr, V3.add(V3.mul(t1, x * S0), V3.mul(t2, y * S0)))); }
+  return { az: m3n(v.az, I.mode === 'classify' ? -15 : -50, -360, 360), el: m3n(v.el, I.mode === 'pca' ? 26 : 22, -10, 80), pts, sway: 14, mx: .93, my: .9 };
 }
 function m3PtsDraw(X) {
-  const { I, s, sp, p, ia, B, L, col, bg } = X, P = I.P, n = P.length, ext = I.ext, r0 = ext * .021;
+  const { I, s, sp, p, ia, B, L, col, bg } = X, P = I.P, n = P.length, ext = I.ext, r0 = ext * (n > 150 ? .022 : .027);
   const fade = k => lerp(sp[k] ? 1 : 0, s[k] ? 1 : 0, p);
   const b = I.bb, gs = Math.max(.5, Math.round(ext / 6 * 2) / 2), gn = Math.ceil(Math.max(Math.abs(b[0]), Math.abs(b[3]), Math.abs(b[1]), Math.abs(b[4])) / gs) + 1;
   m3FloorGrid(X, gn, gs, I.zf, 'p', .16);
@@ -13115,7 +13595,7 @@ function m3PtsDraw(X) {
       trail[trail.length - 1] = cj; if (trail.length > 1) m3Poly(B.lines, trail, m3A(m3Mix(bg, cc, .55 * on)), 2, 1, { dash: ext * .02 });
       m3Dot(B.dots, cj, r0 * 2.6 * moSmooth(on), m3A(m3Mix(bg, cc, on)), 0); m3Dot(B.dots, cj, r0 * 3.4, m3A(m3Mix(bg, col('fg'), on)), 2, 2.5);
       m3Dot(B.halo, cj, r0 * 8, m3A(cc, .35 * on), 3);
-      if (spoke > .01 && A1) for (let i = 0; i < n; i++) if (A1[i] === j) m3Seg(B.lines, P[i], cj, m3A(m3Mix(bg, cc, .28 * spoke)), 1);
+      if (spoke > .01 && A1) for (let i = 0; i < n; i++) if (A1[i] === j) m3Seg(B.lines, P[i], cj, m3A(m3Mix(bg, cc, .34 * spoke)), 1.6);
       m3Seg(B.lines, [cj[0], cj[1], I.zf], cj, m3A(m3Mix(bg, cc, .25 * on)), 1);
     }
   }
@@ -13130,7 +13610,7 @@ function m3PtsDraw(X) {
       m3Poly(B.lines, [Q(-1, -1), Q(1, -1), Q(1, 1), Q(-1, 1), Q(-1, -1)], m3A(m3Mix(bg, vc, .7 * pl)), 1.8, 1); }
     const shown = lerp(sp.pc, s.pc, p);
     E.forEach((e, k) => { const a = clamp(shown - k); if (a <= .01) return; const Lq = 2 * Math.sqrt(Math.max(1e-6, e.l)) * moSmooth(a), cc = ['ok', 'no', 'hot'][k];
-      m3Arrow(B.top, m, V3.add(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), a)), 4.4); m3Seg(B.lines, m, V3.sub(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), .5 * a)), 2.2);
+      m3Arrow(B.top, m, V3.add(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), a)), 6.6); m3Seg(B.lines, m, V3.sub(m, V3.mul(e.v, Lq)), m3A(m3Mix(bg, col(cc), .5 * a)), 3.2);
       L.add(V3.add(m, V3.mul(e.v, Lq * 1.08)), `PC${k + 1}`, { c: cc, dy: -30, op: a, pri: 5 - k * .1, font: 'mono' }); });
   }
   if (I.mode === 'classify') {
@@ -13141,7 +13621,7 @@ function m3PtsDraw(X) {
     if (pl > .01) { m3Quad(B.glass, Q(-1, -1), Q(1, -1), Q(1, 1), Q(-1, 1), m3A(vc, .13 * pl));
       for (let k = -4; k <= 4; k++) { m3Seg(B.lines, Q(k / 4, -1), Q(k / 4, 1), m3A(m3Mix(bg, vc, .22 * pl)), 1); m3Seg(B.lines, Q(-1, k / 4), Q(1, k / 4), m3A(m3Mix(bg, vc, .22 * pl)), 1); }
       m3Poly(B.lines, [Q(-1, -1), Q(1, -1), Q(1, 1), Q(-1, 1), Q(-1, -1)], m3A(m3Mix(bg, vc, .75 * pl)), 2, 1); }
-    if (nv > .01) { m3Arrow(B.top, ctr, V3.add(ctr, V3.mul(w, ext * .3 * moSmooth(nv))), m3A(m3Mix(bg, vc, nv)), 4.4); L.add(V3.add(ctr, V3.mul(w, ext * .33)), 'w', { c: 'v', italic: true, dy: -30, op: nv, pri: 5 }); }
+    if (nv > .01) { m3Arrow(B.top, ctr, V3.add(ctr, V3.mul(w, ext * .3 * moSmooth(nv))), m3A(m3Mix(bg, vc, nv)), 6.6); L.add(V3.add(ctr, V3.mul(w, ext * .33)), 'w', { c: 'v', italic: true, dy: -30, op: nv, pri: 5 }); }
     if (sd > .01) for (let i = 0; i < n; i++) if (I.pred[i] !== (I.cls[i] ? 1 : 0)) m3Dot(B.dots, P[i], r0 * 2.2, m3A(m3Mix(bg, col('hot'), sd)), 2, 2.5);
     void c0;
   }
@@ -13149,7 +13629,7 @@ function m3PtsDraw(X) {
     const qa = fade('q'), q = I.query, vt = fade('vote'), nnF = lerp(sp.nn, s.nn, p);
     if (qa > .01) {
       const wc = col(M3_PCOL[I.win]), qc = m3Mix(col('fg'), wc, vt);
-      I.order.forEach((i, k) => { const a = clamp(nnF - k); if (a <= .01) return; m3Seg(B.lines, q, V3.lerp(q, P[i], moSmooth(a)), m3A(m3Mix(bg, col(M3_PCOL[I.cls[i]]), .8 * a)), 2.2); m3Dot(B.dots, P[i], r0 * 1.9, m3A(m3Mix(bg, col('fg'), a)), 2, 2.4); });
+      I.order.forEach((i, k) => { const a = clamp(nnF - k); if (a <= .01) return; m3Seg(B.lines, q, V3.lerp(q, P[i], moSmooth(a)), m3A(m3Mix(bg, col(M3_PCOL[I.cls[i]]), .8 * a)), 3.4); m3Dot(B.dots, P[i], r0 * 1.9, m3A(m3Mix(bg, col('fg'), a)), 2, 2.4); });
       const kk = Math.min(I.order.length - 1, Math.max(0, Math.ceil(nnF) - 1)), rad = I.order.length && nnF > .01 ? Math.sqrt(I.order.slice(0, kk + 1).reduce((mx, i) => Math.max(mx, V3.dot(V3.sub(P[i], q), V3.sub(P[i], q))), 0)) : 0;
       if (rad > 0) { m3Dot(B.halo, q, rad * 1.04, m3A(m3Mix(bg, col('mut'), .6), .5 * qa), 2, 1.6); }
       m3Dot(B.dots, q, r0 * 2.3 * moSmooth(qa), m3A(m3Mix(bg, qc, qa)), 0); m3Dot(B.halo, q, r0 * 7, m3A(qc, .45 * qa), 3);
@@ -13168,6 +13648,8 @@ function m3PtsDraw(X) {
 M3_DEFS.points3d = { init: m3PtsInit, gen: m3PtsGen, apply: m3PtsApply, draw: m3PtsDraw, key: m3PtsKey,
   facts: (v, I) => ({ n: I.P.length, ...(I.In ? { spread: I.In, rounds: I.Cs.length - 1 } : {}), ...(I.frac ? { frac: I.frac } : {}), ...(I.acc != null ? { acc: I.acc } : {}), ...(I.votes ? { votes: I.votes, kn: I.kn } : {}) }) };
 S.points3d = m3Mk('points3d', M3_DEFS.points3d);
+// tests: the mathshort text morph on an element of the page's own
+window.__moMorph = el => moTextMorph(el, s => rich(msStr(s, 140)));
 
 // ---------- rig2d (1/2): 2D character rig — skeleton, IK, poses, cycles, faces, body styles, props ----------
 // Everything here is a pure function of time. Character space: facing right, y up, origin on the ground under the hip,

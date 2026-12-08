@@ -902,6 +902,7 @@ function s3SetF(K, p, kind, x, z, ry = 0, o = {}) {
       s3SetSpray(K, rec, nz, tip.sub(nz).normalize(), spray); (Wd.blowers = Wd.blowers || []).push(rec); g.userData.blower = rec;
       break; }
     case 'pile': case 'heap': case 'snowpile': case 'cashpile': case 'paperpile': case 'foampile': { s3SetPile(K, g, o.pile || o.text || { snowpile: 'snow', cashpile: 'cash', paperpile: 'paper', foampile: 'foam' }[kind] || 'snow', 0, 0, { ...o, y: 0 }); break; }
+    case 'djbooth': case 'decks': case 'turntables': { p.remove(g); return s3SetDJBooth(K, p, x, z, ry, o); }
     case 'banner': {   // wide hanging banner (company photo backdrop): spec text, two poles + top bar
       const bw = o.w || 6, c = o.color || pal.awn[1]; [1, -1].forEach(sd => { K.cyl(g, '#5a5f68', .05, 3.4, sd * (bw / 2 + .1), 1.7, 0, 6); K.cyl(g, '#5a5f68', .25, .05, sd * (bw / 2 + .1), .03, 0, 8); }); K.cyl(g, '#5a5f68', .03, bw + .3, 0, 3.3, 0, 5).rotation.z = Math.PI / 2;
       const cloth = K.grp(g, 0, 3.3, 0); K.box(cloth, c, bw, 1.3, .03, 0, -.68, 0); K.sign(cloth, s3SetTxt(o.text, 'NOVA LABS · TEAM PHOTO', 30), bw - .3, 1.0, 0, -.68, .02, { bg: c, fg: '#ffffff', size: .5 }); s3SetLive(cloth);
@@ -1563,7 +1564,7 @@ S3SET_BUILD.campus = (K, set) => {
 // kinds s3SetF knows (props in the spec reach them through s3Furn)
 const S3SET_KIT_KINDS = new Set(['odesk', 'ochair', 'cabinet', 'whiteboard', 'pingpong', 'snackwall', 'standdesk', 'beanbag', 'squatrack', 'gbench', 'treadmill', 'dbrack', 'punchbag', 'armchair', 'boommic', 'panel', 'onair', 'cafetable', 'stool', 'espresso', 'pastry',
   'nightstand', 'alarm', 'lectern', 'bookshelf', 'readtable', 'booth', 'boardtable', 'teller', 'stanchion', 'vault', 'atm', 'column', 'gateseats', 'recliner', 'lounger', 'umbrella', 'palm', 'cartfood', 'trafficlight', 'streetlamp', 'acunit', 'stall',
-  'printer', 'copier', 'blower', 'cannon', 'snowmachine', 'moneygun', 'confetticannon', 'leafblower', 'pile', 'heap', 'snowpile', 'cashpile', 'paperpile', 'foampile', 'banner'].concat(Object.keys(S3SET_VEH_KINDS)));
+  'djbooth', 'decks', 'turntables', 'printer', 'copier', 'blower', 'cannon', 'snowmachine', 'moneygun', 'confetticannon', 'leafblower', 'pile', 'heap', 'snowpile', 'cashpile', 'paperpile', 'foampile', 'banner'].concat(Object.keys(S3SET_VEH_KINDS)));
 // spray of particles from a nozzle (snow, confetti, cash, leaves, foam): instanced, loop-snapped; on when rec.windows is empty or t is inside one
 function s3SetSpray(K, rec, o, dir, kind) {
   const Wd = K.Wd, T3 = K.T3; if (kind === 'air' || kind === 'none') return;
@@ -1727,4 +1728,140 @@ Object.assign(S3SET_SET_KINDS, { studionight: 'studio_night', nightstudio: 'stud
 S3SET_INTERIOR.add('studio_night');
 
 // handles for tests, debugging and other streams (no spec input reaches these)
+// =====================================================================================================================
+// B-BAG: dj_booth prop and the house_party set (night lawn party in front of a porch-and-columns house)
+// Spec text (sign over the door, banner) goes through s3SetTxt (clamped, control chars and markup stripped) into canvas only.
+// Every animated part is a pure function of time through Wd.per / the beat clock (s3dBeat in 46d when present).
+// =====================================================================================================================
+const S3SET_BEAM_COLS = ['#ff3da8', '#3de0ff', '#a66bff', '#ffcf3d', '#3dff9e', '#ff6b3d'];
+function s3SetBeatOf(Wd, t) { if (typeof s3dBeat === 'function') return s3dBeat(Wd, t); const bp = .5, P = Wd.per(bp), x = t / P, n = Math.floor(x); return { u: x - n, n, on: 1, P }; }
+// a DJ booth: table with a lit front panel (spec text), two decks with spinning platters, a mixer, a laptop, two speaker
+// stacks that pump on the beat, and (o.truss !== false) a light truss with moving-head beams. Built facing +z; the DJ
+// stands at local z = -0.75. Returns the group; only the table is a camera keep-out (never an occluder).
+function s3SetDJBooth(K, p, x, z, ry = 0, o = {}) {
+  const Wd = K.Wd, T3 = K.T3, g = K.grp(p, x, o.y || 0, z, ry), dk = '#1d1b24', met = '#4a4e58';
+  const tb = K.grp(g); K.box(tb, dk, 3.0, .95, .75, 0, .475, 0); K.box(tb, '#2a2733', 3.04, .06, .8, 0, .97, 0);
+  K.box(tb, '#121118', 3.02, .82, .03, 0, .48, .385, { cast: false });
+  K.sign(tb, s3SetTxt(o.text, 'DJ', 18), 2.5, .52, 0, .52, .405, { bg: '#121118', fg: o.fg || '#ffe14d', size: .72, basic: true });
+  s3Bake(K, tb); g.updateMatrixWorld(true); Wd.solids.push(new T3.Box3().setFromObject(tb));
+  const led = K.box(g, '#ff3da8', 3.0, .035, .02, 0, .86, .405, { basic: true, own: true, cast: false }); const led2 = K.box(g, '#3de0ff', 3.0, .035, .02, 0, .14, .405, { basic: true, own: true, cast: false }); s3SetLive(led); s3SetLive(led2);
+  // decks + platters (spinning, with a white marker so the spin reads), mixer between, laptop on a stand
+  const plat = [];
+  [-.68, .68].forEach((dx, i) => {
+    K.box(g, '#2f2c38', .58, .07, .5, dx, 1.035, 0); K.box(g, '#c9ccd2', .07, .02, .12, dx + .22, 1.08, .17, { cast: false });
+    const pg = K.grp(g, dx - .03, 1.075, -.01); s3SetLive(pg);
+    K.cyl(pg, '#8a8f98', .2, .015, 0, 0, 0, 20); K.cyl(pg, '#151419', .19, .014, 0, .012, 0, 20, { cast: false }); K.cyl(pg, i ? '#ff3da8' : '#3de0ff', .065, .016, 0, .014, 0, 14, { cast: false }); K.box(pg, '#fbf7ef', .02, .006, .12, 0, .024, .1, { cast: false });
+    s3SetLive(pg); plat.push(pg);
+  });
+  K.box(g, '#24222c', .42, .09, .46, 0, 1.04, 0); for (let i = 0; i < 6; i++) K.cyl(g, '#c9ccd2', .022, .03, -.12 + (i % 3) * .12, 1.1, -.12 + Math.floor(i / 3) * .1, 6, { cast: false }); [-.1, 0, .1].forEach(fx => K.box(g, '#e8e4d8', .025, .02, .06, fx, 1.095, .13, { cast: false }));
+  const lp = K.grp(g, 1.22, 1.0, -.05); K.box(lp, met, .06, .18, .06, 0, .09, 0); K.box(lp, '#b8bcc4', .36, .02, .25, 0, .19, 0); const scr = K.grp(lp, 0, .2, .12); scr.rotation.x = .35; K.box(scr, '#b8bcc4', .36, .24, .015, 0, .12, 0); K.box(scr, '#6fd0ff', .32, .2, .004, 0, .12, -.01, { basic: true, cast: false });
+  // speaker stacks with pumping cones
+  const cones = [];
+  [-1, 1].forEach(sd => {
+    const sx = sd * 2.0, sp = K.grp(g, sx, 0, .1); K.cham(sp, '#1a1920', .78, 1.05, .66, 0, .525, 0); K.cham(sp, '#1a1920', .62, .72, .56, 0, 1.42, 0);
+    [[.5, .27], [1.5, .12], [1.25, .16]].forEach(([y, r], k) => { const cg = K.grp(sp, 0, y, k ? .285 : .335); s3SetLive(cg); K.mesh(cg, K.G.circ(18), '#3a3944', r * 2, r * 2, 1, 0, 0, 0, { cast: false }); K.mesh(cg, K.G.circ(14), '#0e0d12', r * 1.2, r * 1.2, 1, 0, 0, .004, { cast: false }); K.mesh(cg, K.G.circ(10), '#5a5966', r * .5, r * .5, 1, 0, 0, .008, { cast: false }); cones.push(cg); });
+    s3Bake(K, sp);
+  });
+  // light truss + moving heads + beams
+  const beams = [];
+  if (o.truss !== false) {
+    const tr = K.grp(g, 0, 0, -1.05); [-1.75, 1.75].forEach(tx => { K.box(tr, met, .14, 3.4, .14, tx, 1.7, 0); K.box(tr, met, .5, .05, .5, tx, .025, 0); });
+    K.box(tr, met, 3.64, .14, .14, 0, 3.4, 0); K.box(tr, met, 3.64, .05, .05, 0, 3.26, .08); s3Bake(K, tr);
+    const n = Math.round(clamp(s3num(o.beams, 5), 4, 6));
+    for (let i = 0; i < n; i++) {
+      const hx = -1.4 + 2.8 * i / (n - 1), hd = K.grp(g, hx, 3.18, -1.05); K.box(hd, '#2b2a33', .16, .12, .16, 0, .06, 0); s3SetLive(hd);
+      const aim = K.grp(hd, 0, -.04, 0); s3SetLive(aim); K.cyl(aim, '#2b2a33', .07, .16, 0, -.08, 0, 8);
+      const geo = new T3.ConeGeometry(.42, 7, 16, 1, true); geo.translate(0, -3.5, 0);
+      const bm = new T3.MeshBasicMaterial({ color: new T3.Color(S3SET_BEAM_COLS[i % S3SET_BEAM_COLS.length]), transparent: true, opacity: .16, depthWrite: false, blending: T3.AdditiveBlending, side: T3.DoubleSide, fog: false });
+      const beam = new T3.Mesh(geo, bm); beam.userData.live = 1; beam.castShadow = false; beam.receiveShadow = false; beam.renderOrder = 4; aim.add(beam);
+      const lens = K.sph(aim, '#ffffff', .05, 0, -.17, 0, { basic: true, own: true, cast: false });
+      beams.push({ hd, aim, bm, lens, i, n });
+    }
+  }
+  const amb = s3SetAmb(Wd) > 0;
+  Wd.anims.push(t => {
+    const b = s3SetBeatOf(Wd, t), on = amb ? b.on : 0, kick = on * Math.pow(1 - b.u, 3), bar = Math.floor(b.n / 4);
+    plat.forEach((pg, i) => { pg.rotation.y = on ? -TAU * s3SetU(Wd, t, 1.8, i * .37) : 0; });
+    cones.forEach(cg => { const s = 1 + .07 * kick; cg.scale.set(s, s, 1); });
+    led.material.color.set(S3SET_BEAM_COLS[(bar + 0) % S3SET_BEAM_COLS.length]); led2.material.color.set(S3SET_BEAM_COLS[(bar + 2) % S3SET_BEAM_COLS.length]);
+    beams.forEach(B => {
+      const k = B.i - (B.n - 1) / 2, sweep = Math.sin(TAU * (b.n % 8 + b.u) / 8 + B.i * .9);
+      B.hd.rotation.y = on ? .45 * sweep + k * .12 : k * .12; B.aim.rotation.x = -(.62 + .22 * Math.sin(TAU * (b.n % 4 + b.u) / 4 + B.i)) ;
+      B.aim.rotation.z = k * .14;
+      const col = S3SET_BEAM_COLS[(B.i + bar) % S3SET_BEAM_COLS.length]; B.bm.color.set(col); B.bm.opacity = on ? .1 + .12 * kick + .04 : .03; B.lens.material.color.set(on ? col : '#3a3a44');
+    });
+  });
+  return g;
+}
+S3SET_BUILD.house_party = (K, set) => {
+  const { Wd, P, stand, txt } = s3SetCtx(K, set), pal = K.pal, sc = Wd.scene, T3 = K.T3;
+  Wd.bpm = clamp(s3num(set.bpm, 120), 80, 160); Wd.crowdStandK = .9;
+  const S = s3SetOutdoor(K, set, { ground: '#3d5f3a' });
+  // the house: brick front, white trim, two floors of lit windows, a porch with four columns, the sign over the door, a banner
+  const brick = '#7a3e33', trim = '#f2efe6', hg = K.grp(sc, 0, 0, -11.5);
+  K.box(hg, brick, 15, 7.4, 7, 0, 3.7, 0); K.box(hg, trim, 15.4, .3, 7.4, 0, 7.45, 0); K.box(hg, '#3a3440', 14.6, 1.6, 5.4, 0, 8.3, 0); K.box(hg, '#3a3440', 12.4, .8, 3.6, 0, 9.4, 0);
+  for (let y = .5; y < 7.2; y += .42) K.box(hg, s3dark(brick, .12), 15.02, .025, .02, 0, y, 3.505, { cast: false });
+  const winC = ['#ffd27a', '#ff7ac0', '#ffd27a', '#8fd8ff', '#ffd27a', '#c9a0ff'];
+  [[-5.6, 1.9], [5.6, 1.9], [-5.6, 5.3], [-2.4, 5.3], [2.4, 5.3], [5.6, 5.3]].forEach(([wx, wy], i) => { K.box(hg, trim, 1.5, 1.9, .08, wx, wy, 3.52, { cast: false }); K.box(hg, winC[i % winC.length], 1.26, 1.66, .06, wx, wy, 3.56, { basic: true, cast: false }); K.box(hg, trim, .06, 1.66, .04, wx, wy, 3.6, { cast: false }); K.box(hg, trim, 1.26, .06, .04, wx, wy + .2, 3.6, { cast: false }); });
+  K.box(hg, '#1f3a2e', 1.3, 2.4, .08, 0, .5 + 1.2, 3.54); K.box(hg, trim, 1.6, 2.6, .05, 0, .5 + 1.25, 3.51, { cast: false }); K.sph(hg, '#d9b35a', .05, .45, 1.6, 3.62, { cast: false }); K.box(hg, '#ffe7b0', .9, .3, .05, 0, 3.15, 3.55, { basic: true, cast: false });
+  s3Bake(K, hg); s3Reg(Wd, hg, { core: { cx: 0, cz: -11.5, hx: 7.5, hz: 3.5 } });
+  const pg = K.grp(sc, 0, 0, 0);
+  K.box(pg, '#d9d2c2', 9.4, .5, 2.4, 0, .25, -6.8); K.box(pg, s3dark('#d9d2c2', .15), 9.4, .04, 2.4, 0, .51, -6.8, { cast: false });
+  [0, 1].forEach(i => K.box(pg, '#cfc8b8', 3, .17, .4, 0, .085 + i * .17 - .0, -5.45 + i * -.0 - i * .35 + .0));
+  [-3.9, -1.35, 1.35, 3.9].forEach(cx => { K.cyl(pg, trim, .17, 3.15, cx, .5 + 1.575, -5.85, 12); K.box(pg, trim, .44, .16, .44, cx, .58, -5.85); K.box(pg, trim, .44, .16, .44, cx, 3.6, -5.85); });
+  K.box(pg, trim, 9.8, .5, 2.9, 0, 3.92, -6.75); K.box(pg, '#3a3440', 10, .12, 3.0, 0, 4.22, -6.75);
+  for (let i = 0; i < 9; i++) if (Math.abs(-4 + i) > 1.4) K.box(pg, trim, .05, .7, .05, -4.3 + i * 1.07, .85, -5.75, { cast: false });
+  K.box(pg, trim, 3.2, .06, .06, -2.9, 1.2, -5.75, { cast: false }); K.box(pg, trim, 3.2, .06, .06, 2.9, 1.2, -5.75, { cast: false });
+  s3Bake(K, pg); s3Reg(Wd, pg, { occ: false });
+  K.sign(sc, txt('sign', 'THE HOUSE', 14), 3.6, .78, 0, 3.92, -5.28, { bg: trim, fg: '#1d1b24', size: .82, basic: true });
+  const bnr = K.grp(sc, 0, 6.4, -7.92); s3SetLive(bnr);
+  K.box(bnr, '#f4f1ea', 5.6, 1.15, .03, 0, -.6, 0, { basic: true, cast: false }); K.sign(bnr, txt('banner', 'PARTY TONIGHT', 22), 5.3, .95, 0, -.6, .02, { bg: '#f4f1ea', fg: '#c0213a', size: .62, basic: true });
+  Wd.anims.push(t => { bnr.rotation.x = .035 * s3SetAmb(Wd) * s3SetSin(Wd, t, 3.1); });
+  // the DJ booth on the lawn facing the dance floor
+  const bz = -3.4; s3SetDJBooth(K, sc, 0, bz, 0, { text: txt('banner', txt('dj', 'DJ', 18), 18) });
+  // a low white haze hanging over the booth (soft sprites, slow drift; set.haze: 0 turns it off)
+  if (typeof s3dPuffTex === 'function' && s3num(set.haze, 1) > 0) { const tx = s3dPuffTex(T3), hz = [];
+    for (let i = 0; i < 9; i++) { const r = rng(s3hash('hz' + i)), m = s3dSoftQuad(T3, tx, .1 + .06 * r()); const b0 = [(r() - .5) * 4.4, 2.1 + r() * 1.2, bz - .6 + r() * 1.6], s0 = 1.6 + r() * 1.4; m.scale.set(s0 * 1.5, s0, 1); m.renderOrder = 3; sc.add(m); hz.push({ m, b0, ph: r() }); }
+    Wd.anims.push(t => { hz.forEach(H => { const u = s3SetU(Wd, t, 14, H.ph); H.m.position.set(H.b0[0] + .5 * Math.sin(TAU * u), H.b0[1] + .15 * Math.sin(TAU * u * 2 + 1), H.b0[2]); }); }); }
+  // light-up dance floor (tiles flash on the beat), string lights, drinks table with cups, neighbours' dark houses, trees, fence
+  const tiles = [], fx0 = -3, fz0 = -1.6, NX = 6, NZ = 5;
+  for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) { const m = K.box(sc, '#2a2a36', .96, .04, .96, fx0 + i + .5, .02, fz0 + j + .5, { basic: true, own: true, cast: false }); s3SetLive(m); tiles.push({ m, i, j }); }
+  const lights = K.grp(sc), strands = [[[-7.5, -5.2], [7.5, -1.2]], [[7.5, -1.2], [-7.5, 2.6]], [[-7.5, 2.6], [7.5, 6]], [[-6.8, -7.7], [6.8, -7.7]]];
+  const bulb = ['#ffe2a8', '#ffe2a8', '#ff9ad0', '#ffe2a8', '#9ad8ff'];
+  strands.forEach(([a, b], si) => { const h0 = si === 3 ? 4.6 : 3.9, n = 26; for (let k = 0; k <= n; k++) { const u = k / n, y = h0 - .55 * Math.sin(Math.PI * u); K.sph(lights, bulb[(k + si) % bulb.length], .055, lerp(a[0], b[0], u), y, lerp(a[1], b[1], u), { basic: true, cast: false }); if (k < n) { const u2 = (k + .5) / n, L = Math.hypot(b[0] - a[0], b[1] - a[1]) / n; const w = K.box(lights, '#141318', L, .012, .012, lerp(a[0], b[0], u2), h0 - .55 * Math.sin(Math.PI * u2) + .04, lerp(a[1], b[1], u2), { cast: false }); w.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0]); } } });
+  [[-7.5, -5.2], [7.5, -1.2], [-7.5, 2.6], [7.5, 6]].forEach(([px, pz]) => K.cyl(lights, '#3a3440', .06, 4, px, 2, pz, 6));
+  s3Bake(K, lights);
+  const tbl = K.grp(sc, -5.4, 0, -1.4, .3); K.box(tbl, '#e9e4d8', 1.9, .05, .75, 0, .74, 0); [[1, 1], [-1, 1], [1, -1], [-1, -1]].forEach(([a, b]) => K.box(tbl, '#5a5f68', .04, .72, .04, a * .88, .36, b * .32));
+  for (let i = 0; i < 12; i++) K.cyl(tbl, i % 5 === 4 ? '#f2efe6' : '#d23a3a', .045, .12, -.75 + (i % 6) * .3, .82, -.15 + Math.floor(i / 6) * .28, 8);
+  K.cham(tbl, '#2f6fb3', .6, .4, .4, .55, .2, .6); s3Bake(K, tbl); s3Reg(Wd, tbl, { occ: false });
+  for (let i = 0; i < 14; i++) { const r = rng(s3hash('cup' + i)); K.cyl(sc, '#d23a3a', .045, .12, (r() - .5) * 13, .06, -4 + r() * 10, 8, { cast: false }); }
+  [[-13, -10, '#4a4f63'], [13, -10, '#55505e']].forEach(([hx, hz, col], i) => { const o2 = s3House(K, { w: 7, d: 6, floors: 2, wall: col, roof: '#2b2a33', door: '#2b2a33', seed: s3hash('nb' + i) }); o2.g.position.set(hx, 0, hz); o2.g.rotation.y = i ? -.25 : .25; sc.add(o2.g); s3Bake(K, o2.g); s3Reg(Wd, o2.g); });
+  [[-10, 4], [10, 5], [-11, -3], [11, -4], [-7, 9], [7, 10]].forEach(([tx, tz]) => s3Tree(K, sc, tx, tz, { kind: 'round' }));
+  for (let x = -12; x <= 12; x += .5) K.box(S, '#e9e4d8', .08, .9, .06, x, .45, 11.5); K.box(S, '#e9e4d8', 24, .06, .06, 0, .8, 11.5);
+  s3Bake(K, S);
+  Wd.groundY = (x2, z2) => (Math.abs(x2) < 4.7 && z2 < -5.6 && z2 > -8) ? .5 : (x2 > fx0 && x2 < fx0 + NX && z2 > fz0 && z2 < fz0 + NZ) ? .04 : 0;
+  // lights: low cool moonlight, warm porch, a warm face key at the booth, pulsing magenta/cyan washes, a soft front fill
+  Wd.hemi.color.set('#8f86c8'); Wd.hemi.groundColor.set('#3a2a40'); Wd.key.intensity *= .7;
+  const L = (col, i, d, x2, y2, z2) => { const l = new T3.PointLight(new T3.Color(col), i, d, 1.6); l.position.set(x2, y2, z2); sc.add(l); return l; };
+  L('#ffd6a0', 9, 11, 0, 3.4, -5.2); L('#ffe0c0', 7, 6, .8, 2.4, bz + 1.6);
+  const wm = L('#ff4fb0', 14, 13, -5, 3.4, 1.8), wc = L('#3fd8ff', 14, 13, 5, 3.4, 1.8); L('#fff1e0', 9, 14, 0, 2.8, 6.5);
+  Wd.anims.push(t => {
+    const b = s3SetBeatOf(Wd, t), on = s3SetAmb(Wd) > 0 ? b.on : 0, kick = on * Math.pow(1 - b.u, 2.4), bar = Math.floor(b.n / 4);
+    wm.intensity = 10 + 8 * kick; wc.intensity = 10 + 8 * on * Math.pow(1 - frac(b.u + .5), 2.4);
+    tiles.forEach(T => { const h = s3hash(`${T.i},${T.j},${b.n}`) % 7; T.m.material.color.set(on && h < 2 ? S3SET_BEAM_COLS[(T.i + T.j + bar) % S3SET_BEAM_COLS.length] : (T.i + T.j) % 2 ? '#2a2a36' : '#34303f'); if (on && h < 2) T.m.material.color.multiplyScalar(.45 + .55 * (1 - b.u)); });
+  });
+  // places
+  P('booth', [0, bz - .75], 0, { aliases: ['dj', 'djbooth', 'decks', 'turntables', 'stage', 'speakers'], view: 0, r: 2.6 });
+  const floor = P('dance floor', [0, .9], Math.PI, { aliases: ['dancefloor', 'floor', 'crowd', 'everyone', 'party', 'dance'], view: 0, r: 4 });
+  P('porch', [2.4, -6.7], 0, { aliases: ['frontporch', 'steps', 'house', 'frat', 'fratHouse', 'columns'], view: 0, r: 3, y: .5 });
+  P('door', [0, -7.5], 0, { aliases: ['frontdoor', 'entrance', 'inside'], view: 0, r: 2, y: .5 });
+  P('lawn edge', [5.8, 3.6], -2.2, { aliases: ['lawnedge', 'edge', 'lawn', 'yard', 'grass', 'outside', 'side'], view: -.6, r: 3 });
+  P('drinks', [-5.0, -.6], Math.PI + .3, { aliases: ['table', 'cups', 'drinkstable', 'beerpong', 'cooler'], view: -.3, r: 2 });
+  // dancers face the booth: rings on the floor, a corridor kept clear in front of the decks
+  const spots = []; for (let k = 0; k < 26; k++) { const ring = k < 9 ? 1 : k < 18 ? 2 : 3, a = ((k % 9) / 9 - .5) * (ring === 1 ? 2.2 : 2.6) + (ring === 2 ? .17 : 0), d = 1.1 + ring * 1.05; const px = Math.sin(a) * d * 1.25, pz = bz + 1.2 + Math.cos(a) * d; if (Math.abs(px) < .7 && pz < bz + 2.6) continue; spots.push([px, pz, Math.atan2(-px, bz - pz)]); }
+  stand(floor, spots);
+  return { home: [0, 2.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6.5, 6.5], zs: [5.2, 5.6] } };
+};
+Object.assign(S3SET_SET_KINDS, { houseparty: 'house_party', frat: 'house_party', frathouse: 'house_party', fratparty: 'house_party', party: 'house_party', lawnparty: 'house_party', partyhouse: 'house_party', djparty: 'house_party' });
+
 window.__s3sets = { kinds: () => Object.keys(S3SET_BUILD), drive: s3SetVehicleDrive, seat: s3SetVehicleSeat, find: s3SetFindVehicle, pileGrow: s3SetPileGrow, blowerSet: s3SetBlowerSet };

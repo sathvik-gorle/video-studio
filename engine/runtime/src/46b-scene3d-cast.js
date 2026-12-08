@@ -71,6 +71,9 @@ const S3_EXPR = {
   laugh: { e: 1, lid: 0, bl: 8, by: .03, m: 'open', ms: 1.2, blush: 1, closed: 1 },
   disgusted: { e: .95, lid: .4, bl: -8, by: 0, ba: .04, m: 'wavy', ms: 1 },
   proud: { e: 1, lid: .3, bl: -4, by: .01, m: 'smile', ms: 1.1, blush: 1 },
+  // B-BAG: the forced smile with tears running ("I'm fine"), and the wide-eyed after-sniff stare
+  pennface: { e: 1.12, lid: 0, bl: 16, by: .03, m: 'grin', ms: 1.3, wh: 1, pup: .42, tears: 1 },
+  wired: { e: 1.28, lid: 0, bl: 10, by: .05, m: 'flat', ms: .9, wh: 1, pup: .3 },
   // duo (S-DUO): one brow up, eyes slid sideways / eyes up and away (gy = gaze up, 0 … 1)
   skeptical: { e: 1, lid: .34, bl: -12, by: -.005, ba: .075, m: 'flat', ms: .7, wh: 1, pup: .55, gx: .55 },
   thinking: { e: 1, lid: .12, bl: 7, by: .015, ba: .045, m: 'wavy', ms: .65, wh: 1, pup: .55, gx: -.55, gy: .8 },
@@ -365,6 +368,13 @@ function s3Person(K, def) {
   if (!ps2) K.cham(F, s3dark(skin, .08), .07, .06, .06, 0, -.045, .01);   // nose
   else if (fac) K.mesh(F, s3CastSmoothGeo(T3, 'fnose', () => new T3.ConeGeometry(.5, 1, 3)), mc(s3dark(skin, .1)), .06, .1, .06, 0, -.04, .02, { cast: false, rx: -.35 });
   else K.box(F, s3dark(skin, .12), .05, .09, .04, 0, -.05, .0, { cast: false });
+  // B-BAG "powder nose": white dusting on the nose tip and a little under it (hidden until the director turns it on)
+  const powder = K.grp(F, 0, 0, 0); { const W_ = '#fbfbf8', P_ = { basic: true, cast: false, recv: false };
+    if (!ps2) { K.cham(powder, W_, .1, .05, .074, 0, -.028, .016, P_); K.box(powder, W_, .085, .026, .012, 0, -.086, .04, P_);
+      const hz = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .45, depthWrite: false }); K.mesh(powder, K.G.circ(16), hz, .24, .17, 1, 0, -.05, .046, { cast: false }); }
+    else { K.box(powder, W_, .062, .04, .03, 0, -.07, fac ? .05 : .025, P_); K.box(powder, W_, .045, .016, .01, 0, -.11, fac ? .045 : .03, P_); }
+    [[-.055, -.105], [.05, -.1], [.075, -.06], [-.075, -.05], [.02, -.12], [-.02, .005]].forEach(([px, py], i) => K.box(powder, W_, .02, .02, .006, px, py, (ps2 ? .03 : .048) + i * .001, P_)); }
+  powder.visible = false;
   const LG = K.grp(F); LG.visible = false;   // F-FACE: the old painted eyes/brows/mouths stay as hidden state holders (46g draws the face)
   const eyes = [], hl = [], caret = [], brow = [], pup = [], scl = [], hlx = [];
   const eW = fac ? .075 : ps2 ? .09 : .105, eH = fac ? .085 : ps2 ? .1 : .135, eX = fac ? .105 : ps2 ? .1 : .14, eZ = fac ? .004 : 0, nC = fac ? 6 : 14;
@@ -415,7 +425,7 @@ function s3Person(K, def) {
   if (def.glasses) acc.push('glasses');
   if (def.beard) acc.push(typeof def.beard === 'string' ? s3n(def.beard) + (/beard$/.test(s3n(def.beard)) ? '' : s3n(def.beard) === 'full' ? 'beard' : '') : 'beard');
   const R = { kind: 'person', def, B, sc, root, body, pelvis, spine, neck, head, hip, kn, an, sh, el, hand, hipY, ankleH, height: 0, style,
-    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
+    face: { eyes, hl, caret, brow, mouths, blush, mg, pup, scl, hlx, eW, eH, powder, ...xf }, parts, q: new Float32Array(NQ), held: {}, propG: {},
     sway, seed: s3hash('live:' + (def.look_seed ?? def.name ?? '')), tie: !!tieG, watch: false, glint: null, iphone: null, fac, fing: fac ? hand.map(h => h.userData.fing) : null };
   acc.forEach(a => { if (a === 'tie' && tieG) return; s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R); });
   if (typeof s3FaceBuild === 'function') { try { s3FaceBuild(K, R, { skin, hairC, F }); s3FaceCheckHair(K, R); } catch (e) { s3warn('face: ' + (e && e.message || e)); } }   // F-FACE decals
@@ -551,7 +561,7 @@ function s3Acc(K, P, a, def, B, hw, hh, hd, add, top, R) {
 const S3_PROP_ALIAS = { fishes: 'fish', salmon: 'fish', tuna: 'fish', cellphone: 'phone', smartphone: 'phone', mobile: 'phone', tea: 'cup', mug: 'cup', drink: 'cup',
   coffee: 'coffee', latte: 'coffee', espresso: 'coffee', coffeecup: 'coffee', takeaway: 'coffee', icedcoffee: 'coffee', americano: 'coffee',
   novel: 'book', notebook: 'book', id: 'card', idcard: 'card', librarycard: 'card', ticket: 'card', bread: 'baguette', loaf: 'baguette', parcel: 'box', package: 'box', crate: 'box', present: 'box', gift: 'box',
-  suitcase: 'briefcase', bag: 'briefcase', handbag: 'briefcase', placard: 'sign', poster: 'sign', computer: 'laptop', macbook: 'laptop', flowers: 'flower', bouquet: 'flower', icecream: 'icecream', cone: 'icecream', paper: 'newspaper', letter: 'newspaper',
+  suitcase: 'briefcase', handbag: 'briefcase', bag: 'bag', paperbag: 'bag', lunchbag: 'bag', baggie: 'bag', sack: 'bag', brownbag: 'bag', bagofbag: 'bag', placard: 'sign', poster: 'sign', computer: 'laptop', macbook: 'laptop', flowers: 'flower', bouquet: 'flower', icecream: 'icecream', cone: 'icecream', paper: 'newspaper', letter: 'newspaper',
   proteinshaker: 'shaker', shake: 'shaker', protein: 'shaker', proteinshake: 'shaker', weight: 'dumbbell', weights: 'dumbbell', dumbell: 'dumbbell', kettlebell: 'dumbbell',
   money: 'cash', bills: 'cash', stackofcash: 'cash', cashstack: 'cash', dollars: 'cash', bankroll: 'cash', moneystack: 'cash', wad: 'cash',
   briefcaseofcash: 'cashcase', moneycase: 'cashcase', cashbriefcase: 'cashcase', briefcasefullofcash: 'cashcase', briefcaseofmoney: 'cashcase',
@@ -560,7 +570,7 @@ const S3_PROP_ALIAS = { fishes: 'fish', salmon: 'fish', tuna: 'fish', cellphone:
   none: '', nothing: '', false: '', empty: '', null: '' };
 function s3PropKind(x) { const k = s3n(String(x ?? '').toLowerCase().replace(/^\s*(a|an|the|his|her|my|their|some)\s+/, '')); if (S3_PROP_ALIAS[k] !== undefined) return S3_PROP_ALIAS[k]; if (S3_PROP_KINDS.includes(k)) return k; const s = k.replace(/(es|s)$/, ''); if (S3_PROP_KINDS.includes(s)) return s; if (S3_PROP_ALIAS[s]) return S3_PROP_ALIAS[s]; const hit = S3_PROP_KINDS.find(p => p.length > 2 && k.includes(p)); return hit || k || 'box'; }
 const S3_PROP_KINDS = ['fish', 'phone', 'cup', 'coffee', 'book', 'mindset', 'card', 'umbrella', 'balloon', 'baguette', 'box', 'cashcase', 'briefcase', 'ball', 'flower', 'sign', 'laptop', 'broom', 'icecream', 'banana', 'newspaper', 'trophy', 'carkeys', 'key', 'guitar', 'pizza', 'apple', 'lantern', 'kettle', 'plant',
-  'shaker', 'dumbbell', 'cash', 'mic', 'marker', 'clipboard', 'energy'];
+  'shaker', 'dumbbell', 'cash', 'mic', 'marker', 'clipboard', 'energy', 'bag'];
 const S3_TWO_HANDED = new Set(['box', 'guitar', 'pizza', 'laptop', 'plant', 'trophy', 'cashcase']);
 function s3Prop(K, kind, o = {}) {
   const T3 = K.T3, g = new T3.Group(), k = s3PropKind(kind), pal = K.pal, c = o.color ? s3color(o.color, pal, '#888') : null;
@@ -592,6 +602,18 @@ function s3Prop(K, kind, o = {}) {
   else if (k === 'balloon') { K.cyl(g, '#fbf7ef', .006, 1.1, 0, .55, 0, 4, { cast: false }); K.ico(g, c || pal.awn[0], .2, 0, 1.25, 0, { sy: 1.15 }); }
   else if (k === 'baguette') { const m = K.cyl(g, '#d9a35a', .05, .55, 0, 0, .12, 7); m.rotation.x = Math.PI / 2 - .3; }
   else if (k === 'box') { K.cham(g, c || '#c99a62', .42, .34, .36, 0, .02, .16); K.box(g, '#e8d6b0', .43, .05, .37, 0, .1, .16, { cast: false }); }
+  else if (k === 'bag') {   // small paper bag (kraft or white) hanging from the grip by its folded top; "open" child = rolled-back top + glow
+    const col = c || (o.white ? '#f4f1ea' : ((o.seed >>> 0) % 5 === 3 ? '#f4f1ea' : '#c9a172')), dk = s3dark(col, .16);
+    const body = K.grp(g, 0, 0, 0); body.userData.bagBody = 1;
+    K.box(body, col, .17, .2, .11, 0, -.15, 0); K.box(body, dk, .172, .012, .112, 0, -.248, 0, { cast: false });
+    [1, -1].forEach(sd => K.box(body, dk, .006, .19, .05, sd * .086, -.15, 0, { cast: false }));   // side gussets
+    const shut = K.grp(body, 0, 0, 0); shut.userData.bagShut = 1;
+    K.box(shut, s3dark(col, .08), .172, .05, .112, 0, -.03, 0); K.box(shut, dk, .174, .012, .03, 0, -.012, .045, { cast: false }); K.box(shut, col, .172, .03, .02, 0, -.06, .058, { cast: false });
+    const op = K.grp(body, 0, 0, 0); op.userData.bagOpen = 1; op.visible = false;
+    K.box(op, col, .17, .03, .006, 0, -.035, .055, { cast: false, rx: -.5 }); K.box(op, col, .17, .03, .006, 0, -.035, -.055, { cast: false, rx: .5 });
+    K.box(op, '#ffffff', .15, .012, .09, 0, -.055, 0, { basic: true, cast: false });
+    g.userData.bag = { shut, op };
+  }
   else if (k === 'briefcase') { K.cham(g, c || '#6b4430', .36, .26, .1, 0, -.18, 0); K.box(g, '#2b2630', .14, .03, .03, 0, -.03, 0); }
   else if (k === 'ball') { K.ico(g, c || pal.awn[0], .13, 0, 0, .1); }
   else if (k === 'flower') { K.cyl(g, '#5f9e57', .012, .35, 0, .14, .04, 4); K.ico(g, c || '#e98a9a', .08, 0, .34, .04); K.ico(g, '#f6d55c', .035, 0, .34, .1); }
@@ -780,7 +802,7 @@ function s3CastLive(Wd, R, t) {
     }
   }
   // small hand fidgets
-  if (!held.R) R.hand[1].rotation.x = .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(4.3 + ph) + ph * 3)), 6) * Math.sin(TAU * t / per(0.3226));
+  R.hand[1].rotation.x = held.R ? 0 : .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(4.3 + ph) + ph * 3)), 6) * Math.sin(TAU * t / per(0.3226));
   R.hand[0].rotation.x = .3 * Math.pow(Math.max(0, Math.sin(TAU * t / per(5.1 + ph) + ph * 5)), 6) * Math.sin(TAU * t / per(0.3704));
   // 4. talking: beats on stressed words (nod, brows, an open-hand gesture alternating hands), head bob
   let browUp = 0;

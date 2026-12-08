@@ -100,6 +100,13 @@ const S3_VERBS = {
   group_photo: 'groupphoto teamphoto photo photos picture',
   palms: 'palms openpalms openhands explainhands',   // duo (S-DUO): open-palm explaining beat
   count_fingers: 'countfingers countonfingers fingercount tally',
+  // party / handoff kit (B-BAG): a real hand-over, a DJ at the decks, a paper bag opened (a soft puff), everyone holding still
+  give: 'give gives hand hands handover handsover handto pass passes',
+  dj: 'dj djs djing deejay deejays mix mixes scratch scratches spinrecords',
+  open_bag: 'openbag opensbag open opens unroll unrolls peek_in peekin peeksin',
+  still: 'still freeze freezes halt halts stop stops stopdancing hold_still holdstill',
+  sniff: 'sniff sniffs sniffing snort snorts snorting',
+  sneeze: 'sneeze sneezes achoo',
 };
 // verbs a small local model can use without care (catalog.json "robust_verbs" mirrors the shorts ones)
 const S3_ROBUST_SHORTS = ['flex', 'lift', 'laptop', 'present', 'pitch', 'handshake', 'high_five', 'count_money', 'throw_money', 'check_watch', 'take_call', 'selfie', 'slam', 'sprint', 'trip', 'faint', 'facepalm', 'point_at_camera', 'walk_and_talk', 'freeze_frame'];
@@ -117,7 +124,7 @@ const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 
   eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
   flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
   take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
-  palms: 2.2, count_fingers: 2.8, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
+  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -298,7 +305,7 @@ function s3Crowd(Wd, cv) {
     spots.push({ p: [-2.3, -6.5], face: Math.PI / 2 + .2, act: 'talk' }, { p: [-1.2, -6.6], face: -Math.PI / 2 - .2, act: 'talk2' }, { p: [2.8, -12.2], face: .6, act: 'look' });
     const seats = Wd.seats.filter(s => s.place === 'plaza' || s.place === 'bus_stop');
     let k = 0;
-    const nSit = Math.min(seats.length, Math.round(n * .15)), nStand = Math.min(spots.length, Math.round(n * .35)), nWalk = n - nSit - nStand;
+    const nSit = Math.min(seats.length, Math.round(n * .15)), nStand = Math.min(spots.length, Math.round(n * clamp(s3num(cv && cv.stand, Wd.crowdStandK ?? .35), 0, 1))), nWalk = n - nSit - nStand;
     for (let i = 0; i < nStand; i++) { const sp = spots[i]; const c = mkExtra(k++); c.x0 = sp.p[0]; c.z0 = sp.p[1]; c.yaw0 = sp.face; c.activity = sp.act; }
     for (let i = 0; i < nSit; i++) { const st = seats[(i * 3) % seats.length]; if (st.taken) continue; st.taken = true; const c = mkExtra(k++); c.x0 = st.p[0]; c.z0 = st.p[1]; c.yaw0 = st.yaw; c.post.push({ t: -1e9, kind: 'sit', seat: st, d: 0 }); c.activity = r() < .5 ? 'read' : 'idle'; }
     // walkers: two sidewalk loops (round the block, crossing at the far crosswalks), opposite directions, evenly spaced
@@ -474,7 +481,7 @@ function s3Compile(Wd) {
     const verb = s3Verb(a.do) || (a.do == null && a.expr ? 'react' : a.do == null && a.text ? 'bubble' : null);
     if (!verb) { if (a.do != null) s3warn(`unknown verb "${String(a.do).slice(0, 30)}" → gesture`); }
     const v = verb || 'gesture';
-    if (v === 'sticker' || (v === 'bubble' && !a.who)) { Wd.stickers.push({ t0: a.t0 ?? a.def, dur: s3num(a.dur, v === 'bubble' ? 2.2 : 1.5), text: String(a.text ?? a.to ?? a.item ?? '!'), who: a.who ? s3WhoList(Wd, a.who, null)[0] : null, style: s3n(a.style || (a.who ? 'pop' : /later|hour|minute|day|week|year|ago|meanwhile/i.test(String(a.text)) ? 'card' : 'pop')), color: a.color }); return; }
+    if (v === 'sticker' || (v === 'bubble' && !a.who)) { Wd.stickers.push({ t0: a.t0 ?? a.def, dur: s3num(a.dur, v === 'bubble' ? 2.2 : 1.5), text: String(a.text ?? a.to ?? a.item ?? '!'), who: a.who ? s3WhoList(Wd, a.who, null)[0] : null, style: s3n(a.style || (a.who ? 'pop' : /later|hour|minute|day|week|year|ago|meanwhile/i.test(String(a.text)) ? 'card' : 'pop')), color: a.color, tone: a.tone != null ? s3DuoTone(a.tone, a.text) : undefined }); return; }
     let whos = s3WhoList(Wd, a.who, Wd.hero);
     if (['group_photo', 'freeze_frame', 'letterbox', 'mission_start', 'slowmo'].includes(v)) whos = whos.filter(c => !c.extra).slice(0, 1).concat(whos.length && whos.every(c => c.extra) ? whos.slice(0, 1) : []).slice(0, 1);   // world-level beats run once
     whos.forEach((c, wi) => {
@@ -493,6 +500,9 @@ function s3Compile(Wd) {
   try { s3dBusiness(Wd); s3dCrowdReact(Wd); } catch (e) { console.error(e); s3warn('background business failed: ' + e.message); }
   srt();
   Wd.chars.forEach(c => c.layers.sort((a, b) => (b.biz ? 1 : 0) - (a.biz ? 1 : 0) || a.t0 - b.t0));   // business first, scripted layers blend over it
+  try { s3dSniffPlan(Wd); } catch (e) { console.error(e); s3warn('sniff plan failed: ' + e.message); }
+  Wd.anims.push(t => Wd.chars.forEach(c => { if (c._bagG) { s3dBagPose(Wd, c, c._bagG, t); c._bagG = null; } }));   // after the live layers, before the puffs
+  try { s3dPuffInstall(Wd); } catch (e) { console.error(e); s3warn('bag puffs failed: ' + e.message); }
 }
 function s3LastMoveEnd(c) { return c.moves.length ? c.moves[c.moves.length - 1].t0 + c.moves[c.moves.length - 1].T : -1e9; }
 function s3PostAt(c, t) { let p = null; for (const k of c.post) { if (k.t > t) break; p = k; } return p; }
@@ -745,6 +755,12 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'spray': return s3dSpray(Wd, c, a, t0, tg, a.dur != null ? dur : 3);
     case 'pile': { const at = tg ? (tg.c ? { p: [0, 0], c: tg.c } : { p: tg.p.slice() }) : (() => { const q = s3PosAt(c, t0); return { p: [q.x + Math.sin(q.yaw) * 1.5, q.z + Math.cos(q.yaw) * 1.5] }; })(); s3dPile(Wd, at, { what: a.what || a.item, size: a.size, t0: a.instant || a.dur === 0 ? -1e9 : t0, dur: a.dur != null ? dur : 2.5, name: a.name }); return t0; }
     case 'group_photo': return s3dGroupPhoto(Wd, a, t0, tg, a.dur != null ? dur : 3);
+    case 'give': return s3dGive(Wd, c, a, t0, tg, dur);
+    case 'dj': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: 'dj', pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (!c.expr.some(e => e.t <= t0 && e.t + e.d > t0)) c.expr.push({ t: t0, name: 'happy', d: Math.min(t1 - t0, 1e6) }); return Math.min(t1, t0 + 1.5); }
+    case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
+    case 'sniff': { s3dSniff(c, t0, a.big ? 1 : 0, s3PropKind(a.item || '') === 'bag'); return t0 + .9; }
+    case 'sneeze': { c.layers.push({ t0, t1: t0 + 1.4, kind: 'sneeze' }); (c.puffs = c.puffs || []).push({ t0: t0 + .62, n: 12, big: 2.2, head: 1 }); c.expr.push({ t: t0, name: 'wired', d: .6 }, { t: t0 + .6, name: 'shock', d: 1.2 }); Wd.shakes.push({ t: t0 + .62, amp: .5, c }); return t0 + 1.4; }
+    case 'still': { (c.stills = c.stills || []).push({ a: t0, b: t0 + dur }); if (!c.extra || !(Wd.hush || []).some(w => Math.abs(w.a - t0) < .05)) (Wd.hush = Wd.hush || []).push({ a: t0, b: t0 + dur }); return t0 + .1; }
   }
   return null;
 }
@@ -900,6 +916,17 @@ function s3dGest(q, c, l, u, osc, t, Wd) {
     case 'hips': { const p = sst(u / .4); armP(q, 1, -8 * p, 38 * p + 7, 95 * p, 30 * p); armP(q, -1, -8 * p, 38 * p + 7, 95 * p, 30 * p); q[Q.spz] += 3 * Math.sin(TAU * u / 3); q[Q.nky] += 9 * Math.sin(TAU * u / 2.8); return true; }
     case 'spray': { const jit = 2 * Math.sin(TAU * 9 * u); armP(q, 1, 72 + jit, 14, 30, -18); armP(q, -1, 66 + jit, 10, 22, -10); q[Q.spx] += 8; q[Q.hy] -= .04; legP(q, 1, 18, 5, 14, -6); return true; }
     case 'drive': armP(q, 1, 62, 12, 55, -10); armP(q, -1, 62, 12, 55, -10); q[Q.nky] += 6 * Math.sin(TAU * u / 3.1); return true;
+    case 'sniff': { const p = Math.sin(Math.PI * clamp(u / .9)), bag = l.bag;
+      if (bag) { armP(q, -1, 40 + 50 * p, 10, 70 + 55 * p, -24 * p); q[Q.nkx] += 22 * p; q[Q.nky] -= 10 * p; q[Q.spx] += 5 * p; }
+      else { armP(q, 1, 30 + 70 * p, 12, 80 + 60 * p, -30 * p); q[Q.nkx] -= 6 * p; }
+      const sh = u > .55 && u < .95 ? Math.sin(TAU * 14 * u) * (1 - (u - .55) / .4) : 0; q[Q.nkz] += 5 * sh; q[Q.bry] += 2.5 * sh; q[Q.by] += .015 * Math.max(0, Math.sin(Math.PI * clamp((u - .3) / .25))); return true; }
+    case 'sneeze': { const a1 = sst(u / .5), b1 = u > .55 ? sst((u - .55) / .1) * (1 - sst((u - .9) / .5)) : 0; q[Q.nkx] += -22 * a1 * (1 - b1) + 30 * b1; q[Q.spx] += -8 * a1 * (1 - b1) + 18 * b1; armP(q, 1, 40 * a1, 20, 60, -10); q[Q.by] += .03 * b1; return true; }
+    case 'give': case 'take': { const D = Math.max(.6, l.t1 - l.t0), p = sst(u / .35) * (1 - sst((u - D + .3) / .3)); armP(q, -1, 72 * p, 8, 22 + 20 * (1 - p), -6 * p); q[Q.spx] += 5 * p; q[Q.nkx] += 4 * p; return true; }
+    case 'open_bag': { const p = sst(u / .3); armP(q, -1, 62 * p, 8, 58 * p, -10 * p); armP(q, 1, 50 * p, 10, 70 * p, -18 * p); q[Q.nkx] += 14 * p; q[Q.spx] += 4 * p; return true; }
+    case 'dj': { const b = s3dBeat(Wd, t), bob = b.on * Math.pow(Math.sin(Math.PI * b.u), 2), bar = Math.floor(b.n / 8) % 2;
+      armP(q, 1, 52, 12, 62 + 6 * Math.sin(TAU * b.u), -16); q[Q.spx] += 7;   // left hand on the deck (a little scratch)
+      if (bar === 0 || !b.on) armP(q, -1, 18, 150 - 14 * bob, 22, 0); else armP(q, -1, 40, 120 - 30 * bob, 70, -10);   // right hand up (pumping)
+      q[Q.nkx] += 9 * bob - 2; q[Q.nkz] += 7; q[Q.by] -= .03 * bob; q[Q.hy] -= .02 * bob; q[Q.spz] += 3 * Math.sin(TAU * (b.n % 2 + b.u) / 2); return true; }
   }
   return false;
 }
@@ -1149,7 +1176,7 @@ function s3PersonPose(Wd, c, t) {
   armP(S3_TMP, 1, 0, 7, 10); q[Q.lsx] += 2.5 * br; q[Q.rsx] -= 2.5 * br;
   const ps = s3PosAt(c, t);
   // extras' place activity
-  if (c.activity && !ps.mv) { let k = c.activity === 'talk2' ? 'talk' : c.activity; if (k === 'talk') { const sp = Math.floor(t / Wd.per(2.6)) % 2 === (c.activity === 'talk2' ? 1 : 0); if (!sp) k = 'nod'; } if (k !== 'idle' && k !== 'look') { S3_TMP.set(q); s3GestPose(S3_TMP, c, { kind: k }, t + ph * 10, t, Wd); for (let i = 0; i < NQ; i++) q[i] = S3_TMP[i]; } }
+  if (c.activity && !ps.mv) { let k = c.activity === 'talk2' ? 'talk' : c.activity; if (k === 'talk') { const sp = Math.floor(t / Wd.per(2.6)) % 2 === (c.activity === 'talk2' ? 1 : 0); if (!sp) k = 'nod'; } if (k !== 'idle' && k !== 'look') { S3_TMP.set(q); s3GestPose(S3_TMP, c, { kind: k }, t + ph * 10, t, Wd); const ka = 1 - s3dStillW(c, t); for (let i = 0; i < NQ; i++) q[i] = lerp(q[i], S3_TMP[i], ka); } }
   // locomotion
   const w = (c.walker && !(c.walkEnd != null && t >= c.walkEnd)) ? 1 : (ps.gait === 'drive' ? 0 : sst(ps.mv * 1.4));
   if (w > 0.001 && (ps.m || c.walker)) { const g = ps.gait || 'walk', G = S3_GAIT[g] || S3_GAIT.walk; s3Gait(q, c, g, frac(ps.d / Math.max(.1, !ps.m ? G.C * (B.legT + B.legS) / .58 * R.sc : ps.m.C) + ph), w, B); }
@@ -1183,7 +1210,7 @@ function s3PersonPose(Wd, c, t) {
     const e = l.pre && t >= l.t0 && t <= l.t1 - .3 ? 1 : S3_ENV(t, l.t0, l.t1, l.kind === 'jump' || l.kind === 'spin' ? .01 : .22, l.kind === 'jump' || l.kind === 'spin' ? .01 : .3);
     if (e <= 0) continue;
     S3_TMP.set(q); s3GestPose(S3_TMP, c, l, t - l.t0, t, Wd);
-    const ew = l.pri < 0 && (ps.mv > .1) ? e * .0 : e;
+    const ew = (l.pri < 0 && (ps.mv > .1) ? e * .0 : e) * (l.kind === 'talk' || !c.stills ? 1 : 1 - s3dStillW(c, t));
     for (let i = 0; i < NQ; i++) q[i] = lerp(q[i], S3_TMP[i], ew);
   }
   // look-at (head first, then a little body)
@@ -1201,7 +1228,8 @@ function s3PersonPose(Wd, c, t) {
 }
 function s3Held(c, t) {
   const h = { R: null, both: null, head: null };
-  for (const p of c.props) { if (p.t > t) break; if (p.tmp != null && t > p.tmp) { if (h[p.slot] === p.item) h[p.slot] = null; continue; } h[p.slot] = p.item; if (p.slot === 'both' && p.item) h.R = null; if (p.slot === 'R' && p.item) h.both = null; }
+  for (const p of c.props) { if (p.t > t) break; if (p.tmp != null && t > p.tmp) continue;   // an expired temporary item: whatever was held before is back
+ h[p.slot] = p.item; if (p.slot === 'both' && p.item) h.R = null; if (p.slot === 'R' && p.item) h.both = null; }
   return h;
 }
 function s3ApplyPerson(Wd, c, t, cam) {
@@ -1228,6 +1256,8 @@ function s3ApplyPerson(Wd, c, t, cam) {
     if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1 }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
   };
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
+  c._bagG = held.R === 'bag' && R.held.R ? R.held.R.g : null;   // posed after every limb is set (Wd.anims), so a seek never sees last frame's arm
+  if (R.face && R.face.powder) R.face.powder.visible = s3dPowder(c, t);
   show('both', R.spine, held.both, g => { g.position.set(0, R.B.torH * .45, R.B.torD / 2 + .1); g.rotation.set(0, 0, 0); });
   show('head', R.head, held.head, g => { g.position.set(0, R.B.head[1] / 2 + .02, 0); if (s3PropKind(held.head) === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.z = 0; g.position.x = -.3; } });
   // face
@@ -1679,7 +1709,8 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (P_.up && aspect < 1) ty += P_.up * fh;
   if (persons.length && P_.mw && aspect >= 1 && sh.type !== 'aftermath') ty = Math.max(hh * P_.ty, hh * .9 - .16 * fh);
   if (sh.type === 'iso' && Wd.room && !sh.explicitSubj) { cx = 0; cz = 0; cy = aspect < 1 ? .9 : 0; }
-  tgt.set(cx, cy + (sh.type === 'iso' ? .6 : sh.type === 'insert' ? .9 : ty), cz);
+  tgt.set(cx, cy + (sh.type === 'iso' ? .6 : sh.type === 'insert' ? (persons.length ? hh * .5 : .9) : ty), cz);
+  if (sh.type === 'insert' && persons.length) { const qi = s3PosAt(persons[0].c, tw); tgt.x += Math.sin(qi.yaw) * .3; tgt.z += Math.cos(qi.yaw) * .3; }
   // facing used for the azimuth: the main person's yaw at the start of the shot (stable through the shot)
   const main = persons[0] ? persons[0].c : null;
   if (main) { const q0 = s3PosAt(main, sh.t0 + .3), qm = s3PosAt(main, (sh.t0 + sh.t1) / 2); anchorYaw = q0.yaw; if (qm.mv > .2 || q0.mv > .2) { const q1 = s3PosAt(main, Math.max(sh.t0, sh.t1 - .3)); const dx = q1.x - q0.x, dz = q1.z - q0.z; if (Math.hypot(dx, dz) > .5) anchorYaw = Math.atan2(dx, dz) + sh.side * 12 * D2R; } if (persons.length > 1) { const pa = s3SmPos(persons[0].c, sh.t0 + .3), pb = s3SmPos(persons[1].c, sh.t0 + .3); anchorYaw = Math.atan2(pb.x - pa.x, pb.z - pa.z) + Math.PI / 2 * (sh.side > 0 ? 1 : -1);   // (frozen at the shot start: a pair walking past each other must not flip the lens)
@@ -2034,7 +2065,7 @@ S.scene3d = (root, v, sc, ctx) => {
     if (subjC.size && cp.sh.type !== 'wide') {
       const th = Math.tan(cam.fov * D2R / 2), sub = [...subjC].map(c => { const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .7, r.z).project(cam); return { x: vtmp.x * aspect, y: vtmp.y, d, rr: (c.rig.height * .3) / (d * th) }; });
       Wd.chars.forEach(c => { if (!c.extra || !c.rig.root.visible) return; const r = c.rig.root.position, d = cam.position.distanceTo(r); vtmp.set(r.x, r.y + c.rig.height * .55, r.z).project(cam); const ex = vtmp.x * aspect, ey = vtmp.y, er = (c.rig.height * .42) / (d * th);
-        if (sub.some(q => d < q.d - .3 && (Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr || (d < 4.5 && Math.abs(vtmp.x) > .62)))) c.rig.root.visible = false; });   // also: half-in-frame foreground clutter
+        if (sub.some(q => d < q.d - .3 && (Math.hypot(ex - q.x, (ey - q.y) * .8) < er + q.rr || (d < 4.5 && Math.abs(vtmp.x) > .62) || (cp.sh.type !== 'full' && Math.abs(vtmp.x) < 1.25 && vtmp.y > -1.4 && vtmp.y < 1.3 && vtmp.z < 1)))) c.rig.root.visible = false; });   // B-BAG: no extra in front of a subject in a non-wide shot   // also: half-in-frame foreground clutter
     }
     // shadows follow the framing (texel-snapped so they never shimmer)
     const key = Wd.key, sr = clamp(cp.fh * 1.25 + 4, 6, 34), tg = cp.tgt;
@@ -2284,7 +2315,7 @@ function s3DuoPlan(Wd, s, prevShots) {
 function s3DuoStickerEl(ov, x) {
   const el = h('div', 's3-duo-stk', ov, ''); el.textContent = x.text;   // spec text only ever reaches the page as text
   const [bg, fg] = S3_DUO_TONES[x.tone] || S3_DUO_TONES.fact, u = UNIT, px = v => (v * u).toFixed(1) + 'px';
-  el.style.cssText = `position:absolute;left:0;top:0;opacity:0;white-space:nowrap;background:${bg};color:${fg};font:900 ${px(78)}/1 var(--font-ui,'Avenir Next','Helvetica Neue',sans-serif);letter-spacing:.02em;text-transform:uppercase;` +
+  el.style.cssText = `position:absolute;left:0;top:0;opacity:0;white-space:nowrap;background:${bg};color:${fg};font:900 ${px(x.text.length > 13 ? Math.max(50, 78 * 13 / x.text.length) : 78)}/1 var(--font-ui,'Avenir Next','Helvetica Neue',sans-serif);letter-spacing:.02em;text-transform:uppercase;` +
     `padding:${px(18)} ${px(34)} ${px(20)};border:${px(7)} solid #1b1820;border-radius:${px(26)};box-shadow:0 ${px(10)} 0 #1b1820;transform-origin:50% 60%;will-change:transform`;
   return { x, el, rot: (s3hash(x.text + x.t0) % 2 ? 1 : -1) * (5 + s3hash(x.text) % 4) };
 }
@@ -2311,3 +2342,118 @@ function s3DuoStickerAt(Wd, x, el, rot, t, pin, vis, camAt, aspect, memo) {
 window.__s3 = S3;
 // read-only debug handles for tests and QA tools (no state changes)
 window.__s3d = { subjPt: (c, t) => s3dSubjPt(c, t), posAt: (c, t) => s3PosAt(c, t), postAt: (c, t) => s3PostAt(c, t) };
+
+
+// ---------- B-BAG: hand-overs, the DJ beat clock, paper bags (upright, open state) and soft round puffs ----------
+// beat clock: a pure function of time (loop-safe); "hush" windows (still verb) stop the music-driven motion
+function s3dBeat(Wd, t) {
+  const bp = 60 / clamp(s3num(Wd.bpm, 120), 60, 180), P = Wd.per ? Wd.per(bp) : bp, x = t / P, n = Math.floor(x);
+  let on = 1; for (const w of (Wd.hush || [])) if (t >= w.a && t < w.b) { on = 0; break; }
+  return { u: x - n, n, on, P };
+}
+function s3dStillW(c, t) { let w = 0; for (const s of (c.stills || [])) w = Math.max(w, sst((t - s.a) / .12) * (1 - sst((t - s.b) / .3))); return w; }
+// give: walk over if far, face each other, the item travels from the giver's hand to the taker's at the midpoint
+function s3dGive(Wd, c, a, t0, tg, dur) {
+  const item = s3PropKind(a.item || (c.props.length ? c.props[c.props.length - 1].item : null) || 'bag') || 'bag', slot = S3_TWO_HANDED.has(item) ? 'both' : 'R';
+  const h = s3Held(c, t0); if (h[slot] !== item) c.props.push({ t: t0 - .01, slot, item });
+  if (!tg || !tg.c) { s3Face(c, t0, tg); c.layers.push({ t0, t1: t0 + dur, kind: 'give', tg }); return t0 + dur; }
+  let t = t0; const q = s3PosAt(c, t), p = s3PosAt(tg.c, t);
+  if (Math.hypot(p.x - q.x, p.z - q.z) > 1.35) t = s3Move(Wd, c, {}, t, 'walk', { p: [p.x, p.z], c: tg.c });
+  const q2 = s3PosAt(c, t), p2 = s3PosAt(tg.c, t);
+  c.yawK.push({ t, yaw: Math.atan2(p2.x - q2.x, p2.z - q2.z), d: .3 }); tg.c.yawK.push({ t, yaw: Math.atan2(q2.x - p2.x, q2.z - p2.z), d: .3 });
+  const mid = t + Math.min(dur * .55, 1.2);
+  c.layers.push({ t0: t, t1: mid + .35, kind: 'give', tg }); tg.c.layers.push({ t0: t + .25, t1: mid + .5, kind: 'take', tg: { c, p: [q2.x, q2.z] }, partner: true });
+  c.props.push({ t: mid, slot, item: null }); tg.c.props.push({ t: mid, slot, item });
+  s3dEvent(Wd, c, 'handshake', t);
+  return t + dur;
+}
+// a held paper bag hangs upright from the grip whatever the arm does; its top unrolls while "open_bag" runs
+const S3D_BAGV = {};
+function s3dBagPose(Wd, c, g, t) {
+  const T3 = Wd.T3, V = S3D_BAGV.q || (S3D_BAGV.q = { a: new T3.Quaternion(), b: new T3.Quaternion(), e: new T3.Euler() });
+  const par = g.parent; if (!par) return;
+  par.updateWorldMatrix(true, false); par.getWorldQuaternion(V.a);
+  const ry = c.rig.root.rotation.y + .25; V.e.set(0, ry, 0); V.b.setFromEuler(V.e);
+  g.quaternion.copy(V.a.invert()).multiply(V.b); g.position.set(0, -.02, .02);
+  const bd = g.userData.bag; if (!bd) return;
+  let open = false; for (const w of (c.bagOpen || [])) if (t >= w.a && t < w.b) { open = true; break; }
+  bd.shut.visible = !open; bd.op.visible = open;
+}
+// soft round puffs (sprites with a radial falloff): bursts from open bags, and small periodic ones from extras holding a bag
+function s3dPuffTex(T3) {
+  if (S3.puffTex) return S3.puffTex;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+  const gr = g.createRadialGradient(32, 32, 2, 32, 32, 31); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.45, 'rgba(255,255,255,.75)'); gr.addColorStop(.8, 'rgba(255,255,255,.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const tx = new T3.CanvasTexture(cv); if (T3.SRGBColorSpace) tx.colorSpace = T3.SRGBColorSpace; S3.puffTex = tx; return tx;
+}
+// a camera-facing soft quad (the vendored three has no Sprite): the world matrix is rebuilt facing the lens just before drawing
+function s3dSoftQuad(T3, tex, op) {
+  const geo = S3.puffGeo || (S3.puffGeo = new T3.PlaneGeometry(1, 1));
+  const m = new T3.Mesh(geo, new T3.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: op, color: new T3.Color('#ffffff'), fog: false }));
+  m.castShadow = false; m.receiveShadow = false; m.userData.live = 1; m.userData.soft = 1;
+  m.onBeforeRender = (r, sc, cam) => { m.matrixWorld.compose(m.position, cam.quaternion, m.scale); };
+  return m;
+}
+function s3dPuffInstall(Wd) {
+  const T3 = Wd.T3, holders = Wd.chars.filter(c => c.kind === 'person' && c.puffs && c.puffs.length); if (!holders.length) return;
+  const tex = s3dPuffTex(T3), v = new T3.Vector3(), N = 12, LIFE = 1.5;
+  holders.forEach(c => {
+    c.puffs.sort((a, b) => a.t0 - b.t0);
+    const sp = []; for (let i = 0; i < N; i++) { const m = s3dSoftQuad(T3, tex, 0); m.visible = false; m.renderOrder = 5; Wd.scene.add(m); sp.push(m); }
+    Wd.anims.push(t => {
+      const g = c.rig.held && c.rig.held.R && c.rig.held.R.key === 'R:bag' ? c.rig.held.R.g : null;
+      let t0 = null, n = 0, big = 0, head = 0;
+      for (const b of c.puffs) if (t >= b.t0 && t < b.t0 + LIFE * (1 + (b.big || 0) * .5) + .1 * b.n) { t0 = b.t0; n = b.n; big = b.big || 0; head = b.head || 0; }
+      if (t0 == null || !c.rig.root.visible || (!head && !(g && g.visible))) { sp.forEach(m => { m.visible = false; }); return; }
+      const yaw = c.rig.root.rotation.y, fx = Math.sin(yaw), fz = Math.cos(yaw), sc = (c.extra ? .8 : 1) * (1 + big * .5), LF = LIFE * (1 + big * .5);
+      if (head) { c.rig.head.getWorldPosition(v); v.x += fx * .35; v.z += fz * .35; v.y -= .05; } else g.getWorldPosition(v);
+      sp.forEach((m, i) => {
+        const te = t0 + i * (head ? .03 : .1), u = t - te; if (i >= n || u < 0 || u > LF) { m.visible = false; return; }
+        const hsh = s3hash(c.name + ':' + i + ':' + t0.toFixed(2)), jx = ((hsh % 101) / 100 - .5), jz = (((hsh >> 7) % 101) / 100 - .5), k = u / LF;
+        m.visible = true;
+        if (head) { const out = (.4 + 1.5 * E.outCubic(Math.min(1, k * 2.2))) * (.6 + .5 * ((hsh >> 9) % 10) / 10), sp2 = jx * 2.6; m.position.set(v.x + fx * out - fz * sp2 * E.outCubic(Math.min(1, k * 2)), v.y + (((hsh >> 3) % 100) / 100 - .3) * 1.1 * E.outCubic(Math.min(1, k * 2)) + .7 * k, v.z + fz * out + fx * sp2 * E.outCubic(Math.min(1, k * 2))); const s2 = (.55 + 2.3 * E.outCubic(Math.min(1, k * 2.4))) * (.8 + .4 * ((hsh >> 5) % 10) / 10); m.scale.set(s2, s2, s2); m.material.opacity = .95 * sst(u / .05) * Math.pow(1 - k, .75); return; }
+        m.position.set(v.x + fx * (.05 + .16 * k) + jx * .22 * k - fz * jx * .05, v.y + .02 + .34 * E.outCubic(k) * sc, v.z + fz * (.05 + .16 * k) + jz * .22 * k + fx * jx * .05);
+        const s2 = (.07 + .26 * E.outCubic(Math.min(1, k * 1.6))) * sc * (.85 + .3 * ((hsh >> 3) % 10) / 10); m.scale.set(s2, s2, s2);
+        m.material.opacity = .82 * sst(u / .07) * Math.pow(1 - k, 1.4);
+      });
+    });
+  });
+}
+// powder nose: cast "powder": true | {"from": seconds into the world} ; every extra carrying a bag by the crowd rule
+function s3dPowder(c, t) { const p = c.powder; if (!p) return false; if (p === true) return true; return t >= (p.from ?? -1e9) && t < (p.to ?? 1e9); }
+// one sniff: a quick head tilt to the bag (or a knuckle swipe when the hands are busy), a small puff, wide eyes, a tiny shiver
+function s3dSniff(c, t0, big, withBag) {
+  if (withBag && s3Held(c, t0).R !== 'bag') { c.props.push({ t: t0 - .05, slot: 'R', item: 'bag', tmp: t0 + 1.0 }); c.props.sort((a, b) => a.t - b.t); }
+  const h = s3Held(c, t0), bag = h.R === 'bag';
+  c.layers.push({ t0, t1: t0 + .9, kind: 'sniff', bag });
+  if (bag) (c.puffs = c.puffs || []).push({ t0: t0 + .28, n: big ? 5 : 3, big: big ? .3 : 0 });
+  c.expr.push({ t: t0 + .4, name: 'wired', d: .8 });
+}
+// background sniffing: bag carriers sniff on their own rhythm (on the beat at a party); cast with "fidget": [sniff, check_watch, sip]
+// cycle through them; never over a scripted gesture or a still window
+function s3dSniffPlan(Wd) {
+  const sc = Wd.chain.scenes, A = sc[0].a, B = sc[sc.length - 1].b;
+  Wd.chars.forEach(c => {
+    if (c.kind !== 'person') return;
+    const d = c.def || {};
+    if (d.powder != null && d.powder !== false) c.powder = d.powder === true || typeof d.powder !== 'object' ? true : { from: A + s3num(d.powder.from, -1e9) };
+    if (c.extra && c.rule && Wd.rule && Wd.rule.carry === 'bag') c.powder = true;
+    const fid = asArr(d.fidget ?? (d.sniffs ? 'sniff' : null)).map(x => s3Verb(x) || s3n(x)).filter(Boolean);
+    const auto = c.extra && c.powder && c.props.some(p => p.item === 'bag');
+    if (!fid.length && !auto) return;
+    let P = auto ? 4.6 + (s3hash('sn' + c.name) % 30) / 10 : clamp(s3num(d.every, 3.2), 1.5, 12);
+    if (Wd.bpm) { const bp = 60 / Wd.bpm; P = Math.max(4, Math.round(P / bp)) * bp; }
+    const off = (s3hash('so' + c.name) % 1000) / 1000 * P, busy = (t0, t1) => c.expr.some(e => e.d < 1e5 && e.name !== 'wired' && e.t < t1 + .2 && e.t + e.d > t0 - .2) || c.layers.some(l => !l.biz && (l.kind !== 'talk' || !c.extra) && l.kind !== 'dance' && l.kind !== 'dj' && l.t1 > t0 - .3 && l.t0 < t1 + .3) || (c.stills || []).some(w => w.b > t0 && w.a < t1);
+    let k = 0;
+    for (let t = A + off + .4; t < B - .9; t += P, k++) {
+      if (busy(t, t + 1)) continue;
+      const v = auto ? 'sniff' : fid[k % fid.length];
+      if (v === 'sniff') s3dSniff(c, t, 0, !!d.sniff_bag);
+      else if (v === 'check_watch') c.layers.push({ t0: t, t1: t + 1.2, kind: 'check_watch' });
+      else if (v === 'sip') { if (!s3Held(c, t).R) c.props.push({ t, slot: 'R', item: 'coffee', tmp: t + 1.3 }); c.layers.push({ t0: t, t1: t + 1.3, kind: 'sip' }); }
+      else c.layers.push({ t0: t, t1: t + 1.2, kind: v });
+    }
+    c.layers.sort((a, b) => (b.biz ? 1 : 0) - (a.biz ? 1 : 0) || a.t0 - b.t0); c.expr.sort((a, b) => a.t - b.t); c.props.sort((a, b) => a.t - b.t);
+  });
+}

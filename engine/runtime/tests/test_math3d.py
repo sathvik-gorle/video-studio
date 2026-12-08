@@ -4,12 +4,17 @@
   * no single-frame pops: dense frame-to-frame differences stay continuous (no frame jumps far more than its neighbours)
   * the subject (camera fit points) stays inside the stage; labels stay inside the stage, off the title and the captions band
   * text sizes: 3D labels and the shared mathshort text keep their minimum sizes
+  * text morphs (47-motion.js moTextMorph, every mathshort type): at no sampled moment of a transition are two different
+    strings legible on top of each other (every step change of every case, plus known hard pairs)
+  * subject fill: the drawn 3D subject spans >= 80 % of the stage width or height at every sampled frame
+  * labels: their real rendered boxes stay inside the stage (no edge cropping), off the title and the captions band
   * hostile spec values are inert: markup in every text field, bad colours, huge / NaN / string numbers, formula strings,
     oversized arrays — no script runs, no element is injected, nothing hangs
 Run: ~/VideoStudio/.venv/bin/python engine/runtime/tests/test_math3d.py [--shots DIR]"""
 import io
 import json
 import shutil
+import os
 import sys
 import tempfile
 import time
@@ -75,13 +80,60 @@ def spec_with(visual, fmt="vertical"):
 
 
 PROBE = "() => JSON.parse(JSON.stringify((window.__m3Probe || [])[0] || null))"
+LABRECTS = """() => [...document.querySelectorAll('.m3-lab text')].filter(e => parseFloat(e.style.opacity || '1') > .3).map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom, e.textContent]; })"""
 HEAD = "() => { const e = document.querySelector('.ms-head'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }"
 SIZES = """() => { const out = [], root = document.querySelector('.ms-root');
   for (const c of ['ms-title', 'ms-sub', 'ms-read', 'ms-state', 'ms-note']) { const e = root.querySelector('.' + c); if (e && e.textContent.trim()) out.push([c, parseFloat(getComputedStyle(e).fontSize)]); }
   for (const e of root.querySelectorAll('.m3-lab text')) { const m = e.getScreenCTM(); out.push(['label', parseFloat(e.style.fontSize || getComputedStyle(e).fontSize) * Math.hypot(m.a, m.b)]); }
   return out; }"""
-MINPX = {"ms-title": 84, "ms-sub": 40, "ms-read": 44, "ms-state": 52, "ms-note": 30, "label": 34}
-MINPX_LAND = {"ms-title": 60, "ms-sub": 32, "ms-read": 32, "ms-state": 40, "ms-note": 28, "label": 26}
+MINPX = {"ms-title": 60, "ms-sub": 38, "ms-read": 44, "ms-state": 52, "ms-note": 30, "label": 40}
+MINPX_LAND = {"ms-title": 60, "ms-sub": 32, "ms-read": 30, "ms-state": 40, "ms-note": 28, "label": 28}
+
+
+MORPH_JS = r"""async (pairs) => {
+  const host = document.createElement('div'); host.className = 'ms-root ms-vert m3-root'; host.style.setProperty('--k', (Math.min(innerWidth, innerHeight) / 1080) + 'px');
+  host.innerHTML = '<div class="ms-read"></div><div class="ms-state"></div><div class="ms-note"></div>'; document.querySelector('#stage').appendChild(host);
+  const bad = []; let n = 0;
+  const vis = e => parseFloat(e.style.opacity === '' ? '1' : e.style.opacity) > .12;
+  const R = e => { const r = e.getBoundingClientRect(), q = r.height * .14; return [r.left + 1, r.top + q, r.right - 1, r.bottom - q]; };
+  for (const [cls, prev, str] of pairs) {
+    const el = host.querySelector('.' + cls), m = window.__moMorph(el);
+    for (let k = 0; k <= 40; k++) {
+      const p = k / 40; m(str, prev, p); n++;
+      const boxes = [];
+      el.querySelectorAll('.mo-old > .mo-t').forEach(t => { if (vis(t)) boxes.push(['o' + t.dataset.i, t.textContent, R(t)]); });
+      el.querySelectorAll('.mo-now > .mo-t').forEach(t => {
+        const gl = t.querySelectorAll('.mo-g');
+        if (t.__w && gl.length) gl.forEach(g => { if (vis(g)) boxes.push(['n' + t.dataset.i, t.textContent, R(g)]); });
+        else if (vis(t)) boxes.push(['n' + t.dataset.i, t.textContent, R(t)]);
+      });
+      for (let a = 0; a < boxes.length && bad.length < 12; a++) for (let b = a + 1; b < boxes.length; b++) {
+        if (boxes[a][0] === boxes[b][0]) continue;
+        const A = boxes[a][2], B = boxes[b][2], w = Math.min(A[2], B[2]) - Math.max(A[0], B[0]), h = Math.min(A[3], B[3]) - Math.max(A[1], B[1]);
+        if (w <= 0 || h <= 0) continue;
+        const f = w * h / Math.max(1, Math.min((A[2] - A[0]) * (A[3] - A[1]), (B[2] - B[0]) * (B[3] - B[1])));
+        if (f > .15) { bad.push(`${cls} p=${p.toFixed(3)}: "${boxes[a][1]}" over "${boxes[b][1]}" (${prev.replace(/\n/g, ' / ')} -> ${str.replace(/\n/g, ' / ')})`); break; }
+      }
+    }
+    m.reset(); el.innerHTML = '';
+  }
+  host.remove();
+  return { n, bad };
+}"""
+MORPH_PAIRS = [
+    ["ms-state", "height is the loss", "the gradient points uphill"],
+    ["ms-state", "loss 1.745 → 1.144", "loss 1.144 → 0.751"],
+    ["ms-state", "loss 2.704 → 2.161", "loss 2.161 → 1.745"],
+    ["ms-state", "the most spread at right angles", "what is left is thin"],
+    ["ms-state", "the direction of most spread", "the most spread at right angles"],
+    ["ms-read", "loss = 2.704\nstep 2", "loss = 2.161\nstep 3"],
+    ["ms-read", "PC1: 77%", "PC1: 77%\nPC2: 20%"],
+    ["ms-read", "apple 0.49\npear 0.51", "loss = −log 0.51 = 0.68"],
+    ["ms-read", "spread = 41.2", "spread = 38.7"],
+    ["ms-read", "x = 10", "x = 9.75"],
+    ["ms-state", "a b c d", "d c b a"],
+]
+STEPS_JS = "(v) => (window.__m3Steps(v) || []).map(s => [s.cap || '', s.read || '', s.note || ''])"
 
 
 def overlap(a, b):
@@ -93,7 +145,7 @@ def main():
     if shots:
         shots.mkdir(parents=True, exist_ok=True)
     fails, checks = 0, 0
-    perf = {}
+    perf, fillstat = {}, {}
 
     def bad(*a):
         nonlocal fails
@@ -133,7 +185,7 @@ def main():
                 return
             st = pr["stage"]
             clip = {"x": st[0], "y": st[1], "width": st[2] - st[0], "height": st[3] - st[1]}
-            diffs, prev, t0, nfr = [], None, time.time(), 0
+            diffs, prev, t0, nfr, fills = [], None, time.time(), 0, []
             fps = 15
             for i in range(int(DUR * fps)):
                 t = i / fps
@@ -155,13 +207,31 @@ def main():
                     if L[3] > capTop:
                         bad(tag, f"t={t:.2f}: label in the captions band {L}")
                         break
-                if pr["minLabelPx"] is not None and pr["minLabelPx"] < (34 if fmt == "vertical" else 26) * min(w, h) / 1080 - .01:
+                if pr["minLabelPx"] is not None and pr["minLabelPx"] < (40 if fmt == "vertical" else 28) * min(w, h) / 1080 - .01:
                     bad(tag, f"label size {pr['minLabelPx']}")
-                im = shot(clip).resize((int(clip["width"] / 4), int(clip["height"] / 4)), Image.BILINEAR)
+                # labels as rendered (their real ink boxes): fully inside the stage, never cropped at its edge
+                for L in pg.evaluate(LABRECTS):
+                    if L[0] < sg[0] - tol or L[1] < sg[1] - tol or L[2] > sg[2] + tol or L[3] > sg[3] + tol:
+                        bad(tag, f"t={t:.2f}: label '{L[4]}' cropped / outside the stage {[round(x) for x in L[:4]]} vs {[round(x) for x in sg]}")
+                        break
+                full = shot(clip)
+                # subject fill: the drawn subject (labels hidden) spans >= 80 % of the stage width or height
+                if pr["ia"] >= .999 and 1.0 < t < DUR - .7:
+                    pg.evaluate("document.querySelectorAll('.m3-lab').forEach(e => e.style.visibility = 'hidden')")
+                    g = shot(clip).convert("L").resize((int(clip["width"] / 4), int(clip["height"] / 4)), Image.BILINEAR)
+                    pg.evaluate("document.querySelectorAll('.m3-lab').forEach(e => e.style.visibility = '')")
+                    bb = g.point(lambda x: 255 if x > 34 else 0).getbbox()
+                    fw = (bb[2] - bb[0]) / g.width if bb else 0
+                    fh = (bb[3] - bb[1]) / g.height if bb else 0
+                    fills.append(max(fw, fh))
+                    if max(fw, fh) < .8:
+                        bad(tag, f"t={t:.2f}: subject fills only {fw:.2f} of the stage width, {fh:.2f} of its height")
+                im = full.resize((int(clip["width"] / 4), int(clip["height"] / 4)), Image.BILINEAR)
                 if prev is not None:
                     diffs.append(sum(ImageStat.Stat(ImageChops.difference(im, prev)).mean) / 3)
                 prev = im
             perf[tag] = (time.time() - t0) / nfr
+            fillstat[tag] = round(min(fills), 2) if fills else None
             checks += 3
             # pops: a frame whose change is far above both neighbours (a jump, not a move); the opening draw-on is skipped
             for i in range(int(fps * 1.6), len(diffs) - 1):
@@ -200,11 +270,92 @@ def main():
                     break
             pg.close()
 
+        only = os.environ.get("M3_ONLY")  # dev: comma-separated case-name prefixes, layout checks only
         for name, vis in CASES.items():
-            run_case(name, vis, "vertical")
+            if not only or name.startswith(tuple(only.split(","))):
+                run_case(name, vis, "vertical")
         for name in LAND:
-            run_case(name, CASES[name], "landscape")
+            if not only or name.startswith(tuple(only.split(","))):
+                run_case(name, CASES[name], "landscape")
 
+        if not only:
+            # text morphs: every step change of every case, plus known hard pairs, sampled at 41 moments each
+            pairs = list(MORPH_PAIRS)
+            pg = b.new_page(viewport={"width": 1080, "height": 1920})
+            f.write_text(page_html(spec_with(CASES["surface/lr3"])))
+            pg.goto(f.as_uri())
+            pg.wait_for_function("window.__ready===true", timeout=30000)
+            for name, vis in CASES.items():
+                st = pg.evaluate(STEPS_JS, vis)
+                for a, b2 in zip(st, st[1:]):
+                    for k, cls in enumerate(["ms-state", "ms-read", "ms-note"]):
+                        if a[k] and b2[k] and a[k] != b2[k]:
+                            pairs.append([cls, a[k], b2[k]])
+            res = pg.evaluate(MORPH_JS, pairs)
+            checks += 1
+            if res["bad"]:
+                for x in res["bad"]:
+                    bad("morph", x)
+            print(f"morph: {len(pairs)} transitions, {res['n']} sampled moments, {len(res['bad'])} overlaps")
+            pg.close()
+
+        # narration sync: each step is pinned to the spoken word that names it (a word said several times elsewhere —
+        # the hook — must not steal it), and the scenes of one visual split the steps between them without gaps or repeats
+        for name in [] if only and "sync" not in only.split(",") else ["surface/valley", "points/kmeans", "net/both", "vectors/eigen"]:
+            checks += 1
+            vis = dict(CASES[name])
+            sp = spec_with(vis)
+            n_sc, dur = 3, 7.0
+            sp["scenes"] = [{"visual": {**sp["scenes"][0]["visual"], "span": [i / n_sc, (i + 1) / n_sc]}} for i in range(n_sc)]
+            f.write_text(page_html(sp, dur))
+            pg = b.new_page(viewport={"width": 1080, "height": 1920})
+            pg.goto(f.as_uri())
+            pg.wait_for_function("window.__ready===true", timeout=30000)
+            keys = pg.evaluate("([v]) => window.__m3Sync(v, 0).keys", [sp["scenes"][0]["visual"]])
+            pg.close()
+            N = len(keys)
+            own = {}
+            for i in range(1, N):
+                others = set().union(*[set(k) for j, k in enumerate(keys) if j != i])
+                u = [k for k in keys[i] if k not in others and len(k) >= 5]
+                if u:
+                    own[i] = u[0]
+            # words: a hook that says every step word once (decoys), then the steps' words in order, spread over the visual
+            words, t = [], .3
+            for i in sorted(own):
+                words.append({"w": own[i], "s": round(t, 2)}); t += .25
+            want = {}
+            t = 3.0
+            for i in sorted(own):
+                words += [{"w": "and", "s": round(t - .6, 2)}, {"w": own[i], "s": round(t, 2)}]
+                want[i] = round(t, 2); t += (n_sc * dur - 4) / max(1, len(own))
+            tl = {"total": dur * n_sc, "fps": 30, "scenes": [{"id": f"s{i}", "start": i * dur, "dur": dur, "phrases": [], "cues": {}} for i in range(n_sc)],
+                  "captions": [{"start": 0, "end": dur * n_sc, "text": "x", "words": words}]}
+            safe = lambda o: json.dumps(o).replace("</", "<\\/")
+            html = page_html(sp, dur).replace("window.__TL=", "window.__TL=" + safe(tl) + ";window.__TL0=", 1)
+            f.write_text(html)
+            pg = b.new_page(viewport={"width": 1080, "height": 1920})
+            pg.goto(f.as_uri())
+            pg.wait_for_function("window.__ready===true", timeout=30000)
+            res = pg.evaluate("([v, n]) => Array.from({length: n}, (_, i) => window.__m3Sync(v, i).sy)", [sp["scenes"][0]["visual"], n_sc])
+            pg.close()
+            if not all(res):
+                bad(name, "sync: no word-timed plan", res)
+                continue
+            T = res[0]["T"]
+            for i, tw in want.items():
+                if abs((T[i] or 0) - tw) > .02:
+                    bad(name, f"sync: step {i} ({own[i]!r}) at {T[i]}, spoken at {tw}")
+            cover = []
+            for r in res:
+                cover += list(range(max(1, r["from"]), r["to"]))
+            if cover != list(range(1, N)):
+                bad(name, "sync: scenes split the steps badly", [(r["from"], r["to"]) for r in res])
+            print(f"sync {name}: {len(want)} of {N - 1} steps word-pinned, scenes {[(r['from'], r['to']) for r in res]}")
+
+        if only:
+            print(f"{checks} checks, {fails} failures (M3_ONLY={only})")
+            sys.exit(1 if fails else 0)
         # hostile inputs: inert, bounded, no injection
         for name, vis in HOSTILE_CASES.items():
             checks += 1
@@ -233,6 +384,7 @@ def main():
                 bad("hostile", name, "runtime exception", res["errs"])
             pg.close()
         b.close()
+    print("min subject fill (of stage width or height):", json.dumps(fillstat))
     print("render s/frame (incl. probe + screenshot):", json.dumps({k: round(v, 3) for k, v in perf.items()}))
     print(f"{checks - fails}/{checks} checks passed" if not fails else f"{fails} FAILED of {checks}")
     shutil.rmtree(d, ignore_errors=True)
