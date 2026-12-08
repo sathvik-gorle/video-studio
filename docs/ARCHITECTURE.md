@@ -85,3 +85,25 @@ sources → `ingest` → content pack → (Claude skill **or** local LLM) writes
 - No secrets in argv or logs. Pin anything you download; third-party code is data until you have read it.
 - Final report: what you built, how you verified it (commands + what you saw), what is unproven, requests to
   other streams. Keep it under 400 words.
+
+## Shorts wave (low-poly focus) — ownership
+The user's priority: viral low-poly shorts — PS2-style low poly, blocky "in my town" rule stories, entrepreneurship /
+hustle-culture parody reels — made locally (Kokoro voice, local model), fast, on command, with constant motion
+(their complaint about the first low-poly short: "a lot of static").
+
+| Stream | Owns |
+|---|---|
+| S-LOOK | `engine/runtime/src/46a-scene3d.js`, new `46e-*.js` (retro post/render), render speed of scene3d |
+| S-CAST | `engine/runtime/src/46b-scene3d-cast.js` |
+| S-SETS | `engine/runtime/src/46c-scene3d-sets.js` |
+| S-DIRECT | `engine/runtime/src/46d-scene3d-direct.js` |
+| S-AUDIO | `engine/sfx.py` |
+| S-DIRECTOR | `engine/director/`, `engine/ext/auto.py`, `docs/research/*-presets.json` |
+| S-APP | `engine/app/`, `engine/ext/app.py` |
+| S-TRENDS | `docs/research/lowpoly-trends.md` |
+
+Shared files (`engine/runtime/catalog.json`, `skills/video-studio/references/spec.md`, `skills/shorts/*`,
+`engine/runtime/tests/test_scene3d.py`): targeted additive edits only, re-read right before editing, never rewrite.
+After editing runtime `src/`, run `engine/runtime/bundle.py`; other agents are bundling too, so re-run it before testing.
+Originality rule: our own characters and worlds in the genre. No Roblox/LEGO/Minecraft avatars, logos or names, no real
+brands, no real people's likeness or names, no copied audio. No assets downloaded into outputs: everything procedural.
