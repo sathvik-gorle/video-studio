@@ -1,4 +1,5 @@
 """Local stats store (~/VideoStudio/publish/stats.db), CSV / key=value import, report math, YouTube Analytics adapter."""
+import shlex
 import csv
 import io
 import json
@@ -220,12 +221,14 @@ def lessons(groups, min_gap=0.05):
         if bs["hold"] - ws["hold"] < min_gap:
             continue
         tentative = bs["n"] < 10 or ws["n"] < 10
+        # values come from imported stats / project metadata: keep only plain words before they reach lesson text
+        bv, wv = (re.sub(r"[^A-Za-z0-9 _.-]", "", str(v))[:40] or "?" for v in (bv, wv))
         txt = (f"{dim.replace('_', ' ')} '{bv}' held viewers better than '{wv}' ({bs['hold'] * 100:.0f}% vs "
                f"{ws['hold'] * 100:.0f}% average view, n={bs['n']} vs {ws['n']}); prefer '{bv}'")
         if tentative:
             txt += " (tentative: fewer than 10 videos)"
         out.append({"dimension": dim, "better": bv, "worse": wv, "text": txt, "tentative": tentative,
-                    "command": f'studio learn add "{txt}" --niche short'})
+                    "command": f"studio learn add {shlex.quote(txt)} --niche short"})
     return out
 
 

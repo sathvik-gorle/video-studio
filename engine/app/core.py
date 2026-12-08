@@ -33,8 +33,53 @@ def python_exe():
     return str(v) if v.exists() else sys.executable
 
 
+class Refused(Exception):
+    """An engine command the app must never start (publish connect / unattended / a real publish run …)."""
+
+
+# Subcommand allowlist for the publish and release groups. Everything else in those groups is refused here (and again
+# in runner.py for detached jobs): connecting accounts, unattended posting and real uploads are for a person in Terminal.
+PUBLISH_OK = {("queue", "add"), ("queue", "list"), ("queue", "remove"), ("queue", "retry"), ("queue", "done"),
+              ("meta",), ("pack",), ("run",), ("status",)}
+RELEASE_OK = {"prepare", "check", "stats"}
+
+
+def check_engine_args(args):
+    a = [str(x) for x in args]
+    if not a:
+        return
+    if a[0] == "publish":
+        rest = a[1:]
+        if rest in (["-h"], ["--help"]):
+            return
+        sub = rest[0] if rest else ""
+        if sub in ("connect", "unattended"):
+            raise Refused(f"`studio publish {sub}` is never run by the app; run it yourself in Terminal")
+        if sub == "run":
+            # only exactly `run --dry-run [--limit N]`
+            tail = rest[1:]
+            ok = tail[:1] == ["--dry-run"] and (len(tail) == 1 or (len(tail) == 3 and tail[1] == "--limit" and tail[2].isdigit()))
+            if not ok:
+                raise Refused("the app only runs `studio publish run --dry-run`; real posting is started by you in Terminal")
+            return
+        key = tuple(rest[:2]) if sub == "queue" else (sub,)
+        if key not in PUBLISH_OK:
+            raise Refused(f"`studio publish {' '.join(rest[:2])}` is not allowed from the app")
+        if "--privacy" in rest:
+            raise Refused("the app never sets publish privacy; it stays private unless you choose otherwise in Terminal")
+    elif a[0] == "release":
+        rest = a[1:]
+        if rest in (["-h"], ["--help"]):
+            return
+        if not rest or rest[0] not in RELEASE_OK:
+            raise Refused(f"`studio release {rest[0] if rest else ''}` is not allowed from the app")
+        if rest[0] == "stats" and len(rest) > 1 and not rest[1].startswith("-") and rest[1] not in ("import", "report"):
+            raise Refused(f"`studio release stats {rest[1]}` is not allowed from the app")
+
+
 def studio_argv(*args):
     """argv for an engine command. Every element is a separate argument; nothing is ever shell-parsed."""
+    check_engine_args(args)
     return [python_exe(), str(ENGINE / "studio.py"), *[str(a) for a in args]]
 
 

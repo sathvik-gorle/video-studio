@@ -251,6 +251,7 @@ function batchCard(j, refresh, full) {
       h("a", { class: "bt", href: (j.kind === "batch" ? "#/batch/" : "#/job/") + j.id }, j.title),
       h("span", { class: "badge " + badge }, j.status), single ? (stageTxt ? h("span", { class: "mono small" }, stageTxt) : null) : h("span", { class: "mono small muted" }, `${done}/${items.length} done`), eta ? h("span", { class: "mono small" }, eta) : null,
         single && j.status === "done" && j.project ? h("a", { class: "btn ghost", href: "#/p/" + encodeURIComponent(j.project) }, "Open") : null,
+        single && j.status === "done" && j.project ? h("a", { class: "btn ghost", href: "#/release/p/" + encodeURIComponent(j.project) }, "Release…") : null,
       h("span", { class: "acts" },
         running || queued ? h("button", { class: "btn danger", type: "button", onclick: cancel }, "Cancel") : null,
         j.kind === "batch" && ["failed", "interrupted", "cancelled"].includes(j.status) ? h("button", { class: "btn", type: "button", onclick: resume }, "Resume rest") : null,
@@ -264,6 +265,7 @@ function batchCard(j, refresh, full) {
       h("span", { class: "be mono" }, it.status === "running" ? (it.eta != null ? fmtEta(it.eta) : Math.round(it.pct || 0) + "%") : ""),
       h("span", { class: "ba" },
         it.status === "done" && it.project ? h("a", { class: "btn ghost", href: "#/p/" + encodeURIComponent(it.project) }, "Open") : null,
+        it.status === "done" && it.project ? h("a", { class: "btn ghost", href: "#/release/p/" + encodeURIComponent(it.project) }, "Release") : null,
         retries[it.i] ? h("a", { class: "btn ghost", href: "#/job/" + retries[it.i] }, "Retry job") : null,
         j.kind === "batch" && ["failed", "interrupted", "cancelled", "not run"].includes(it.status) ? h("button", { class: "btn ghost", type: "button", onclick: () => retry(it.i) }, "Retry") : null),
       it.error && full ? h("pre", { class: "berr" }, it.error.slice(-600)) : null))));

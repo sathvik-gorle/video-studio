@@ -12,8 +12,25 @@ import json, os, signal, subprocess, sys, time
 from pathlib import Path
 
 
+def _refused(argv):
+    """Second line of the app's allowlist (core.check_engine_args is the first): a job may never connect an account,
+    switch on unattended posting or post for real. Kept self-contained because the runner starts with `python -I`."""
+    if len(argv) < 3 or not argv[1].endswith("studio.py"):
+        return False
+    a = argv[2:]
+    if a[0] != "publish":
+        return False
+    sub = a[1] if len(a) > 1 else ""
+    if sub in ("connect", "unattended") or "--privacy" in a:
+        return True
+    if sub == "run":
+        tail = a[2:]
+        return not (tail[:1] == ["--dry-run"] and (len(tail) == 1 or (len(tail) == 3 and tail[1] == "--limit" and tail[2].isdigit())))
+    return False
+
+
 def _ok(argv):
-    return isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv)
+    return isinstance(argv, list) and argv and all(isinstance(a, str) for a in argv) and not _refused(argv)
 
 
 def main():
@@ -25,6 +42,9 @@ def main():
     else:
         runs = [(None, job["argv"])]
     if not all(_ok(a) for _, a in runs):
+        with open(jd / "log.txt", "ab") as lf:
+            lf.write(b"\n[[app]] refused: this command is not allowed from the app (see the Content Studio connections panel)\n")
+        (jd / "exit.json").write_text(json.dumps({"code": 126, "ended": time.time(), "codes": [126]}))
         sys.exit(2)
     env = dict(os.environ)
     env["PYTHONUNBUFFERED"] = "1"

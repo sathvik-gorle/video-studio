@@ -300,8 +300,9 @@ def cmd_prepare(a):
     log("  carousel")
     beats = art.carousel_beats(proj.phrases, info["duration"])
     slides = []
-    for old in sorted(out.root.glob("carousel/slide_*.jpg")):
-        old.unlink()
+    cdir = out.path("carousel/x").parent          # validated: inside the release folder, no symlinked parts
+    for old in sorted(cdir.glob("slide_*.jpg")) if cdir.is_dir() and not cdir.is_symlink() else []:
+        old.unlink()                              # unlink removes a link itself, never its target
     box = art.video_box(master, info["duration"], info["width"], info["height"])
     for i, b in enumerate(beats, 1):
         fr, b["t"] = art.best_frame(master, b, box)

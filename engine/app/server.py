@@ -19,7 +19,7 @@ import hmac, http.server, json, mimetypes, os, re, secrets, shutil, socket, subp
 import urllib.parse
 from pathlib import Path
 
-from . import core, library, longform, shorts
+from . import content, core, library, longform, shorts
 from .jobs import Jobs
 from .samples import StyleFrames, ThemeFrames, Voices, style_spec
 
@@ -62,6 +62,7 @@ class App:
         self.frames = ThemeFrames()
         self.voices = Voices()
         self.styleframes = StyleFrames(busy=lambda: any(j["status"] == "running" for j in self.jobs.jobs.values()))
+        self.ops = content.Ops()  # Content Studio operations (release prepare/check, publish queue add)
         self.drafts = {}         # draft id -> ingest state
         self.doctor = {"status": "idle", "output": "", "t": 0}
         self.lock = threading.Lock()
@@ -208,7 +209,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except Exception:
                 pass
         except core.PathError as e:
-            self._send(404, {"error": str(e)})
+            self._send(400 if "bad" in str(e) else 404, {"error": str(e)})
+        except content.Bad as e:
+            self._send(e.code, {"error": e.msg})
+        except core.Refused as e:
+            self._send(403, {"error": str(e)})
         except (BrokenPipeError, ConnectionResetError):
             pass
         except BaseException as e:  # includes SystemExit from studio.die()
@@ -555,8 +560,48 @@ def r_shorts_speed(h, q):
     return sp
 
 
+# ---------------------------------------------------------------------- Content Studio (GET)
+def r_release_state(h, q):
+    st = content.status(refresh=q.get("refresh") == "1")
+    pp = content._prefs_publish()
+    return {"release": content.release_info(refresh=q.get("refresh") == "1"), "publish": content.publish_installed(),
+            "platforms": content.PLATFORMS, "status": st, "steps": content.CONNECT_STEPS, "terminal": content.TERMINAL_CMDS,
+            "slots": content.slots(), "caps": content.caps(),
+            "prefs": {"default_privacy": pp.get("default_privacy") if pp.get("default_privacy") in ("private", "unlisted", "public") else None,
+                      "unattended_pref": pp.get("unattended") is True}}
+
+
+def r_release_board(h, q):
+    return content.board(h.app.running_projects())
+
+
+def r_release_detail(h, q, slug):
+    return content.detail(slug, h.app.running_projects())
+
+
+def r_release_week(h, q):
+    return content.week(q.get("start"))
+
+
+def r_release_op(h, q, oid):
+    v = h.app.ops.view(oid)
+    if not v:
+        raise HTTPError(404, "no such operation")
+    return v
+
+
+def r_release_stats(h, q):
+    return content.stats_report()
+
+
 GET_ROUTES = [
     (re.compile(r"^/(?:index\.html)?$"), r_index),
+    (re.compile(r"^/api/release/state$"), r_release_state),
+    (re.compile(r"^/api/release/board$"), r_release_board),
+    (re.compile(r"^/api/release/week$"), r_release_week),
+    (re.compile(r"^/api/release/stats$"), r_release_stats),
+    (re.compile(r"^/api/release/ops/([0-9]{6}-[0-9a-f]{6})$"), r_release_op),
+    (re.compile(r"^/api/release/p/([^/]+)$"), r_release_detail),
     (re.compile(r"^/cache/styles/([^/]+)/([^/]+)$"), r_cache_style),
     (re.compile(r"^/api/shorts/state$"), r_shorts_state),
     (re.compile(r"^/api/shorts/results$"), r_shorts_results),
@@ -1341,7 +1386,51 @@ def p_shorts_prefs(h, q):
     return {"fast": d["fast"]}
 
 
+# ---------------------------------------------------------------------- Content Studio (POST)
+def p_release_action(h, q, kind):
+    d = h._json_body()
+    steps = content.plan_steps(kind, d.get("projects"), d.get("platforms"), d.get("when"))
+    n = len(steps)
+    title = {"prepare": "Prepare", "check": "Check", "queue": "Add to queue"}[kind] + (f" · {n} videos" if n > 1 else f" · {steps[0][3]}")
+    return h.app.ops.start(kind, title, steps)
+
+
+def p_release_queue_item(h, q, qid, action):
+    d = h._json_body()
+    return content.queue_action(qid, action, d.get("url"))
+
+
+def p_release_dry_run(h, q):
+    h._json_body()
+    return content.dry_run()
+
+
+def p_release_edit(h, q, slug):
+    pd = core.project_path(slug)
+    d = h._json_body()
+    if not isinstance(d.get("platform"), str) or not isinstance(d.get("field"), str):
+        raise HTTPError(400, "expected {platform, field, value}")
+    return content.save_edit(pd, d["platform"], d["field"], d.get("value"))
+
+
+def p_release_reveal_pack(h, q, slug):
+    h._json_body()
+    library.reveal(content.ensure_pack(slug))
+    return {"ok": True}
+
+
+def p_release_stats_import(h, q):
+    d = h._json_body()
+    return content.stats_import(d.get("text"), d.get("format") or "csv")
+
+
 POST_ROUTES = [
+    (re.compile(r"^/api/release/(prepare|check|queue)$"), p_release_action),
+    (re.compile(r"^/api/release/queue/([0-9a-f]{6,16})/(remove|retry|done)$"), p_release_queue_item),
+    (re.compile(r"^/api/release/dry-run$"), p_release_dry_run),
+    (re.compile(r"^/api/release/p/([^/]+)/edit$"), p_release_edit),
+    (re.compile(r"^/api/release/p/([^/]+)/reveal-pack$"), p_release_reveal_pack),
+    (re.compile(r"^/api/release/stats/import$"), p_release_stats_import),
     (re.compile(r"^/api/shorts/plan$"), p_shorts_plan),
     (re.compile(r"^/api/shorts/batch$"), p_shorts_batch),
     (re.compile(r"^/api/shorts/prefs$"), p_shorts_prefs),
