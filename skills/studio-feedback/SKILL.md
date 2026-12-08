@@ -41,7 +41,7 @@ Rules:
 - **Persistent defaults** (theme, voice, speed, music, captions, minutes per mode) belong in `~/VideoStudio/prefs.json` (`defaults` and `presets.<mode>`). The Studio app edits them (`studio app`). If the user says "always use voice X", either tell them to set it in the app, or edit `prefs.json` yourself:
   - keep the existing keys;
   - change only the one they named;
-  - validate it with `python3 -m json.tool ~/VideoStudio/prefs.json`.
+  - Read the file back afterwards and check it is still valid JSON.
 
 **Alternative (local model distils):** `studio feedback <project> "<their words>" [--rating 1-5] --no-revise` stores lessons, after a duplicate check, and logs the reaction in `<project>/director/feedback.jsonl`. It uses the configured LLM (`--llm local|claude|openai|auto`). When you are in the conversation, distilling the lessons yourself is usually better; use `studio feedback` when the user asks for it or wants a log entry.
 

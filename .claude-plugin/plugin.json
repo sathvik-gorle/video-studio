@@ -1,0 +1,10 @@
+{
+  "name": "studio",
+  "version": "0.1.0",
+  "description": "Local video studio: turns notes, PDFs, slides, papers or a one-line idea into a finished narrated, animated MP4 (long-form lessons, paper explainers, slide walkthroughs, Shorts and comedy skits). Claude directs; a local LLM takes over when Claude is not available. Feedback is stored and applied by both.",
+  "author": {
+    "name": "Video Studio"
+  },
+  "license": "UNLICENSED",
+  "keywords": ["video", "education", "manim", "lecture", "shorts", "tts", "kokoro", "local"]
+}

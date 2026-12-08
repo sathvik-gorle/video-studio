@@ -1,0 +1,22 @@
+# Direct Python dependencies of engine/ (derived by scanning imports). Pinned resolution: requirements.lock
+# Regenerate: uv pip compile requirements.in --universal --python-version 3.12 -c <(uv pip freeze --python ~/VideoStudio/.venv/bin/python) -o requirements.lock
+kokoro-onnx
+onnxruntime
+numpy
+scipy
+pillow
+soundfile
+playwright
+manim
+pymupdf
+python-pptx
+python-docx
+httpx
+beautifulsoup4
+lxml
+jsonschema
+latex2mathml
+networkx
+sounddevice
+mlx-whisper ; sys_platform == "darwin" and platform_machine == "arm64"
+ocrmac ; sys_platform == "darwin"

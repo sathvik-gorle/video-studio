@@ -1,0 +1,16 @@
+{
+  "name": "videostudio",
+  "owner": {
+    "name": "Video Studio (local)"
+  },
+  "metadata": {
+    "description": "Local marketplace for the Video Studio plugin in this folder."
+  },
+  "plugins": [
+    {
+      "name": "studio",
+      "source": "./",
+      "description": "Narrated, animated videos from notes, PDFs, slides, papers or an idea, rendered locally."
+    }
+  ]
+}

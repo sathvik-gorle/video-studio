@@ -457,7 +457,7 @@ def sculta_pkg():
     env = os.environ.get("STUDIO_SCULTA")
     if env:
         cands.append(Path(env).expanduser())
-    cands.append(Path.home() / "VideoStudio" / "tools" / "sculta" / "node_modules" / "sculta-3d")
+    cands.append(Path(os.environ.get("STUDIO_HOME") or Path.home() / "VideoStudio") / "tools" / "sculta" / "node_modules" / "sculta-3d")
     w = shutil.which("sculta")
     if w:
         cands.append(Path(w))

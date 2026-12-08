@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# vs — one-word front door to Video Studio.
+#
+#   vs "make a 20 min review of recursion" [files…]   Claude Code directs (if logged in), else the local LLM
+#   vs                                                 record a voice prompt (Enter to stop), transcribe, go
+#   vs memo.m4a [files…]                               transcribe an audio file, then go
+#   vs --local "prompt" [files…]                       force the local director (studio auto --llm local)
+#   vs --claude "prompt" [files…]                      force Claude Code (fails if it is not logged in)
+#   vs -i "prompt"                                     open an interactive Claude Code session instead of headless
+#   vs app                                             open the Studio app
+#
+# Extra options passed through: --minutes N, --mode lecture|paper|slides|explainer|short, --style <short preset>.
+# Files/dirs/URLs after the prompt become sources. Nothing here needs sudo or sends your files anywhere except
+# to the director you picked (Claude Code, or the local model).
+set -euo pipefail
+
+SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # ~/VideoStudio/bin/vs execs this file by its real path
+PLUGIN_DIR="$(cd "$SELF/.." && pwd)"            # the folder with .claude-plugin/ (repo, or ~/VideoStudio/plugin)
+STUDIO_HOME="${STUDIO_HOME:-$HOME/VideoStudio}"
+[ -f "$STUDIO_HOME/bin/env.sh" ] && . "$STUDIO_HOME/bin/env.sh"
+STUDIO="$STUDIO_HOME/bin/studio"
+PY="$STUDIO_HOME/.venv/bin/python"
+[ -x "$STUDIO" ] || { echo "vs: $STUDIO not found — run install.sh first" >&2; exit 1; }
+
+usage() { sed -n '2,15p' "$SELF/vs" | sed 's/^# \{0,1\}//'; }
+
+if [ "${1:-}" = app ]; then shift; exec "$STUDIO" app "$@"; fi
+
+FORCE="" INTERACTIVE=0 PROMPT="" MINUTES="" MODE="" STYLE=""
+SOURCES=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --local) FORCE=local ;;
+    --claude) FORCE=claude ;;
+    -i|--interactive) INTERACTIVE=1 ;;
+    --minutes) MINUTES="$2"; shift ;;
+    --mode) MODE="$2"; shift ;;
+    --style) STYLE="$2"; shift ;;
+    *)
+      if [ -z "$PROMPT" ] && [ -f "$1" ] && [[ "$1" =~ \.(m4a|wav|mp3|aac|caf|ogg|flac|mp4|mov)$ ]]; then
+        echo "[vs] transcribing $1…" >&2
+        PROMPT="$("$STUDIO" transcribe "$1" | tail -1)"
+      elif [ -z "$PROMPT" ] && [ ! -e "$1" ] && [[ ! "$1" =~ ^https?:// ]]; then
+        PROMPT="$1"
+      else
+        SOURCES+=("$1")
+      fi ;;
+  esac
+  shift
+done
+
+# --- no prompt: record from the microphone until Enter --------------------------------------------------------
+if [ -z "$PROMPT" ]; then
+  mkdir -p "$STUDIO_HOME/inbox"
+  WAV="$STUDIO_HOME/inbox/voice-$(date +%Y%m%d-%H%M%S).wav"
+  echo "[vs] recording — describe the video, then press Enter to stop (Ctrl-C to cancel)" >&2
+  "$PY" - "$WAV" <<'PYREC'
+import queue, sys, wave
+import sounddevice as sd
+q = queue.Queue()
+def cb(indata, frames, t, status):
+    q.put(bytes(indata))
+with sd.RawInputStream(samplerate=16000, channels=1, dtype="int16", callback=cb):
+    try:
+        input()
+    except EOFError:
+        pass
+with wave.open(sys.argv[1], "wb") as w:
+    w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+    while not q.empty():
+        w.writeframes(q.get())
+PYREC
+  echo "[vs] transcribing…" >&2
+  PROMPT="$("$STUDIO" transcribe "$WAV" | tail -1)"
+  [ -n "$PROMPT" ] || { echo "[vs] heard nothing (check microphone permission for your terminal in System Settings → Privacy & Security → Microphone)" >&2; exit 1; }
+  echo "[vs] you said: $PROMPT" >&2
+fi
+
+# absolute paths for local files
+ABS=()
+for s in "${SOURCES[@]+"${SOURCES[@]}"}"; do
+  if [ -e "$s" ]; then ABS+=("$(cd "$(dirname "$s")" && pwd)/$(basename "$s")"); else ABS+=("$s"); fi
+done
+
+claude_ready() {
+  command -v claude >/dev/null 2>&1 || return 1
+  [ -n "${ANTHROPIC_API_KEY:-}" ] || [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && return 0
+  claude auth status >/dev/null 2>&1
+}
+
+# Everything from here on is an agent (the local director or Claude), not a person at a terminal: with
+# STUDIO_AGENT set the engine refuses `studio trust` and ignores --allow-scripts / --allow-scripts-unsandboxed,
+# so neither director can switch on a spec's scripts. Trusting a project stays the user's own step.
+export STUDIO_AGENT=1
+
+DIRECTOR="$FORCE"
+if [ -z "$DIRECTOR" ]; then
+  if claude_ready; then DIRECTOR=claude; else DIRECTOR=local; fi
+fi
+
+# --- local director ---------------------------------------------------------------------------------------------
+if [ "$DIRECTOR" = local ]; then
+  echo "[vs] directing with the local model (studio auto --llm local)" >&2
+  ARGS=(auto "$PROMPT" --llm local)
+  [ ${#ABS[@]} -gt 0 ] && ARGS+=(--sources "${ABS[@]}")
+  [ -n "$MINUTES" ] && ARGS+=(--minutes "$MINUTES")
+  [ -n "$MODE" ] && ARGS+=(--mode "$MODE")
+  [ -n "$STYLE" ] && ARGS+=(--style "$STYLE")
+  exec "$STUDIO" "${ARGS[@]}"
+fi
+
+# --- Claude Code director -----------------------------------------------------------------------------------------
+command -v claude >/dev/null 2>&1 || { echo "vs: claude CLI not found; use vs --local" >&2; exit 1; }
+FULL="Use the studio:video-studio skill (it routes to lecture-review, paper-explainer, slides-to-video or shorts) to make this video end to end and deliver the MP4 path.
+
+Request: $PROMPT"
+[ ${#ABS[@]} -gt 0 ] && FULL+=$'\n\nSources: '"${ABS[*]}"
+[ -n "$MINUTES" ] && FULL+=$'\nLength: '"$MINUTES minutes"
+[ -n "$MODE" ] && FULL+=$'\nMode: '"$MODE"
+[ -n "$STYLE" ] && FULL+=$'\nShort preset: '"$STYLE"
+
+CL=(claude)
+if ! claude plugin list 2>/dev/null | grep -q 'studio@'; then CL+=(--plugin-dir "$PLUGIN_DIR"); fi
+for s in "${ABS[@]+"${ABS[@]}"}"; do [ -e "$s" ] && CL+=(--add-dir "$(dirname "$s")"); done
+mkdir -p "$STUDIO_HOME/projects"
+cd "$STUDIO_HOME/projects"
+
+if [ "$INTERACTIVE" = 1 ]; then
+  exec "${CL[@]}" "$FULL"
+fi
+
+# Headless: only the tools the skills need; anything else is denied rather than prompted (nobody is there to
+# answer). Notes on the rules (syntax per code.claude.com/docs/en/permissions):
+#  - studio: one rule per subcommand the skills use, as `studio` and by full path. `trust`/`untrust`, `app` and
+#    `auto` are deliberately absent. `Bash(studio make *)` also matches bare `studio make`.
+#  - ls/head/tail/cat need no rule (built-in read-only commands).
+#  - File writes: `Edit(//abs/path/**)` is the documented absolute-path form, and Edit rules cover every built-in
+#    file-editing tool, Write included (a `Write(path)` rule would be accepted but never match). So Write/Edit are
+#    pre-approved only under $STUDIO_HOME/projects; bare `Write`/`Edit` would pre-approve them everywhere.
+SUBS=(new ingest tts build preview render images music mix qa make status learn feedback revise transcribe
+      doctor models clean manim-test)
+ALLOW=("Bash(mkdir *)")
+for s in "${SUBS[@]}"; do ALLOW+=("Bash(studio $s *)" "Bash($STUDIO $s *)"); done
+ALLOW+=("Edit(/$STUDIO_HOME/projects/**)" Read Glob Grep WebSearch WebFetch Skill)
+echo "[vs] directing with Claude Code (headless). Project folder: $STUDIO_HOME/projects" >&2
+"${CL[@]}" -p "$FULL" --permission-mode acceptEdits --allowedTools "${ALLOW[@]}" \
+    --output-format stream-json --verbose | "$PY" -u -c '
+import json, sys
+for line in sys.stdin:
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        continue
+    t = ev.get("type")
+    if t == "assistant":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if b.get("type") == "text" and b.get("text", "").strip():
+                print(b["text"].strip(), flush=True)
+            elif b.get("type") == "tool_use":
+                inp = b.get("input") or {}
+                arg = inp.get("command") or inp.get("file_path") or inp.get("query") or inp.get("skill") or inp.get("url") or ""
+                print("  -> %s: %s" % (b.get("name"), str(arg)[:140]), flush=True)
+    elif t == "result":
+        r = ev.get("result")
+        if ev.get("is_error"):
+            print("[vs] Claude stopped with an error: %s" % (r or ev.get("subtype")), file=sys.stderr)
+            sys.exit(1)
+'

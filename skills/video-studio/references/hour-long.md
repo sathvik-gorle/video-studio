@@ -43,7 +43,7 @@ When 4 or more chapters remain and the outline is fixed, you can hand chapters t
   - never set `allowScripts`;
   - no raw Manim `code` (use templates);
   - `html` without `js`;
-- the instruction to **only write and JSON-validate its file** (`python3 -m json.tool chapters/NN.json`) and **not** to run `studio tts`, `preview`, `make` or `render`. Those commands share the project's caches and timeline, so they must run one at a time, from you.
+- the instruction to **only write its file** (then Read it back to check the JSON is complete) and **not** to run `studio tts`, `preview`, `make` or `render`. Those commands share the project's caches and timeline, so they must run one at a time, from you.
 
 When the subagents return, run the pipeline yourself:
 1. `studio tts <project>` once for the whole video.

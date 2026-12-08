@@ -105,7 +105,7 @@ Use native runtime types first, then Manim templates, then `model3d`. See [visua
 **Hard rules:**
 - Never write `"allowScripts": true`.
 - Never pass `--allow-scripts` or `--allow-scripts-unsandboxed`.
-- Never run `studio trust` (with or without `--yes`). Trusting a spec is the user's decision, made after reading it.
+- Never run `studio trust` or `studio untrust` (with or without `--yes`). Trusting a project is the user's own step, made after reading the spec, not the agent's. Under `vs` (env `STUDIO_AGENT=1`) the engine refuses `studio trust` and ignores `--allow-scripts*` anyway, and headless runs are not allowed to call it.
 - Without trust, `html` scenes render their HTML/CSS but skip their `js`, and raw Manim `code` falls back. Design both so the untrusted result still works (a static final state, or a `fallback` visual).
 - If a scene really needs scripts, list its scene numbers at delivery. Say the user can review the spec and run `studio trust <project>` themselves, then `studio make <project>`.
 
