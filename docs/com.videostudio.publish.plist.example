@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- EXAMPLE ONLY. Nothing installs or loads this file. To use it, YOU (not an agent) would:
+       1. set "publish": {"unattended": true} in ~/VideoStudio/prefs.json
+       2. run `~/VideoStudio/bin/studio publish unattended on` in Terminal
+       3. copy this file to ~/Library/LaunchAgents/com.videostudio.publish.plist, replace YOURNAME, then
+          `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.videostudio.publish.plist`
+     Remove with `launchctl bootout gui/$(id -u)/com.videostudio.publish` and `studio publish unattended off`.
+     It runs `studio publish run` at 08:50, 12:50 and 17:50 (just before the default 09:00/13:00/18:00 slots).
+     STUDIO_AGENT must never be set here: with it set, run refuses. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.videostudio.publish</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOURNAME/VideoStudio/bin/studio</string>
+    <string>publish</string>
+    <string>run</string>
+    <string>--limit</string>
+    <string>3</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Hour</key><integer>8</integer><key>Minute</key><integer>50</integer></dict>
+    <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>50</integer></dict>
+    <dict><key>Hour</key><integer>17</integer><key>Minute</key><integer>50</integer></dict>
+  </array>
+  <key>StandardOutPath</key><string>/Users/YOURNAME/VideoStudio/publish/launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOURNAME/VideoStudio/publish/launchd.log</string>
+  <key>ProcessType</key><string>Background</string>
+</dict>
+</plist>
