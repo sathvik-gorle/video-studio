@@ -199,6 +199,13 @@ DIRECTOR_STYLES = [
      "pitch": "3Blue1Brown-style animated math and computer science: binary search, hash tables, eigenvectors, gradient descent and more, "
               "from a ready catalogue (no model call) or a free topic the local model outlines.",
      "look": "chalk, animated", "theme": "chalk", "voice": None, "options": ["topic_picker"], "seeds": []},
+    # met-me (director/metme.py): realistic game-cutscene monologue; 46h-cutscene.js rig + look, 46i sets, music_sting.py
+    {"id": "met-me", "name": "You met me at a very X time", "family": "studio", "scene3d": True, "default_seconds": 25, "length_s": [18, 28],
+     "pitch": "A deadpan cutscene monologue: one protagonist talks to camera about a phase of life (a school, a job, a hobby); each "
+              "line cuts away to one oddly specific thing from it; the last line, 'You met me at a very X time in my life', gets a "
+              "push-in and a wistful sting.",
+     "look": "realistic game cutscene, letterboxed", "voice": "cutscene-monologue", "options": ["topic"],
+     "seeds": ["Wharton", "pre-med", "marathon training", "first-year consultant", "sourdough"]},
 ]
 
 
@@ -223,6 +230,8 @@ def director_styles(with_samples=False):
                 s["hosts"], s["sidekicks"] = sorted(duo.HOSTS), sorted(duo.SIDEKICKS)
             elif s["id"] == "inkstory":
                 from . import inkstory  # noqa: F401
+            elif s["id"] == "met-me":
+                from . import metme  # noqa: F401
             else:
                 from .pipeline import math_api
                 if not math_api():
@@ -249,6 +258,10 @@ def director_sample(sid):
     elif sid == "inkstory":
         from . import inkstory
         spec = inkstory.make_spec(None, 1)
+        spec["scenes"] = spec["scenes"][:3]
+    elif sid == "met-me":
+        from . import metme
+        spec = metme.make_spec(metme.DEMOS["wharton"], 7)
         spec["scenes"] = spec["scenes"][:3]
     else:
         from .pipeline import math_api

@@ -1355,7 +1355,9 @@ GREETING = re.compile(r"^\s*(?:hey\b|hi\b|hello\b|welcome\b|what'?s up\b|today\b
                       r"watch\b|look at\b|here'?s\b|here is\b|this is\b|meet\b|imagine\b|"
                       r"let me\b|did you know\b|have you ever wondered\b|ever wondered\b|quick question\b)", re.I)
 CLAIM = re.compile(r"\d|%|\b(?:never|nobody|no one|nothing|every|everyone|everything|always|actually|wrong|myth|secret|most|only|least|fastest|slowest|"
-                   r"bet|think|thinks|guess|believe|expect|can't|cannot|won't|isn't|doesn't|zero|two|three|four|five|six|seven|eight|nine|ten|twenty|"
+                   r"bet|think|thinks|guess|believe|expect|can't|cannot|won't|isn't|doesn't|zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                   r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|dozen|dozens|"
+                   r"hundreds|thousands|millions|billions|trillion|"
                    r"biggest|smallest|first|last|impossible|lie|lies|lying|truth|really|billion|million|thousand|hundred|half|twice|times|zero|"
                    r"faster|slower|hotter|colder|heavier|lighter|more|less|melted|exploded|broke|backwards|instantly)\b", re.I)
 

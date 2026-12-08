@@ -578,8 +578,8 @@ def places_for(setd):
         return ROOM_PLACES.get(setd.get("room"), ["desk", "window"])
     if setd.get("kind") == "town":
         return TOWN_PLACES + [s.lower() for s in setd.get("shops") or []]
-    # named set (cafe, office, ...): its places as the runtime builds them
-    return [n for n, _ in _named_set_places().get(setd.get("kind"), [])]
+    # named set (cafe, office, ...): its places as the runtime builds them (an alias kind like coffee_chat -> its builder)
+    return [n for n, _ in _named_set_places().get(set_builder(setd.get("kind")), [])]
 
 
 def place_in(setd, tgt):
@@ -589,8 +589,101 @@ def place_in(setd, tgt):
         return None
     if t in places_for(setd):
         return t
-    for n, al in _named_set_places().get(setd.get("kind"), []):
+    for n, al in _named_set_places().get(set_builder(setd.get("kind")), []):
         if t in al:
+            return n
+    return resolve_place(setd, t)
+
+
+def _s3n(s):
+    """The runtime's s3n(): lower case, letters and digits only."""
+    return re.sub(r"[^a-z0-9]+", "", str(s or "").lower())
+
+
+# the town's places and aliases as s3SetTown / s3SetTownExtras (46c) register them (kept in step by test_lowpoly)
+TOWN_SHOPS_DEFAULT = ["Bakery", "Fish Market", "Hat Shop", "Café"]
+TOWN_ALIASES = {"home": ["house", "myhouse", "door", "homes"], "town hall": ["hall", "townhall", "council", "mayor", "cityhall", "clock", "steps"],
+                "plaza": ["square", "townsquare", "fountain", "park", "center", "centre", "crowd"], "bus stop": ["bus", "busstop", "stop", "station"],
+                "street": ["road", "town", "main", "mainstreet", "sidewalk", "everyone", "everybody", "outside"], "crosswalk": ["crossing", "zebra"],
+                "market": ["secondstreet", "backstreet", "stalls", "farmersmarket", "stall", "marketstall"], "playground": ["swings", "swing", "slide", "kids"]}
+
+
+def _shop_kind(n):
+    k = _s3n(n)
+    for rx, kind in ((r"bak|bread|pastr", "bakery"), (r"fish|sea|sushi", "fish"), (r"caf|coffee|tea", "cafe"), (r"hat|cap", "hats"), (r"book|libr", "books"),
+                     (r"flower|florist|garden", "flowers"), (r"ice|cream|gelat", "icecream"), (r"toy", "toys"), (r"pizza", "pizza")):
+        if re.search(rx, k):
+            return kind
+    return "shop"
+
+
+_SET_KINDS = None
+
+
+def set_builder(kind):
+    """A set kind -> the runtime builder that draws it (S3SET_SET_KINDS in 46c: coffee_chat -> cafe, quad -> campus)."""
+    global _SET_KINDS
+    if _SET_KINDS is None:
+        _SET_KINDS = {}
+        try:
+            src = (ENGINE / "runtime" / "src" / "46c-scene3d-sets.js").read_text()
+            m = re.search(r"const S3SET_SET_KINDS\s*=\s*\{(.*?)\};", src, re.S)
+            for k, v in re.findall(r"'?([\w]+)'?\s*:\s*'([\w]+)'", m.group(1) if m else ""):
+                _SET_KINDS[k] = v
+        except OSError:
+            pass
+    k = _s3n(kind)
+    b = _SET_KINDS.get(k) or str(kind or "")
+    builds = _named_set_places()
+    if b not in builds and b + "_room" in builds:
+        b += "_room"
+    return b
+
+
+def set_places(setd, vocab=None):
+    """[(place, [aliases])] of a set dict, as the runtime registers them (town: streets, hall, plaza, its shops, market, playground)."""
+    setd = setd or {}
+    kind = setd.get("kind") or "town"
+    if kind == "town":
+        shops = [str(s) for s in (setd.get("shops") if setd.get("shops") is not None else TOWN_SHOPS_DEFAULT)]
+        out = [(n, list(a)) for n, a in TOWN_ALIASES.items() if n not in ("market", "playground")]
+        for s in shops:
+            k = _shop_kind(s)
+            out.append((s.lower(), [k, "bread" if k == "bakery" else k, "shop", "store", "counter"] + (["hatshop", "hat shop"] if k == "hats" else [])))
+        out += [("market", TOWN_ALIASES["market"]), ("playground", TOWN_ALIASES["playground"])]
+        return out
+    if kind == "room":
+        return [(p, []) for p in ROOM_PLACES.get(setd.get("room"), ["desk", "window"])]
+    b = set_builder(kind)
+    out = [(n, list(a)) for n, a in _named_set_places().get(b, [])]
+    extra = list(((getattr(vocab, "places", None) or {}).get(kind) or [])) if vocab is not None else []
+    for p in extra:
+        if p.lower() not in [n for n, _ in out] and not p.startswith("<"):
+            out.append((p.lower(), []))
+    return out
+
+
+def resolve_place(setd, name, vocab=None):
+    """A shot's place -> the set's canonical place name, by the runtime's own rules (exact name, alias, a name inside the
+    words, a shop keeper spot), else None. Never a fuzzy guess: an unknown place is the writer's to fix."""
+    k = _s3n(name)
+    if not k:
+        return None
+    pl = set_places(setd, vocab)
+    for n, al in pl:
+        if _s3n(n) == k:
+            return n
+    for n, al in pl:
+        if k in [_s3n(a) for a in al]:
+            return n
+    if re.search(r"keeper|behind|serving|staff", k):
+        k2 = re.sub(r"keeper|behind|counter|the|spot|serving|staff", "", k)
+        for n, al in pl:
+            if k2 and (k2 in _s3n(n) or _s3n(n) in k2):
+                return n
+    for n, al in pl:
+        nn = _s3n(n)
+        if (len(k) > 3 and k in nn) or (len(nn) > 3 and nn in k) or any(len(_s3n(a)) > 3 and _s3n(a) in k for a in al):
             return n
     return None
 
@@ -741,7 +834,13 @@ def hud_element(kind, text, vocab, cue=None, value=None, who=None, state=None):
                 h["sub"] = parts[1]
         elif k == "money":
             to = num if num is not None else state.get("money", 0) + 1
-            h.update({"from": state.get("money", 0), "to": to, "prefix": "$"})
+            # the words before the amount are the prefix ("NET WORTH: $" for "NET WORTH: $0.25"; the runtime shows up to 12)
+            mm = re.match(r"^(.*?)-?\d[\d,]*\.?\d*\s*$", text or "")
+            pre = (mm.group(1) if mm else "").strip()
+            pre = (pre + ("" if pre.endswith("$") or not pre else " ")) if pre else "$"
+            if len(pre) > 12:
+                pre = "$" if "$" in pre else pre[-12:].lstrip()
+            h.update({"from": state.get("money", 0), "to": to, "prefix": pre})   # (cents show by themselves when an end has them)
             state["money"] = to
         elif k == "bar":
             to = max(0, min(100, num if num is not None else 10))
@@ -844,10 +943,331 @@ def place_props(out, scenes, props, names, hero, vocab, report):
             report["warnings"].append(f"prop '{p['name']}' is not in the renderer: shown as {mode} {val}")
 
 
+# ---------------------------------------------------------------- a written shot script, staged exactly
+GROUP_VERBS = ("group_photo", "pose_row")
+SEAT_VERBS = ("sit", "lie", "sleep")
+MOVE_VERBS = ("walk", "run", "sprint", "sneak", "enter", "exit")
+EVERYONE = ("everyone", "everybody", "all", "crowd")
+SELF_PROP_VERBS = ("laptop", "count_money", "take_call", "selfie", "phone", "give", "pile", "spray")   # they bring their own prop
+
+
+def _caps_phrase(s):
+    """The longest run of two or more ALL-CAPS words in a description ("under a HAPPY 30TH THEO banner")."""
+    m = [x.strip(" ,") for x in re.findall(r"\b[A-Z0-9][A-Z0-9'’!&.]*(?:[ ,]+[A-Z0-9][A-Z0-9'’!&.]*)+", s or "")]
+    m = [x for x in m if len(x.split()) >= 2 and re.search(r"[A-Z]{2}", x)]
+    return max(m, key=len) if m else None
+
+
+def stage_scripted(script, preset, vocab, voices, speed, look=None, series=None, log=print, props=None):
+    """A written shot script (story.compile_lowpoly: "scripted": true) -> (spec scenes, castinfo, report), followed exactly:
+    one scene per line with exactly its shot(s) ("exact": the runtime neither splits nor re-cuts them) and exactly its
+    actions; names are the script's own; everyone in a set stands at their first scripted place (a second person at the
+    same place stands with the first, facing them); world props appear only in their own set; nothing is added to fill
+    time. Unknown targets are dropped with a warning (story check reports them before this)."""
+    preset = preset or {}
+    sfx_names, sfx_canon = _sfx_names()
+    style = preset.get("cast_style")
+    report = {"scenes": [], "warnings": []}
+    cast_in = [c for c in (script.get("cast") or []) if isinstance(c, dict) and clean_text(c.get("name"))]
+    if series and series.get("cast"):
+        cast_in = series["cast"]
+    has_hero = any(c.get("role") == "hero" for c in cast_in)
+    cast, names = [], []
+    for i, c in enumerate(cast_in):
+        nm = clean_text(c.get("name"), 2)[:18]
+        if not nm or nm.lower() in (n.lower() for n in names):
+            continue
+        mc = map_cast(dict(c, role="hero" if c.get("role") == "hero" or (i == 0 and not has_hero) else c.get("role")), vocab, style)
+        mc["name"] = nm
+        cast.append(mc)
+        names.append(nm)
+    byname = {n.lower(): n for n in names}
+    hero = next((c["name"] for c in cast if c.get("role") == "hero"), names[0] if names else None)
+
+    def who_of(w):
+        w = clean_text(w).lower() if isinstance(w, str) else ""
+        if not w or w in ("narrator", "narration", "voiceover", "vo", "none"):
+            return None
+        if w in byname:
+            return byname[w]
+        return hero if w in ("hero", "protagonist", "main") else None
+
+    # -- worlds: a run of scenes on one set
+    scenes = [s for s in script.get("scenes") or [] if isinstance(s, dict)]
+    worlds, cur = [], None
+    for si, s in enumerate(scenes):
+        st = s.get("set") or (script.get("set") if si == 0 else None) or (cur and cur["set"]) or (preset.get("sets") or ["town"])[0]
+        if cur is None or st != cur["set"]:
+            cur = {"set": st, "setd": map_set(st, vocab, preset), "scenes": []}
+            worlds.append(cur)
+        cur["scenes"].append(si)
+        s["_w"] = len(worlds) - 1
+    for w in worlds:
+        sd = w["setd"]
+        if sd.get("kind") == "town" and not sd.get("shops"):
+            sd["shops"] = list(TOWN_SHOPS_DEFAULT)   # the names the script's places were checked against
+
+        def place(x, sd=sd):
+            return resolve_place(sd, x, vocab) if isinstance(x, str) and x.strip() and x.lower() not in byname else None
+        w["place"] = place
+        # members, in order of first appearance; each one's first scripted place
+        mem, first, holds = [], {}, {}
+        for si in w["scenes"]:
+            s = scenes[si]
+            for n in list(s.get("on") or []) + [a.get("who") for a in s.get("actions") or [] if isinstance(a, dict)] + \
+                    [a.get("to") for a in s.get("actions") or [] if isinstance(a, dict)]:
+                n = who_of(n) if isinstance(n, str) else None
+                if n and n not in mem:
+                    mem.append(n)
+            for n, x in (s.get("at") or {}).items():
+                n = who_of(n)
+                if n and n not in first and x:
+                    first[n] = place(x) or who_of(x)
+            for a in s.get("actions") or []:   # what each one holds from the start: the item of their first action here
+                n = who_of(a.get("who"))
+                if not n or n in holds:
+                    continue
+                it = vocab.nearest("items", a["item"]) if a.get("item") else None
+                holds[n] = it if it and a.get("do") not in SELF_PROP_VERBS else None
+        # two people sitting down to each other in their first shot share one table (the second sits across)
+        for si in w["scenes"]:
+            acts = [a for a in scenes[si].get("actions") or [] if a.get("do") in SEAT_VERBS]
+            for a in acts:
+                x, y = who_of(a.get("who")), who_of(a.get("to"))
+                if x and y and any(who_of(b.get("who")) == y and who_of(b.get("to")) == x for b in acts) and first.get(x) != first.get(y) \
+                        and first.get(x) not in names and first.get(y) not in names and mem.index(x) < mem.index(y):
+                    first[x] = y
+                    w.setdefault("with", set()).add(x)
+        cl, at_place = [], {}
+        for n in mem:
+            c = dict(next(c for c in cast if c["name"] == n))
+            pl = first.get(n)
+            if pl in names:
+                c["at"] = pl
+            elif pl:
+                c["at"] = at_place.get(pl, pl)   # someone already stands there: stand with them (facing them)
+                at_place.setdefault(pl, n)
+            c["holds"] = holds.get(n)
+            cl.append(c)
+        # anyone placed at a person comes after that person
+        done, ordered = set(), []
+        while cl:
+            k = next((i for i, c in enumerate(cl) if c.get("at") not in names or c["at"] in done or c["at"] not in mem), 0)
+            c = cl.pop(k)
+            ordered.append(c)
+            done.add(c["name"])
+        w["cast"] = ordered
+        w["members"] = mem
+        w["first"] = first
+
+    # -- scenes
+    out, total_t, hud_state, hist, moving_n = [], 0.0, {}, [], 0
+    seen_world = set()
+    for si, s in enumerate(scenes):
+        w = worlds[s["_w"]]
+        place = w["place"]
+        lines = []
+        for l in s.get("lines") or []:
+            say = clean_text(l.get("say"), 40)
+            if say:
+                lines.append({"who": who_of(l.get("who")), "say": say})
+        if not lines:
+            continue
+        dur = est_seconds(lines, speed)
+        v = {"type": "scene3d"}
+        first_scene = s["_w"] not in seen_world
+        if first_scene:
+            seen_world.add(s["_w"])
+            v["set"] = dict(w["setd"])
+            v["cast"] = w["cast"]
+            if (preset.get("cast") or {}).get("crowd") and w["setd"].get("kind") == "town":
+                v["crowd"] = {"count": 18, **({"except": hero} if hero else {})}
+                if script.get("crowd_rule"):
+                    v["crowd"]["rule"] = clean_text(script["crowd_rule"], 8)
+            # world props of this set: placed once, where the script first shows them (set places are already there)
+            wp = []
+            for sj in w["scenes"]:
+                sx = scenes[sj]
+                for p in sx.get("props") or []:
+                    if p.get("mode") not in ("world", "vehicle") or p["name"].lower() in {q["_n"] for q in wp}:
+                        continue
+                    if place(p["name"]) or place(str(p.get("value") or "")):
+                        continue
+                    if p.get("value") == "banner" and any(a.get("do") in GROUP_VERBS for a in sx.get("actions") or []):
+                        continue   # the group photo carries it
+                    holder = next((who_of(a.get("who")) for a in sx.get("actions") or [] if who_of(a.get("who"))), None) \
+                        or next((who_of(n) for n in sx.get("on") or [] if who_of(n)), None)
+                    wp.append({"_n": p["name"].lower(), "p": p, "who": holder, "s": sx})
+            for k, q in enumerate(wp):
+                p = q["p"]
+                if p["mode"] == "vehicle":
+                    v["set"].setdefault("vehicles", []).append({"kind": p["value"], "name": clean_text(p["name"], 3).lower()[:20] or p["value"]})
+                    continue
+                pr = {"kind": p["value"]}
+                if q["who"]:
+                    pr.update({"at": q["who"], "dx": round(1.4 - 0.9 * k, 2)})
+                if p["value"] in ("banner", "poster", "board", "whiteboard", "sign"):
+                    pr["text"] = (p.get("text") or _caps_phrase(q["s"].get("sees")) or
+                                  (q["s"].get("text") if q["s"].get("sticker") else None) or p["name"]).upper()[:28]
+                v.setdefault("props", []).append(pr)
+        # look / 4:3 frame / pace, as stage() does
+        if look and vocab.has_field("look"):
+            lk = vocab.extra.get("look") or []
+            v["look"] = look if (not lk or look in lk) else (difflib.get_close_matches(look, lk, n=1, cutoff=0.5) or [lk[0]])[0]
+        elif vocab.has_field("style"):
+            v["style"] = "flat" if (look or "").startswith("ps") else "toon"
+        if preset.get("frame") and vocab.has_field("frame"):
+            v["frame"] = preset["frame"]
+        on = [who_of(n) for n in s.get("on") or [] if who_of(n)]
+        # shots: exactly the script's
+        shots = []
+        for shd in s.get("shots") or [s.get("shot") or {}]:
+            shd = shd if isinstance(shd, dict) else {"type": shd}
+            stt = vocab.nearest("shot", shd.get("type"), default=None) if shd.get("type") else None
+            if stt is None and shd.get("intent"):
+                stt = vocab.nearest("shot", INTENT_SHOT.get(_norm(shd["intent"]), ""), default=None)
+            stt = stt or "medium"
+            subj = who_of(shd.get("subject")) or place(shd.get("subject"))
+            if subj is None:
+                subj = ("everyone" if len(on) > 1 else (on[0] if on else hero)) if stt in ("wide", "top_down", "iso") else (on[0] if on else hero)
+            intent = _norm(shd.get("intent"))
+            if subj in names and (intent in ("two_shot", "over_shoulder") or stt == "over_shoulder"):
+                acts = s.get("actions") or []
+                other = next((who_of(a.get("to")) for a in acts if who_of(a.get("who")) == subj and who_of(a.get("to")) not in (None, subj)), None) \
+                    or next((who_of(a.get("who")) for a in acts if who_of(a.get("to")) == subj and who_of(a.get("who")) != subj), None) \
+                    or next((n for n in on if n != subj), None)
+                if other:
+                    subj = [other, subj]
+            cam = vocab.nearest("camera", shd.get("camera"), default=None) if shd.get("camera") else None
+            sh = {"shot": stt, "subject": subj, "camera": cam or ("static" if shd.get("still") else "push"), "exact": True}
+            if isinstance(shd.get("angle"), (str, int, float)) and str(shd["angle"]).strip():
+                sh["angle"] = clean_text(str(shd["angle"]), 2).lower()
+            if shd.get("still"):
+                sh["still"] = True
+            shots.append(sh)
+            hist.append(stt)
+            moving_n += sh["camera"] != "static"
+        v["shots"] = shots
+        # actions: exactly the script's
+        acts, group, started = [], None, w.setdefault("_started", set())
+        for a in s.get("actions") or []:
+            if isinstance(a, str):
+                a = {"do": a}
+            if not isinstance(a, dict):
+                continue
+            verb = vocab.verb(a.get("do"), default=None)
+            if not verb:
+                report["warnings"].append(f"scene {si + 1}: action '{a.get('do')}' is not in the renderer: dropped")
+                continue
+            wl = clean_text(a.get("who")).lower()
+            who = "everyone" if wl in EVERYONE else who_of(a.get("who"))
+            if not who:
+                continue
+            x = {"who": who, "do": verb}
+            tgt = a.get("to")
+            if verb in SEAT_VERBS:   # sit/lie where they stand (their place), else on the nearest seat
+                mine = s.get("at", {}).get(who) or w["first"].get(who)
+                tp = None if who in w.get("with", ()) else (place(mine) or place(tgt))
+                if tp:
+                    x["to"] = tp
+            elif isinstance(tgt, str) and tgt.strip():
+                if who_of(tgt):
+                    x["to"] = who_of(tgt)
+                elif tgt.strip().lower() in ("camera", "viewer", "lens"):
+                    x["to"] = "camera"
+                elif place(tgt):
+                    x["to"] = place(tgt)
+                else:
+                    report["warnings"].append(f"scene {si + 1}: {who} {verb} to '{tgt}': not a person or place in {w['set']}, target dropped")
+            if a.get("item"):
+                it = vocab.nearest("items", a["item"])
+                if it:
+                    x["item"] = it
+            if a.get("expr"):
+                e = vocab.nearest("expr", a["expr"])
+                if e:
+                    x["expr"] = e
+            for k in ("arrive", "dur"):
+                if isinstance(a.get(k), (int, float)):
+                    x[k] = a[k]
+            if verb in SEAT_VERBS and who not in started:
+                x["at"] = 0   # already sitting / in bed when the set opens
+            started.add(who)
+            if verb in GROUP_VERBS:   # one photo of everyone the script lines up
+                if group is None:
+                    group = dict(x, who=[who])
+                    group.pop("to", None)
+                    group.pop("item", None)
+                    bn = next((p for p in s.get("props") or [] if p.get("value") == "banner"), None)
+                    if bn:
+                        group["banner"] = (bn.get("text") or _caps_phrase(s.get("sees")) or s.get("text") or bn["name"]).upper()[:40]
+                    acts.append(group)
+                elif who not in group["who"]:
+                    group["who"].append(who)
+                continue
+            acts.append(x)
+        # piles / sprays / animals the shot names
+        for p in s.get("props") or []:
+            holder = next((a["who"] for a in acts if a["who"] in names), on[0] if on else hero)
+            if p.get("mode") == "pile":
+                m = re.findall(r"\d[\d,]*", " ".join([lines[0]["say"], s.get("text") or ""]))
+                n = int(m[0].replace(",", "")) if m else 40
+                acts.append({"who": holder, "do": "pile", "what": p["value"] if p["value"] in PILE_KINDS else "paper", "stack": True,
+                             "count": max(3, min(160, n)), "name": clean_text(p["name"], 3).lower()})
+            elif p.get("mode") == "spray":
+                tgt = next((n for n in on if n != holder), None)
+                acts.append({"who": holder, "do": "spray", "what": p["value"] if p["value"] in SPRAY_KINDS else "confetti", **({"to": tgt} if tgt else {}), "dur": 1.6})
+            elif p.get("mode") == "animal":
+                nm = clean_text(p["name"], 2).title()[:14] or "Pigeon"
+                first_v = next((o["visual"] for o in reversed(out) if o["visual"].get("cast") is not None), v) if not first_scene else v
+                first_v.setdefault("cast", [])
+                if not any(c.get("name") == nm for c in first_v["cast"]):
+                    first_v["cast"].append({"name": nm, "kind": p["value"], "at": holder})
+            elif p.get("mode") not in ("item", "world", "vehicle", "pile", "spray", "animal"):
+                v.setdefault("stickers", []).append({"text": str(p.get("value") or p["name"])[:18].upper(), "dur": 1.6, "at": 0.2})
+        v["actions"] = acts
+        # HUD / sticker
+        h = s.get("hud")
+        if isinstance(h, dict) and h.get("text"):
+            key, item = hud_element(h.get("kind") or "objective", h["text"], vocab, value=h.get("value") if isinstance(h.get("value"), (int, float)) else None,
+                                    who=on[0] if on else hero, state=hud_state)
+            if item:
+                v.setdefault(key, []).append(item)
+        if isinstance(s.get("sticker"), str) and s["sticker"].strip():
+            v.setdefault("stickers", []).append({"text": clean_text(s["sticker"], 8).upper(), "at": 0.15, "dur": round(min(2.4, max(1.4, dur - 0.3)), 2)})
+        allowed = set(vocab.fields) | {"type"}
+        v = {k: x for k, x in v.items() if k in allowed or k in ("set", "cast", "crowd", "shots", "actions", "stickers", "props")}
+        sc = {"lines": [{"who": l["who"], "say": l["say"]} if l["who"] else {"say": l["say"]} for l in lines], "visual": v}
+        sx = s.get("sfx")
+        if isinstance(sx, str) and sx.strip():
+            nm = sfx_canon(_norm(sx))
+            if nm:
+                sc["sfx"] = [{"name": nm, "at": 0.2}]
+        out.append(sc)
+        report["scenes"].append({"dur_est": round(dur, 2), "shots": len(shots), "actions": len(acts)})
+        total_t += dur
+    nshots = sum(len(sc["visual"]["shots"]) for sc in out)
+    runs, cur_run = 1, 1
+    for a, b in zip(hist, hist[1:]):
+        cur_run = cur_run + 1 if a == b else 1
+        runs = max(runs, cur_run)
+    report.update(seconds_est=round(total_t, 1), shots=nshots, cuts_per_10s=round(nshots / max(1, total_t) * 10, 1), distinct_angles=len(set(hist)),
+                  max_same_run=runs, camera_moving_pct=round(100 * moving_n / max(1, nshots)),
+                  actions_per_s=round(sum(len(sc["visual"]["actions"]) for sc in out) / max(1, total_t), 2), snaps=sum(1 for sc in out for sh in sc["visual"]["shots"] if sh.get("camera") == "snap"),
+                  max_scene_s=max((x["dur_est"] for x in report["scenes"]), default=0), scripted=True)
+    for wmsg in report["warnings"]:
+        log("  stage: " + wmsg)
+    cinfo = {"hero": hero, "cast": cast, "names": names, "voices": voices, "cast_in": [dict(c) for c in cast_in]}
+    return out, cinfo, report
+
+
 def stage(script, preset, vocab, voices, speed, look=None, series=None, log=print, props=None):
     """script: {"title", "cast": [...], "set", "scenes": [{"set"?, "lines": [{who, say}], "actions": [...], "shot": {...}|str,
     "subject"?, "hud": {kind, text}?, "sfx"?: name}]} -> (spec scenes, report). Never raises on model junk.
-    props: premise props from map_prop(); each is placed on screen and acted on (place_props)."""
+    props: premise props from map_prop(); each is placed on screen and acted on (place_props).
+    A script with "scripted": true (a written shot script, story.compile_lowpoly) is staged exactly: stage_scripted()."""
+    if isinstance(script, dict) and script.get("scripted"):
+        return stage_scripted(script, preset, vocab, voices, speed, look=look, series=series, log=log, props=props)
     preset = preset or {}
     tg = dict(TARGETS_DEFAULT, **((preset.get("_motion") or {})))
     max_s = float((preset.get("pacing") or {}).get("scene_max_s") or 6)
@@ -867,7 +1287,8 @@ def stage(script, preset, vocab, voices, speed, look=None, series=None, log=prin
     fixed = []
     for c in cast_in:  # names that are voice ids, roles or duplicates get an invented first name
         nm = clean_text(c.get("name"), 2)
-        if not nm or re.match(r"^[ab][mf]_", _norm(nm)) or _norm(nm) in PRESET_LOOK or nm.lower() in ("hero", "narrator") or nm.lower() in used_names:
+        # (a role word used as a name - "Mayor", "Baker" - is kept: it is what the script calls them)
+        if not nm or re.match(r"^[ab][mf]_", _norm(nm)) or nm.lower() in ("hero", "narrator") or nm.lower() in used_names:
             nm = next(x for x in pool if x.lower() not in used_names)
         used_names.add(nm.lower())
         fixed.append(dict(c, name=nm, _orig=c.get("name")))

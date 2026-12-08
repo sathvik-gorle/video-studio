@@ -41,6 +41,32 @@
       "do": ["Every scene uses visual_type chat (one conversation, same contact); the first message is on screen from the first frame", "Realistic typos and timing jokes", "Keep each message short", "Make the twist re-read earlier messages"],
       "dont": ["Title, statement, outro or any other non-chat card", "A chat scene with no messages on screen", "Clone a real messenger's branding", "Real names or numbers", "Read every bubble aloud unless the preset variant asks"],
       "example_topics": ["Texting mom 'what does LOL mean?'", "Landlord's increasingly unhinged messages", "Accidentally texting the boss instead of the group chat"]
+    },
+    {
+      "id": "met-me",
+      "director": "met-me",
+      "name": "You met me at a very X time in my life",
+      "description": "A deadpan realistic game-cutscene monologue: one protagonist talks to camera about a phase of life (a school, a job, a hobby); each line cuts away to one oddly specific thing from that phase; the last line, 'You met me at a very X time in my life', gets a slow push-in and an original wistful sting. Built by engine/director/metme.py (scene3d cinematic look, 6:5 letterbox, 46h/46i).",
+      "length_s": [18, 28],
+      "structure": [
+        {"beat": "setup", "start": 0, "end": 4, "purpose": "The protagonist names the phase, to camera", "visual": "address medium shot, eye level, drift"},
+        {"beat": "cutaways", "start": 4, "end": 20, "purpose": "4-5 lines, each one specific thing someone did; speaker beats alternate with the cutaways", "visual": "wide / full / medium cutaways in 2-4 detailed sets"},
+        {"beat": "closer", "start": 20, "end": 24, "purpose": "'You met me at a very X time in my life.'", "visual": "address, slow push-in; the sting starts on the line"},
+        {"beat": "ring_out", "start": 24, "end": 28, "purpose": "Hold on the face while the sting rings out", "visual": "hold, cut"}
+      ],
+      "hook_patterns": ["specific_phase_detail", "deadpan_to_camera"],
+      "humor": {"structure": "setup -> escalating specifics -> deadpan title line", "devices": ["specificity", "deadpan", "understatement"]},
+      "cast": {"count": [3, 5], "hero": "one invented protagonist (realistic cutscene rig)", "extras": "invented friends; no crowds"},
+      "caption_style": "word-by-word white sans under the picture band (captionLook cutscene)",
+      "pacing": {"lines": [5, 7], "words": [45, 60], "voice_pause_s": 1.9},
+      "visual_style": {"engine": "scene3d", "visual_types": ["scene3d"], "frame": false, "look": "cinematic (soft, fogged, graded realistic cutscene), 6:5 letterbox band", "camera": "address drift, glide cutaways, push-in on the closer"},
+      "voice": {"preset": "cutscene-monologue", "kokoro_voice": "am_michael", "speed": 0.95},
+      "music": {"mood": "original wistful sting (engine/music_sting.py): quiet room tone, then pluck arpeggio + pad + soft drums from the closing line"},
+      "sfx": [],
+      "needs": ["scene3d", "cutscene_rig", "music_sting"],
+      "do": ["One phase, named plainly", "Every line a concrete, slightly absurd specific", "Invented first names only", "End on the exact title line"],
+      "dont": ["Real people, brands, logos or crests", "An X that is an ethnicity, religion, nationality, gender, sexuality or disability", "Jokes about who someone is", "A melody, riff or chord progression from an existing song"],
+      "example_topics": ["Wharton", "pre-med", "marathon training", "first-year consultant", "sourdough"]
     }
   ],
   "retired_presets_note": "Retired 2026-12-07 for quality: these presets are not offered by the app, `studio auto --style` or the director (`studio auto` stops and names `replaced_by`). Kept only so old projects keep their metadata; their specs still render. rig2d (2D stick figures) renderer: engine/runtime/src/60-rig2d.js, 61-rig2d-scene.js.",

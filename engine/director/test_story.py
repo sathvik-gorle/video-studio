@@ -237,8 +237,14 @@ class Compile(Fixture):
         self.assertEqual([p["value"] for p in props], ["banner"])
         p = PR.get_lowpoly("town-rule-story")
         scenes, castinfo, report = S3.stage(script, p, self.cat.vocab, None, 1.12, log=lambda *a: None, props=props)
-        self.assertTrue(scenes)
-        self.assertTrue(any(a.get("do") == "show" and a.get("item") == "cup" for sc in scenes for a in sc["visual"].get("actions") or []))
+        self.assertEqual(len(scenes), 7)
+        # the shot script is followed exactly: its actions and shots only (no "show" of the cup, no filler, no split shots)
+        acts = [(a["who"], a["do"]) for sc in scenes for a in sc["visual"]["actions"]]
+        self.assertEqual(acts, [(c["name"], c["do"]) for x in s for c in x["on_screen"]])
+        self.assertTrue(all(len(sc["visual"]["shots"]) == 1 and sc["visual"]["shots"][0]["exact"] for sc in scenes))
+        self.assertEqual(castinfo["names"], ["Pip", "Mo"])                 # the script's names (a role name is never replaced)
+        self.assertEqual(scenes[0]["visual"]["props"][0]["kind"], "banner")    # a world prop is placed once, in its set's first scene
+        self.assertFalse(any(sc["visual"].get("props") for sc in scenes[1:]))
 
     def test_duo_compile(self):
         from director import duo
@@ -701,7 +707,9 @@ class CompileRich(Fixture):
     def test_walks_holders_hud_and_duck(self):
         script, _ = ST.compile_lowpoly(CARD, BEATS, self.shots(), self.cat, hud_kinds=["objective", "location"])
         sc = script["scenes"]
-        self.assertIn({"who": "Pip", "do": "walk", "to": "crosswalk"}, sc[2]["actions"])        # place change -> visible walk
+        walk = next(a for a in sc[2]["actions"] if a.get("do") == "walk")                       # place change -> visible walk
+        self.assertEqual((walk["who"], walk["to"]), ("Pip", "crosswalk"))
+        self.assertTrue(0.8 <= walk["arrive"] <= 12)                                          # (a long way: cut on action)
         self.assertFalse(any(a.get("do") == "walk" for a in sc[1]["actions"]))                 # first placement: no walk
         shows = [a for x in sc for a in x["actions"] if a.get("do") == "show" and a.get("item") == "cup"]
         self.assertEqual(shows, [])                                                          # Pip already holds the cup
@@ -721,6 +729,74 @@ class CompileRich(Fixture):
         self.assertEqual(len(script["scenes"]), 7)
         self.assertTrue(any(a.get("do") == "fall" for a in script["scenes"][3]["actions"]))
 
+
+
+class StoryFixes(Fixture):
+    def test_hook_counts_number_words(self):
+        from director.pipeline import hook_problems
+        self.assertEqual(hook_problems("At Penn we do forty coffee chats."), [])
+        self.assertEqual(hook_problems("Brick owns a dozen bananas."), [])
+
+    def test_unknown_place_fails_check_with_the_valid_places(self):
+        s = good_shots()
+        s[0]["on_screen"] = [{"name": "Pip", "at": "moon base", "do": "talk"}]
+        probs = [p for p in ST.check_shots(s, self.cat, CARD, BEATS) if p["code"] == "place"]
+        self.assertEqual(len(probs), 1)
+        self.assertIn("moon base", probs[0]["msg"] if "msg" in probs[0] else str(probs[0]))
+        self.assertIn("plaza", str(probs[0]))                      # the list of valid places, never a guess
+        s[0]["on_screen"] = [{"name": "Pip", "at": "market stall", "do": "walk", "to": "Bakery"}]
+        self.assertNotIn("place", self.codes(s))
+        self.assertEqual(self.cat.resolve_place("market stall", "town"), "market")
+        self.assertIsNone(self.cat.resolve_place("moon base", "town"))
+
+    def test_place_subject_and_still_are_kept(self):
+        raw = [{"n": 1, "beat": 1, "set": "town", "on_screen": [{"name": "Pip", "at": "plaza", "do": "still"}], "props": [],
+                "camera": {"framing": "wide", "move": "static", "subject": "plaza", "angle": "front"}, "still": True,
+                "line": {"who": "narrator", "say": "Nobody moved."}, "sees": "x"}]
+        out = ST.normalize_shots(raw, self.cat, CARD)[0]
+        self.assertEqual(out["camera"].get("subject"), "plaza")
+        self.assertEqual(out["camera"].get("angle"), "front")
+        self.assertTrue(out.get("still"))
+        script, _ = ST.compile_lowpoly(CARD, BEATS, [out], self.cat)
+        self.assertTrue(script["scenes"][0]["shots"][0].get("still"))
+
+    def test_scripted_compile_keeps_names_and_adds_nothing(self):
+        card = dict(CARD, cast=[{"name": "Pip", "kind": "kid", "role": "hero"}, {"name": "Mayor", "kind": "mayor", "role": "support"}])
+        s = good_shots()
+        for x in s:
+            x["on_screen"] = [dict(c, name="Mayor" if c["name"] == "Mo" else c["name"]) for c in x["on_screen"]]
+            if x["line"] and x["line"]["who"] == "Mo":
+                x["line"]["who"] = "Mayor"
+        s[0]["on_screen"][0]["at"] = "plaza"
+        script, _ = ST.compile_lowpoly(card, BEATS, s, self.cat)
+        self.assertTrue(script["scripted"])
+        self.assertEqual([c["name"] for c in script["cast"]], ["Pip", "Mayor"])
+        self.assertEqual(sum(len(sc["actions"]) for sc in script["scenes"]), sum(len(x["on_screen"]) for x in s))   # no "show", no filler
+        from director import stage3d as S3
+        scenes, ci, rep = S3.stage(script, PR.get_lowpoly("town-rule-story"), self.cat.vocab, None, 1.1, log=lambda *a: None)
+        self.assertEqual(ci["names"], ["Pip", "Mayor"])
+        self.assertEqual(sum(len(sc["visual"]["shots"]) for sc in scenes), len(s))
+        self.assertTrue(rep["scripted"])
+
+    def test_place_change_walks_and_arrives(self):
+        s = good_shots()
+        s[0]["on_screen"] = [{"name": "Pip", "at": "plaza", "do": "talk"}]
+        s[1]["on_screen"] = [{"name": "Mo", "at": "plaza", "do": "point", "to": "Pip"}, {"name": "Pip", "at": "plaza", "do": "look"}]
+        s[2]["on_screen"] = [{"name": "Pip", "at": "town hall", "do": "talk"}, {"name": "Mo", "at": "town hall", "do": "nod"}]
+        s[2]["secs"] = 3.0
+        script, _ = ST.compile_lowpoly(CARD, BEATS, s, self.cat)
+        acts = script["scenes"][2]["actions"]
+        self.assertEqual((acts[0]["do"], acts[0]["to"]), ("walk", "town hall"))
+        self.assertEqual((acts[2]["do"], acts[2]["to"]), ("walk", "Pip"))       # someone already headed there: walk up to them
+        self.assertAlmostEqual(acts[0]["arrive"], 3.5)                            # 3 s x 1.3 m/s x 0.9 on screen, the rest a cut
+
+    def test_vertical_frame_note(self):
+        self.assertIn("ignored in a vertical video", ST.frame_note({"frame": "4:3"}))
+        self.assertIsNone(ST.frame_note({}))
+        import prebuild
+        spec = {"format": "vertical", "scenes": [{"visual": {"type": "scene3d", "frame": "4:3"}}]}
+        self.assertIn("ignored in a vertical video", prebuild.frame_note(spec))
+        self.assertIsNone(prebuild.frame_note(dict(spec, format="horizontal")))
 
 if __name__ == "__main__":
     unittest.main()

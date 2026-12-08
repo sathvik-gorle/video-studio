@@ -1751,6 +1751,17 @@ def _at(x):
     return f" @{fmt_ts(t)}" if t is not None else ""
 
 
+def _shot_still(spec, si, k):
+    """True when the spec marks scene si's shot k (or the whole scene) "still": true (a deliberate frozen beat)."""
+    try:
+        v = ((spec or {}).get("scenes") or [])[si].get("visual") or {}
+    except (IndexError, AttributeError, TypeError):
+        return False
+    shots = v.get("shots") if isinstance(v.get("shots"), list) else []
+    sh = shots[k] if 0 <= k < len(shots) and isinstance(shots[k], dict) else {}
+    return sh.get("still") is True or v.get("still") is True
+
+
 def scene_gates(rep, spec=None, g=None):
     """Checklist lines [(name, value, ok)] from collect_scene_reports output. A missing report gives a passing line that
     says so (not every runtime has every report); a page that failed to load fails."""
@@ -1799,7 +1810,8 @@ def scene_gates(rep, spec=None, g=None):
                 skipped += 1; continue
             ln, dead = _num(x.get("len"), 0), _num(x.get("dead"), 0)
             why = []
-            if dead > max(g["static_min"], ln * g["static_frac"]):
+            still = x.get("still") is True or _shot_still(spec, x.get("scene") or 0, x.get("shot") or 0)   # stillness is the joke
+            if not still and dead > max(g["static_min"], ln * g["static_frac"]):
                 why.append(f"frozen for {dead:.1f}s of a {ln:.1f}s shot (no camera or body motion)")
             j = next((_num(x.get(k)) for k in ("jerk", "maxJerk", "jerkiness") if _num(x.get(k)) is not None), None)
             if x.get("jerky") is True or (j is not None and g["jerk_max"] is not None and j > g["jerk_max"]):
@@ -1829,6 +1841,10 @@ def scene_gates(rep, spec=None, g=None):
                     sf = _num(c.get("speakFacing"))
                     if c.get("speaking") and sf is not None and sf > g["back_yaw"] and x.get("type") not in FRAME_BACK_OK:
                         why.append(f"{who} speaks with the back to camera ({sf:.0f}° from the lens)")
+                if x.get("cameraInside"):
+                    why.append("camera inside geometry")
+                if x.get("noSubject"):
+                    why.append("no subject visible")
                 if why:
                     bad.append((x, why))
                 continue
@@ -1847,6 +1863,8 @@ def scene_gates(rep, spec=None, g=None):
         src.append("face report")
         for s in face:
             y = _num(s.get("yaw"))
+            if s.get("narrator") is True or str(s.get("speaker") or "").lower() in ("narrator", "narration"):
+                continue   # a narrator line mouthed on screen is nobody's speech: never "speaks with the back to camera"
             if (_num(s.get("frames"), 0) or 0) >= g["min_frames"] and (_num(s.get("onScreen"), 1) or 0) > g["onscreen_min"] and y is not None and y > g["back_yaw"]:
                 bad.append((s, [f"{_who(s)} speaks with the back to camera (face {y:.0f}° from the lens)"]))
     if not src:
@@ -2524,6 +2542,22 @@ def cmd_music(pd, spec=None):
         log("music: using", src); return dst
     mood = m.get("mood", "focus")
     seed = int(hashlib.sha1(spec.get("title", "x").encode()).hexdigest()[:6], 16)
+    if mood == "sting":  # music_sting.py: room tone, then the jazzy guitar sting entering on the closing line (met-me shorts)
+        import music_sting
+        st = float((tl.get("scenes") or [{"start": 0.0}])[-1]["start"])
+        key = H("sting-1", seed, total, st, file_digest(Path(music_sting.__file__)))
+        if dst.exists() and key_f.exists() and key_f.read_text() == key:
+            log("music: cached sting"); progress("music", 1, "music cached"); return dst
+        x = np.asarray(music_sting.synth_sting(total, st, seed=7 + seed % 97), dtype=np.float32)
+        x = np.stack([x, x], 1) if x.ndim == 1 else x
+        tmp = ad / "music.part.flac"
+        ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "s16le", "-ar", str(MSR), "-ac", "2", "-i", "-", "-c:a", "flac", str(tmp)],
+                              stdin=subprocess.PIPE)
+        ff.stdin.write((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes()); ff.stdin.close()
+        if ff.wait() != 0:
+            die("music encode failed")
+        os.replace(tmp, dst); key_f.write_text(key); safe_rm(pd, ad / "music.wav")
+        log(f"music: sting at {st:.1f}s of {total:.0f}s"); progress("music", 1, "music ready"); return dst
     if mood in _tune_moods():  # an actual tune (melody, bass, light percussion) for comedy shorts: one piece, no sections
         import music_tunes
         loop = bool(m.get("loop") or spec.get("loop"))
@@ -2754,7 +2788,7 @@ def cmd_mix(pd, spec=None):
     music = pd / "audio" / "music.flac"
     m = spec.get("music", {"mood": "focus"})
     use_music = music.exists() and not _music_off(m)
-    tune = isinstance(m, dict) and m.get("mood") in _tune_moods()  # tunes sit closer to the voice and duck gently
+    tune = isinstance(m, dict) and (m.get("mood") in _tune_moods() or m.get("mood") == "sting")  # tunes sit closer to the voice and duck gently
     mvol = float(m.get("volume", 0.36 if tune else 0.16)) if isinstance(m, dict) else 0.16
     total = tl["total"]
     slug = _slug(spec, pd)

@@ -494,6 +494,9 @@ def run_chat_story(d, pd, args):
 
 def cmd_auto(args):
     check_not_retired(args.short_style)
+    if args.short_style == "met-me" and args.mode in (None, "short"):  # director/metme.py (cutscene monologue + sting)
+        from director import metme
+        return metme.cmd_auto(args, say=say, fail=fail, projects=PROJECTS, llm_backend=lambda w: backend(w, None))
     if args.short_style in ("duo", "inkstory", "mathshort") and args.mode in (None, "short"):
         return cmd_styleshort(args)
     if args.short_style:

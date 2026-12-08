@@ -1087,15 +1087,19 @@ S3SET_BUILD.cafe = (K, set) => {
   K.box(S, '#3a2a24', .5, .06, 5.4, L + .45, 1.05, .8); for (let i = 0; i < 4; i++) s3SetF(K, S, 'stool', L + 1.0, -1.2 + i * 1.3, -Math.PI / 2, { place: 'plaza' });
   for (let i = 0; i < 4; i++) s3SetPendant(K, S, -3.6 + i * 1.6, 3.4, B + 2.0, pal.awn[i % pal.awn.length]);
   s3SetFan(K, S, 2.8, 3.4, .6, .9); s3SetF(K, S, 'plant', R - .5, B + .5); s3SetF(K, S, 'plant', R - .5, F - .5);
-  if (chat) { s3SetF(K, S, 'cafetable', L + 2.2, 3.2, Math.PI / 2, { top: '#e9e4d8' }); s3SetF(K, S, 'laptop', L + 2.25, 3.0, Math.PI / 2, { y: .77 }); }
+  // the coffee-chat table stands out on the open floor (chairs east-west), so a two-shot from the room and an over-the-shoulder
+  // from behind either chair all have floor behind the lens (it used to sit in the corner against the window bar and the wall)
+  const CX = -1.4, CZ = 2.7;
+  if (chat) { s3SetF(K, S, 'cafetable', CX, CZ, Math.PI / 2, { top: '#e9e4d8' }); s3SetF(K, S, 'laptop', CX + .12, CZ - .14, Math.PI / 2, { y: .77 }); }
   sh.done();
   const ctr = P('counter', [-2.2, B + 3.1], Math.PI, { aliases: ['barista', 'order', 'coffee', 'register', 'cashier', 'espresso'], view: .2,
     spots: { keeper: { p: [-2.2, B + 1.2], face: 0 }, front: { p: [-2.2, B + 3.0], face: Math.PI }, counter: { p: [-2.2, B + 2.0], y: 1.06 } } });
-  stand(ctr, [[-1.4, B + 3.7, Math.PI - .4], [-.8, B + 4.4, Math.PI - .5], [-.4, B + 5.1, Math.PI - .5], [1, 3.6, Math.PI], [-4.8, 3.6, 2.4]]);
+  stand(ctr, [[-1.4, B + 3.7, Math.PI - .4], [-.8, B + 4.4, Math.PI - .5], [-.4, B + 5.1, Math.PI - .5], [chat ? 2.8 : 1, 3.6, Math.PI], [-4.8, 3.6, 2.4]]);
   P('table', [2.8, .6], Math.PI, { aliases: ['tables', 'seat', 'sit', 'laptop'], r: 3 });
   P('window seat', [L + 1.6, .8], -Math.PI / 2, { aliases: ['window', 'stools', 'bar'], view: .9 });
   P('menu', [-3, B + 3.4], Math.PI, { aliases: ['menuboard', 'prices'] });
-  if (chat) P('coffee chat', [L + 2.2, 3.2], Math.PI, { aliases: ['coffeechat', 'chat', 'meeting', 'corner', 'mentor', 'networking'], r: 2.2, view: .7 });
+  if (chat) P('coffee chat', [CX - .95, CZ], Math.PI / 2, { aliases: ['coffeechat', 'chat', 'meeting', 'corner', 'mentor', 'networking'], r: 2.2, view: Math.PI,
+    spots: { across: { p: [CX + .95, CZ], face: -Math.PI / 2 } } });
   return { home: [0, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2.5, 3.5], zs: [.35, .55], y: 0 } };
 };
 S3SET_BUILD.bedroom_5am = (K, set) => {
@@ -1299,8 +1303,8 @@ S3SET_BUILD.boardroom = (K, set) => {
   s3SetF(K, S, 'plant', R - .6, B + .6); s3SetF(K, S, 'plant', R - .6, F - .6); K.sign(sh.walls.right.g, txt('sign', 'NORTHSTAR HOLDINGS', 22), 3.6, .45, 0, 2.6, .04, { bg: '#e9e4d8', fg: '#2b3a4e', size: .6 });
   sh.done();
   P('table', [0, 3.9], Math.PI, { aliases: ['boardroom', 'meeting', 'board', 'everyone', 'center', 'investors'], r: 3.8, view: 0 });
-  P('head of the table', [0, -2.8], 0, { aliases: ['head', 'ceo', 'chair', 'boss'], view: Math.PI - .3 });
-  P('screen', [0, B + 1.6], Math.PI, { aliases: ['presentation', 'chart', 'slides', 'tv', 'pitch'], view: .15 });
+  P('head of the table', [0, -3.15], 0, { aliases: ['head', 'ceo', 'chair', 'boss'], view: Math.PI - .3 });
+  P('screen', [2.3, B + 1.15], -.45, { aliases: ['presentation', 'chart', 'slides', 'tv', 'pitch'], view: -.5 });
   P('window', [L + 1.2, 0], -Math.PI / 2, { aliases: ['windows', 'skyline', 'view', 'city'], view: .9 });
   return { home: [2.2, 3.6], yaw: Math.PI };
 };
@@ -1510,7 +1514,7 @@ S3SET_BUILD.parking = (K, set) => {
   const ent = P('store', [0, -15.2], Math.PI, { aliases: ['entrance', 'shop', 'megamart', 'doors', 'mall'], view: 0, r: 5 });
   stand(ent, [[1.6, -15, Math.PI], [-1.4, -14.8, Math.PI], [3, -13.8, Math.PI], [-6, -15.6, 0], [6, -15.4, 0], [8.8, 2.6, Math.PI], [-12, 1.5, 1], [12, -5.6, -1.4]]);
   P('barrier', [23.6, 15], Math.PI / 2, { aliases: ['booth', 'gate', 'exit', 'ticket', 'arm'], view: .5 });
-  P('cart corral', [8, 3.2], Math.PI, { aliases: ['carts', 'trolleys', 'cart'], view: 0 });
+  P('cart corral', [8, 5.7], Math.PI, { aliases: ['carts', 'trolleys', 'cart'], view: 0 });
   return { home: [3, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-8, 8], zs: [1.6, 2.0] } };
 };
 S3SET_BUILD.beach = (K, set) => {
@@ -1858,9 +1862,9 @@ S3SET_BUILD.house_party = (K, set) => {
   P('porch', [2.4, -6.7], 0, { aliases: ['frontporch', 'steps', 'house', 'frat', 'fratHouse', 'columns'], view: 0, r: 3, y: .5 });
   P('door', [0, -7.5], 0, { aliases: ['frontdoor', 'entrance', 'inside'], view: 0, r: 2, y: .5 });
   P('lawn edge', [5.8, 3.6], -2.2, { aliases: ['lawnedge', 'edge', 'lawn', 'yard', 'grass', 'outside', 'side'], view: -.6, r: 3 });
-  P('drinks', [-5.0, -.6], Math.PI + .3, { aliases: ['table', 'cups', 'drinkstable', 'beerpong', 'cooler'], view: -.3, r: 2 });
+  P('drinks', [-5.0, -.2], Math.PI + .3, { aliases: ['table', 'cups', 'drinkstable', 'beerpong', 'cooler'], view: -.3, r: 2 });
   // dancers face the booth: rings on the floor, a corridor kept clear in front of the decks
-  const spots = []; for (let k = 0; k < 26; k++) { const ring = k < 9 ? 1 : k < 18 ? 2 : 3, a = ((k % 9) / 9 - .5) * (ring === 1 ? 2.2 : 2.6) + (ring === 2 ? .17 : 0), d = 1.1 + ring * 1.05; const px = Math.sin(a) * d * 1.25, pz = bz + 1.2 + Math.cos(a) * d; if (Math.abs(px) < .7 && pz < bz + 2.6) continue; spots.push([px, pz, Math.atan2(-px, bz - pz)]); }
+  const spots = []; for (let k = 0; k < 26; k++) { const ring = k < 9 ? 1 : k < 18 ? 2 : 3, a = ((k % 9) / 9 - .5) * (ring === 1 ? 2.2 : 2.6) + (ring === 2 ? .17 : 0), d = 1.1 + ring * 1.05; const px = Math.sin(a) * d * 1.25, pz = bz + 1.2 + Math.cos(a) * d; if (Math.abs(px) < .7 && pz < bz + 2.6) continue; if (px < -4.1 && pz > -2.4 && pz < -.4) continue; spots.push([px, pz, Math.atan2(-px, bz - pz)]); }   // (none inside the drinks table)
   stand(floor, spots);
   return { home: [0, 2.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6.5, 6.5], zs: [5.2, 5.6] } };
 };

@@ -2130,6 +2130,7 @@
     "freeze_frame",
     "spray",
     "group_photo",
+    "pose_row",
     "enter",
     "exit",
     "palms",
@@ -2190,7 +2191,7 @@
     "actions": {
      "type": "array",
      "required": false,
-     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture. Shorts verbs: flex lift curl bench laptop present pitch handshake/high_five/fist_bump (to: partner) count_money throw_money check_watch sip take_call record selfie drive get_in get_out slam mic_drop sprint trip faint kneel pray meditate cold_plunge wake_up alarm double_facepalm point_at_camera walk_and_talk entourage (count|with) scatter spray (to, what: foam|snow|confetti|cash|paper|water, dur, name) pile (at, what, size, dur, name) group_photo (dur, banner) freeze_frame (dur, text) slowmo spawn despawn enter exit letterbox mission_start. Any action may carry slowmo: 0.35. B-BAG verbs: give (item, to: partner; walks over, hands it across), dj (at a dj booth; beat-synced, dur: 'loop'), open_bag (puff from the bag), still (freeze in place for dur; the party lights and beat stop while anyone is still), sniff (quick head tilt to the bag or a knuckle swipe, small puff, wide eyes; big: true for a bigger one), sneeze (a big white cloud from the face). Item 'bag' = a paper bag (paperbag, baggie, sack, brownbag)."
+     "desc": "[{who: name|everyone|crowd, do: verb, to|at: target, item, expr, text, dur, cue|at(seconds)}] or plain strings ('Milo walks to the bakery'). Untimed actions chain per character within their shot; unknown verbs degrade to a gesture. Shorts verbs: flex lift curl bench laptop present pitch handshake/high_five/fist_bump (to: partner) count_money throw_money check_watch sip take_call record selfie drive get_in get_out slam mic_drop sprint trip faint kneel pray meditate cold_plunge wake_up alarm double_facepalm point_at_camera walk_and_talk entourage (count|with) scatter spray (to, what: foam|snow|confetti|cash|paper|water, dur, name) pile (at, what, size, dur, name; stack: true + count: a tall neat stack of count sheets/bills) group_photo (dur, banner) pose_row (the named cast in one row facing the lens, no extras, no flash) freeze_frame (dur, text) slowmo spawn despawn enter exit letterbox mission_start. Any action may carry slowmo: 0.35. B-BAG verbs: give (item, to: partner; walks over, hands it across), dj (at a dj booth; beat-synced, dur: 'loop'), open_bag (puff from the bag), still (freeze in place for dur; the party lights and beat stop while anyone is still), sniff (quick head tilt to the bag or a knuckle swipe, small puff, wide eyes; big: true for a bigger one), sneeze (a big white cloud from the face). Item 'bag' = a paper bag (paperbag, baggie, sack, brownbag)."
     },
     "stickers": {
      "type": "array",
@@ -4373,5 +4374,176 @@
     ]
    }
   }
- ]
+ ],
+ "cutscene": {
+  "about": "Realistic game-cutscene look (46h-cutscene.js) and its sets (46i-cutscene-sets.js); used by the met-me director (engine/director/metme.py). All additive: other looks are unchanged.",
+  "video_fields": {
+   "letterbox": {
+    "type": "string|number|bool|object",
+    "desc": "Vertical videos only: the picture becomes a band of this aspect inside the 9:16 frame, black above and below. \"6:5\" (or true / \"cutscene\") = 1080x900 at y 510; also \"16:9\", \"4:3\", \"wide\", \"tv\", a number, or {aspect, y (centre as a fraction of H, .2-.8)}. Also allowed per scene3d visual."
+   },
+   "captionLook": {
+    "type": "enum",
+    "values": [
+     "cutscene",
+     "cutscene-serif"
+    ],
+    "desc": "Caption typography: white Helvetica-style sans with a soft shadow (cutscene) or an italic serif. Works with any captionStyle."
+   },
+   "captionY": {
+    "type": "number",
+    "desc": "Caption band centre as a fraction of the frame height (met-me uses .665, just under a 6:5 band)."
+   },
+   "endHold": {
+    "type": "number",
+    "desc": "QA only: a deliberate hold after the last word (seconds), e.g. while a sting rings out."
+   }
+  },
+  "scene3d_fields": {
+   "look": {
+    "values": [
+     "cinematic",
+     "cine",
+     "film",
+     "metme",
+     "cutscenehd",
+     "gamecutscene",
+     "cutscene2"
+    ],
+    "desc": "Soft, lightly fogged, graded realistic cutscene picture (retro family at a fine pixel, linear texture filtering, 1024 shadows)."
+   },
+   "castStyle": {
+    "values": [
+     "cinematic",
+     "realistic2",
+     "hd"
+    ],
+    "desc": "Realistic ~7.5-heads-tall rig: lofted, CPU-skinned knees and elbows, finger hands, sculpted head with face decals and lip sync, procedural low-res textures. Worlds with look cinematic use it by default."
+   },
+   "cast[].outfit": {
+    "values": [
+     "suit",
+     "blazer",
+     "quarterzip",
+     "vest",
+     "track",
+     "ski",
+     "polo",
+     "oxford",
+     "sweater",
+     "hoodie",
+     "tee",
+     "dress"
+    ]
+   },
+   "cast[].hair": {
+    "values": [
+     "short",
+     "side",
+     "slick",
+     "messy",
+     "buzz",
+     "curly",
+     "long",
+     "bob",
+     "ponytail",
+     "bun",
+     "bald"
+    ]
+   },
+   "cast[].glasses": {
+    "values": [
+     true,
+     "glasses",
+     "sun",
+     "goggles"
+    ]
+   },
+   "cast[].hat": {
+    "values": [
+     "beanie",
+     "helmet",
+     "cap",
+     "none"
+    ]
+   },
+   "actions[].do": {
+    "added": [
+     "pockets"
+    ],
+    "desc": "hands in pockets (3 s)."
+   }
+  },
+  "sets": {
+   "mountain_house": {
+    "places": [
+     "table",
+     "window",
+     "fireplace",
+     "couch",
+     "kitchen",
+     "door",
+     "screen",
+     "speaker spot"
+    ],
+    "aliases": [
+     "lake house",
+     "chalet",
+     "cabin",
+     "ski lodge",
+     "retreat"
+    ]
+   },
+   "ski_slope": {
+    "places": [
+     "chairlift",
+     "slope",
+     "lodge",
+     "ski rack",
+     "trees"
+    ]
+   },
+   "golf_course": {
+    "places": [
+     "cart",
+     "tee",
+     "green",
+     "pond",
+     "bunker",
+     "clubhouse",
+     "bench"
+    ]
+   },
+   "frat_living": {
+    "places": [
+     "couch",
+     "pong table",
+     "kitchen",
+     "desk",
+     "speaker",
+     "door"
+    ]
+   },
+   "coffee_house": {
+    "places": [
+     "counter",
+     "table",
+     "window",
+     "menu",
+     "door"
+    ]
+   },
+   "stone_quad": {
+    "places": [
+     "quad",
+     "steps",
+     "bench",
+     "path"
+    ],
+    "fields": {
+     "name": "plain-text hall name (default OLD HALL); no crests"
+    }
+   }
+  }
+ }
 }

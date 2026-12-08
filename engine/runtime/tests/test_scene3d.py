@@ -393,6 +393,107 @@ def main():
             check(not cut, f"{pid}: a subject's head cut by the frame edge: {cut}")
             check(rep["bad"] <= 2, f"{pid}: {rep['bad']} of {len(sh)} shots flagged: {[(x['scene'], x['shot'], x['type'], x['problems']) for x in sh if not x['ok']]}")
             check(not pg.evaluate("window.__errors"), f"{pid}: runtime errors {pg.evaluate('window.__errors')[:3]}")
+        # 14. story-compile fixes (scripted shot scripts staged exactly)
+        pd = d / "p14"
+
+        def load(spec, tl=None):
+            tl = tl or synth_tl(spec)
+            (pd / "render").mkdir(parents=True, exist_ok=True); (pd / "timeline.json").write_text(json.dumps(tl))
+            prebuild.prebuild(spec, pd, pd / "render")
+            pg.goto(page(pd, spec, tl)); pg.wait_for_function("window.__ready===true", timeout=90000)
+
+        def multi(visuals, lines=None):
+            sc = [{"id": f"s{i + 1}", "lines": (lines or [[{"who": "Ana", "say": "One two three four five six seven eight nine ten."}]] * len(visuals))[i], "visual": v}
+                  for i, v in enumerate(visuals)]
+            return {"title": "t", "format": "vertical", "theme": "poster", "_w": 540, "_h": 960, "_fps": 30, "progress": False, "transition": "cut", "scenes": sc}
+        # a prop at a character, talk distance + facing, a walk that arrives (cut on action), party hats (crowd rule and wear),
+        # a tall neat stack with a count, a still shot, frame-report fields
+        v = {"type": "scene3d", "set": {"kind": "town"}, "cast": [{"name": "Ana", "at": "plaza", "role": "hero"}, {"name": "Ben", "at": "Ana"}, {"name": "Cy", "at": "bus stop"}],
+             "crowd": {"count": 8, "rule": "wears a party hat", "except": "Cy"}, "props": [{"kind": "banner", "at": "Ben", "text": "HI"}],
+             "shots": [{"shot": "medium", "subject": "Ana", "camera": "static", "still": True, "exact": True}],
+             "actions": [{"who": "Cy", "do": "walk", "to": "Ana", "arrive": 2}, {"who": "Cy", "do": "wear", "item": "party hat"},
+                         {"who": "Ana", "do": "pile", "what": "paper", "stack": True, "count": 80, "name": "notes"}]}
+        load(multi([v]))
+        errs = pg.evaluate("window.__errors")
+        check(not any("unknown target" in e for e in errs), f"story: a prop at a character is an unknown target: {errs}")
+        st = pg.evaluate("""async()=>{await window.seek(3.2); const W=window.__s3.chains[0].W, by=n=>W.chars.find(c=>c.name===n), q=(c,t)=>({x:c.x0,z:c.z0});
+          const A=by('Ana'), B=by('Ben'), C=by('Cy'); const d=(a,b)=>Math.hypot(a.x0-b.x0,a.z0-b.z0);
+          const face=(c,o)=>{const y=Math.atan2(o.x0-c.x0,o.z0-c.z0); return Math.abs(Math.atan2(Math.sin(y-c.yaw0),Math.cos(y-c.yaw0)))*180/Math.PI;};
+          const mv=C.moves[C.moves.length-1], end=mv&&mv.cv&&mv.cv.pts?mv.cv.pts[mv.cv.pts.length-1]:null;
+          const hat=c=>Object.values(c.rig.propG||{}).some(x=>x&&x.g&&x.g.userData&&x.g.userData.hat==='party'&&x.g.visible);
+          const ex=W.chars.filter(c=>c.extra&&c.kind==='person');
+          const ban=(W.scene.children||[]).length;
+          return {ab:d(A,B), bFace:face(B,A), tp:C.moves.some(m=>m.tp), nMoves:C.moves.length, exHats:ex.filter(hat).length, nEx:ex.length, cyHat:hat(C), anaHat:hat(A),
+                  stack:!!W.places.notes, stackH:(W.piles||[]).filter(p=>p.stack).map(p=>p.h||p.height||0)}}""")
+        check(.8 < st["ab"] < 1.35 and st["bFace"] < 30, f"story: 'at' a person is not a conversation (distance {st['ab']:.2f}, facing off by {st['bFace']:.0f}°)")
+        check(st["tp"], f"story: a far walk with 'arrive' was not cut on action: {st}")
+        check(st["nEx"] >= 6 and st["exHats"] == st["nEx"] and st["cyHat"] and st["anaHat"], f"story: party hat meshes missing (crowd rule / wear): {st}")
+        check(st["stack"], f"story: the stack pile did not register its place: {st}")
+        cpos = pg.evaluate("""async()=>{await window.seek(3.4); const W=window.__s3.chains[0].W, C=W.chars.find(c=>c.name==='Cy'), A=W.chars.find(c=>c.name==='Ana');
+          W.scene.updateMatrixWorld(true); const a=C.rig.root.position, b=A.rig.root.position; return Math.hypot(a.x-b.x,a.z-b.z)}""")
+        check(.8 < cpos < 1.4, f"story: a walk 'to' a person does not stop at talking distance ({cpos:.2f} m)")
+        mr = pg.evaluate("window.__s3MotionReport()")
+        check(mr["shots"][0].get("still") is True and not mr["shots"][0]["static"], f"story: a still shot is reported as frozen: {mr['shots'][0]}")
+        fr = pg.evaluate("window.__s3FrameReport()")
+        check(all("cameraInside" in x and "noSubject" in x for x in fr["shots"]) and not any(x["cameraInside"] or x["noSubject"] for x in fr["shots"]),
+              f"story: frame report camera/subject flags missing or set: {[(x.get('cameraInside'), x.get('noSubject'), x['problems']) for x in fr['shots']]}")
+        # money HUD: cents and a long prefix (12 characters at most)
+        v = {"type": "scene3d", "set": {"kind": "town"}, "cast": [{"name": "Ana"}], "shots": [{"shot": "medium", "subject": "Ana"}],
+             "hud": [{"kind": "money", "from": 0, "to": 0.25, "prefix": "NET WORTH: $", "at": 0.1, "count": 0.3}]}
+        load(multi([v]))
+        pg.evaluate("async()=>{await window.seek(2.5)}")
+        money = pg.evaluate("document.querySelector('.s3h-money').textContent")
+        check(money == "NET WORTH: $0.25", f"story: money HUD lost the cents or the prefix: {money!r}")
+        v["hud"] = [{"kind": "money", "from": 1.5, "to": 2000000, "prefix": "TOTAL PORTFOLIO VALUE $", "at": 0.1, "count": 0.3}]
+        load(multi([v]))
+        pg.evaluate("async()=>{await window.seek(2.5)}")
+        money = pg.evaluate("document.querySelector('.s3h-money').textContent")
+        check(money.endswith("2,000,000.00") and len(money.split("2,000,000")[0]) <= 12, f"story: long money prefix not cut to 12: {money!r}")
+        # narrator lines never count as a character speaking (with their back to the lens)
+        v = {"type": "scene3d", "set": {"kind": "town"}, "cast": [{"name": "Ana", "at": "plaza"}, {"name": "Ben", "at": "Ana"}],
+             "shots": [{"shot": "medium", "subject": "Ana", "angle": "back", "exact": True}]}
+        load(multi([v], lines=[[{"say": "One two three four five six seven eight nine ten."}]]))
+        fr = pg.evaluate("window.__s3FrameReport()")
+        check(not any(" speaks " in p or "the back of" in p for x in fr["shots"] for p in x["problems"]), f"story: a narrator line counted as a speaker: {[x['problems'] for x in fr['shots']]}")
+        # cafe coffee chat: the second person sits across; a two-shot and both over-shoulders frame both faces
+        cv = [{"type": "scene3d", "set": {"kind": "coffee_chat"}, "cast": [{"name": "Ana", "at": "coffee chat"}, {"name": "Ben", "at": "Ana"}],
+               "actions": [{"who": "Ana", "do": "sit", "at": 0}, {"who": "Ben", "do": "sit", "at": 0}],
+               "shots": [{"shot": "medium", "subject": ["Ana", "Ben"], "exact": True}]},
+              {"type": "scene3d", "shots": [{"shot": "over_shoulder", "subject": ["Ana", "Ben"], "exact": True}]},
+              {"type": "scene3d", "shots": [{"shot": "over_shoulder", "subject": ["Ben", "Ana"], "exact": True}]}]
+        load(multi(cv, lines=[[{"who": "Ana", "say": "One two three four five six."}], [{"who": "Ben", "say": "One two three four five six."}], [{"who": "Ana", "say": "One two three four five six."}]]))
+        pos = pg.evaluate("""(()=>{const W=window.__s3.chains[0].W, seat=n=>{const s=W.chars.find(c=>c.name===n).post.find(p=>p.kind==='sit'); return s&&s.seat&&s.seat.p},
+          pl=W.placeList.find(p=>p.name==='coffee chat'); return {ana:seat('Ana'), ben:seat('Ben'), me:pl.p, across:pl.spots.across.p}})()""")
+        near = lambda a, b: bool(a) and __import__('math').hypot(a[0] - b[0], a[1] - b[1]) < .6
+        check(near(pos["ana"], pos["me"]) and near(pos["ben"], pos["across"]), f"story: the second person at the coffee chat does not sit across the table: {pos}")
+        fr = pg.evaluate("window.__s3FrameReport()")
+        bad = [(x["scene"], x["type"], x["problems"]) for x in fr["shots"] if any("covered" in p or "camera inside" in p or "no subject" in p or "out of the picture" in p for p in x["problems"])]
+        check(len(fr["shots"]) == 3 and not bad, f"story: coffee chat two-shot / over-shoulders blocked: {bad}")
+        # an establishing wide of people looks at their faces (the side they face), not their backs
+        v = {"type": "scene3d", "set": {"kind": "town"}, "cast": [{"name": "Ana", "at": "plaza", "facing": 90}, {"name": "Ben", "at": "Ana"}],
+             "shots": [{"shot": "wide", "subject": ["Ana", "Ben"], "exact": True}]}
+        load(multi([v], lines=[[{"say": "One two three four five six seven eight."}]]))
+        fr = pg.evaluate("window.__s3FrameReport()")
+        fa = [c["facing"] for x in fr["shots"] for c in x["chars"] if c["name"] == "Ana"]
+        check(fa and max(fa) < 100, f"story: the establishing wide shows the leads' backs (Ana facing {fa})")
+        # pose_row: one row, no flash / freeze; group photo with a banner
+        v = {"type": "scene3d", "set": {"kind": "campus"}, "cast": [{"name": "Ana", "at": "quad"}, {"name": "Ben", "at": "Ana"}, {"name": "Cy", "at": "Ana"}],
+             "actions": [{"who": ["Ana", "Ben", "Cy"], "do": "pose_row", "at": 0.2}], "shots": [{"shot": "wide", "subject": "Ana", "exact": True}]}
+        load(multi([v]))
+        pr = pg.evaluate("""async()=>{await window.seek(3); const W=window.__s3.chains[0].W, ph=(W.photos||[])[0]; if(!ph) return null;
+          const f=[Math.sin(ph.f),Math.cos(ph.f)], ds=ph.mem.map(c=>{const p=c.rig.root.position; return (p.x-ph.ctr[0])*f[0]+(p.z-ph.ctr[1])*f[1];});
+          return {n:ph.mem.length, depth:Math.max(...ds)-Math.min(...ds), flash:(W.vfx||[]).some(x=>x.kind==='flash')}}""")
+        check(pr and pr["n"] == 3 and pr["depth"] < .3 and not pr["flash"], f"story: pose_row is not one row without a flash: {pr}")
+        # no place or spot of any set stands inside a prop (the boardroom's head of the table is clear of the screen)
+        sys.path.insert(0, str(R.parent))
+        from director import stage3d as ST3
+        kinds = list(ST3._named_set_places()) + ["town"]
+        load(multi([{"type": "scene3d", "set": {"kind": k}, "cast": [{"name": "Al"}]} for k in kinds], lines=[[{"say": "Hello there friend."}]] * len(kinds)))
+        audit = pg.evaluate("window.__s3PlaceAudit()")
+        check(audit == [], f"story: places inside a prop's footprint: {audit[:6]}")
+        hd = pg.evaluate("""(()=>{const W=window.__s3.chains.map(c=>c.W).find(w=>w&&w.set&&w.set.kind==='boardroom'); if(!W) return null;
+          const h=W.placeList.find(p=>p.name==='head of the table'), s=W.placeList.find(p=>p.name==='screen'); return Math.hypot(h.p[0]-s.p[0],h.p[1]-s.p[1])})()""")
+        check(hd is not None and hd > 1.5, f"story: boardroom head of the table overlaps the screen ({hd})")
         b.close()
     print(f"{checks} checks, {fails} failed")
     sys.exit(1 if fails else 0)

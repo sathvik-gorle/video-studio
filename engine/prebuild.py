@@ -137,6 +137,19 @@ def retired_warnings(scenes):
             f"or a low-poly preset." for t, n in used.items()]
 
 
+def frame_note(spec):
+    """One clear note when a vertical video asks for a 4:3 (or other) scene3d "frame": vertical output never insets the
+    picture (it fills the 9:16 page, by design), so the frame is ignored. None when there is nothing to say."""
+    if str(spec.get("format") or "").lower() != "vertical":
+        return None
+    frs = {str(v.get("frame")) for sc in _scenes(spec) for v in [sc.get("visual") or {}]
+           if isinstance(v, dict) and v.get("type") == "scene3d" and v.get("frame") not in (None, False)}
+    if not frs:
+        return None
+    return (f"note: scene3d frame {', '.join(sorted(frs))} is ignored in a vertical video, by design (the picture fills the 9:16 "
+            "frame; no bars). Use a horizontal format for a 4:3 inset, or the cutscene \"letterbox\" for bars.")
+
+
 def prebuild(spec, project_dir, render_dir):
     t0 = time.time()
     pd, rd = Path(project_dir), Path(render_dir)
@@ -147,6 +160,9 @@ def prebuild(spec, project_dir, render_dir):
     for i, sc in enumerate(scenes):
         _walk(sc.get("visual"), found, i)
     _author_clips(scenes, pd, rd)
+    note = frame_note(spec)
+    if note:
+        log(note)
     if not found:
         _sweep_static(scenes, pd, rd)
         return spec

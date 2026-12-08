@@ -110,9 +110,9 @@ function s3FaceMouthAt(tr, u) {
   return env;
 }
 // the speech state of character c at time t: {spk: is the speaker now, env, P (params), pre: 0..1 anticipation}
-const S3F_SP = { spk: false, env: 0, pre: 0, u: 0, tr: null, s: null, line: null };
+const S3F_SP = { spk: false, env: 0, pre: 0, u: 0, tr: null, s: null, line: null, narr: false };
 function s3FaceSpeech(Wd, c, t, layerTalk) {
-  const o = S3F_SP; o.spk = false; o.env = 0; o.pre = 0; o.post = 0; o.tr = null; o.line = null;
+  const o = S3F_SP; o.spk = false; o.env = 0; o.pre = 0; o.post = 0; o.tr = null; o.line = null; o.narr = false;
   const s = s3FaceSceneAt(t); if (!s || !Wd.chain || s.s3chain !== Wd.chain) return o;
   const tr = s3FaceTrack(s); if (!tr) return o;
   const u = t - s.a; o.u = u; o.tr = tr; o.s = s;
@@ -128,7 +128,10 @@ function s3FaceSpeech(Wd, c, t, layerTalk) {
     if (sp.a > u && sp.a - u < .4 && !next) next = sp;
     if (u > sp.b + .1 && u < sp.b + .55) o.post = Math.max(o.post, sst(1 - (u - sp.b - .1) / .45));   // ease the head back after a line
   }
-  if (mine) { o.spk = true; o.line = mine; o.env = s3FaceMouthAt(tr, u); if (!tr.env) o.env = s3FaceEstEnv(tr, u); }
+  if (mine) { o.spk = true; o.line = mine; o.env = s3FaceMouthAt(tr, u); if (!tr.env) o.env = s3FaceEstEnv(tr, u);
+    // a narrator line mouthed by a character (a talk layer, the voiceover's "narrator" name): lips move, but it is never
+    // this character's own speech for the facing checks (QA "speaks with the back to camera")
+    o.narr = !(multi && known(mine.who)); }
   else if (next) o.pre = sst(1 - (next.a - u) / .4);
   return o;
 }
@@ -458,7 +461,7 @@ function s3FaceLog(Wd, c, t, fs, sp, cam) {
   const dist = cp.pos.distanceTo(hp), fh = (R.kind === 'sidekick' ? R.headH : R.B.head[1] * (R.sc || 1)) / (2 * dist * Math.tan(cp.fov * D2R / 2));
   const tgt = cp.tgt.clone().sub(cp.pos).normalize(), ang = Math.acos(clamp(tgt.dot(hp.clone().sub(cp.pos).normalize()), -1, 1)) / D2R, onScr = ang < cp.fov * .5;
   const rec = { t: +t.toFixed(3), who: c.name, scene: sp.s ? sp.s.i : -1, env: +(sp.env || 0).toFixed(3), open: +fs.M.open.toFixed(3), shape: fs.M.round > .5 ? 'round' : fs.M.wid > .8 ? 'wide' : fs.M.press > .5 ? 'closed' : 'mid',
-    yaw: +yaw.toFixed(1), fh: +fh.toFixed(3), eyes: (fs.lid || 0) < .85 && yaw < 80 && onScr, onScr };
+    yaw: +yaw.toFixed(1), fh: +fh.toFixed(3), eyes: (fs.lid || 0) < .85 && yaw < 80 && onScr, onScr, narr: !!sp.narr };
   if (onScr && cam) { const v = hp.clone().project(cam); rec.sx = (v.x + 1) / 2; rec.sy = (1 - v.y) / 2; }
   S3F.rep.push(rec); if (S3F.rep.length > 20000) S3F.rep.splice(0, 5000);
   if (rec.sx != null && R.kind !== 'sidekick') S3F.pend.push(rec);
@@ -489,11 +492,11 @@ function s3FaceStats(a) {
 window.__s3FaceReport = () => {
   const rs = S3F.rep.slice().sort((a, b) => a.t - b.t), out = [];
   let cur = null;
-  rs.forEach(r => { if (!cur || cur.who !== r.who || r.t - cur.t1 > .5 || r.scene !== cur.scene) { cur = { who: r.who, scene: r.scene, t0: r.t, t1: r.t, f: [] }; out.push(cur); } cur.t1 = r.t; cur.f.push(r); });
+  rs.forEach(r => { if (!cur || cur.who !== r.who || r.t - cur.t1 > .5 || r.scene !== cur.scene || !!cur.narr !== !!r.narr) { cur = { who: r.who, scene: r.scene, t0: r.t, t1: r.t, f: [], narr: !!r.narr }; out.push(cur); } cur.t1 = r.t; cur.f.push(r); });
   const med = (a, k) => { const v = a.map(x => x[k]).filter(x => x != null).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
   const stretches = out.map(s => { const st = s3FaceStats(s.f) || { corr: 0, varOpen: 0 }, shapes = new Set(s.f.map(x => x.shape));
     const fl = med(s.f, 'faceLum'), bl = med(s.f, 'bgLum');
-    return { speaker: s.who, scene: s.scene, t0: s.t0, t1: s.t1, frames: s.f.length, mouthVar: +st.varOpen.toFixed(4), corr: +st.corr.toFixed(3), shapes: shapes.size,
+    return { speaker: s.who, scene: s.scene, t0: s.t0, t1: s.t1, frames: s.f.length, narrator: s.f.every(x => x.narr), mouthVar: +st.varOpen.toFixed(4), corr: +st.corr.toFixed(3), shapes: shapes.size,
       closedFrac: +(s.f.filter(x => x.open < .05).length / s.f.length).toFixed(2), faceH: med(s.f, 'fh'), yaw: med(s.f, 'yaw'), maxYaw: Math.max(...s.f.map(x => x.yaw)),
       onScreen: +(s.f.filter(x => x.onScr).length / s.f.length).toFixed(2), eyesVisible: +(s.f.filter(x => x.eyes).length / s.f.length).toFixed(2),
       faceLum: fl, bgLum: bl, lumContrast: fl != null && bl != null ? +(fl - bl).toFixed(3) : null, featureContrast: med(s.f, 'featC') }; });

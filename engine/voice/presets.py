@@ -199,15 +199,16 @@ def describe():
 # Default voices per low-poly / shorts style id (docs/research/lowpoly-presets.json ids). "cast" is in order of
 # preference; cast_for() skips voices too close to ones already used. The director chooses which to apply.
 STYLE_VOICES = {
-    "founder-cutscene":      {"narrator": "ps2-narrator", "cast": ["ps2-hero", "ps2-boss", "ps2-intern", "ps2-heroine"]},
+    "founder-cutscene":      {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-boss", "ps2-heroine"]},
     "side-quest-accepted":   {"narrator": "finance-bro", "cast": ["ps2-hero", "ps2-npc-f", "ps2-npc", "ps2-boss"]},
-    "choose-your-founder":   {"narrator": "ps2-narrator", "cast": ["finance-bro", "ps2-intern", "ps2-heroine", "ps2-npc"]},
-    "loading-screen-wisdom": {"narrator": "ps2-narrator", "cast": []},
+    "choose-your-founder":   {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-heroine", "ps2-npc"]},
+    "loading-screen-wisdom": {"narrator": "cutscene-monologue", "cast": []},
     "mockumentary-cutscene": {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
+    "met-me":                {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "finance-bro", "ps2-intern", "ps2-heroine"]},
     "ps2-cutscene-monologue": {"narrator": "cutscene-monologue", "cast": ["cutscene-friend", "ps2-intern", "ps2-heroine", "ps2-boss"]},
-    "ps2-hustle-parody":     {"narrator": "ps2-narrator", "cast": ["finance-bro", "ps2-intern", "ps2-boss", "ps2-bright"]},
+    "ps2-hustle-parody":     {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-boss", "ps2-bright"]},
     "ps2-day-in-the-life":   {"narrator": "finance-bro", "cast": ["ps2-intern", "ps2-heroine", "ps2-boss"]},
-    "ps2-mission":           {"narrator": "ps2-narrator", "cast": ["ps2-intern", "ps2-boss", "ps2-npc-f", "ps2-sidekick"]},
+    "ps2-mission":           {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-boss", "ps2-npc-f"]},
     "ps2-npc-dialogue":      {"narrator": "ps2-npc", "cast": ["ps2-sidekick", "ps2-npc-f", "ps2-boss", "ps2-heroine"]},
     "in-this-city":          {"narrator": "town-narrator", "cast": ["ps2-intern", "ps2-elder", "ps2-heroine", "ps2-npc"]},
     "town-rule-story":       {"narrator": "town-narrator", "cast": ["ps2-intern", "ps2-elder", "ps2-heroine", "ps2-npc"]},
@@ -215,7 +216,7 @@ STYLE_VOICES = {
     "town-pov":              {"narrator": "town-narrator-f", "cast": ["ps2-bright", "ps2-boss", "ps2-intern"]},
     "town-news":             {"narrator": "mockumentary", "cast": ["ps2-bright", "ps2-elder", "ps2-intern"]},
     "toy-storytime":         {"narrator": "town-narrator-f", "cast": ["ps2-boss", "ps2-intern", "ps2-heroine"]},
-    "lowpoly-ranking":       {"narrator": "ps2-narrator", "cast": ["finance-bro", "ps2-intern", "ps2-bright"]},
+    "lowpoly-ranking":       {"narrator": "cutscene-monologue", "cast": ["finance-bro", "ps2-intern", "ps2-bright"]},
     "cozy-diorama-loop":     {"narrator": None, "cast": []},
 }
 

@@ -5381,15 +5381,19 @@ S3SET_BUILD.cafe = (K, set) => {
   K.box(S, '#3a2a24', .5, .06, 5.4, L + .45, 1.05, .8); for (let i = 0; i < 4; i++) s3SetF(K, S, 'stool', L + 1.0, -1.2 + i * 1.3, -Math.PI / 2, { place: 'plaza' });
   for (let i = 0; i < 4; i++) s3SetPendant(K, S, -3.6 + i * 1.6, 3.4, B + 2.0, pal.awn[i % pal.awn.length]);
   s3SetFan(K, S, 2.8, 3.4, .6, .9); s3SetF(K, S, 'plant', R - .5, B + .5); s3SetF(K, S, 'plant', R - .5, F - .5);
-  if (chat) { s3SetF(K, S, 'cafetable', L + 2.2, 3.2, Math.PI / 2, { top: '#e9e4d8' }); s3SetF(K, S, 'laptop', L + 2.25, 3.0, Math.PI / 2, { y: .77 }); }
+  // the coffee-chat table stands out on the open floor (chairs east-west), so a two-shot from the room and an over-the-shoulder
+  // from behind either chair all have floor behind the lens (it used to sit in the corner against the window bar and the wall)
+  const CX = -1.4, CZ = 2.7;
+  if (chat) { s3SetF(K, S, 'cafetable', CX, CZ, Math.PI / 2, { top: '#e9e4d8' }); s3SetF(K, S, 'laptop', CX + .12, CZ - .14, Math.PI / 2, { y: .77 }); }
   sh.done();
   const ctr = P('counter', [-2.2, B + 3.1], Math.PI, { aliases: ['barista', 'order', 'coffee', 'register', 'cashier', 'espresso'], view: .2,
     spots: { keeper: { p: [-2.2, B + 1.2], face: 0 }, front: { p: [-2.2, B + 3.0], face: Math.PI }, counter: { p: [-2.2, B + 2.0], y: 1.06 } } });
-  stand(ctr, [[-1.4, B + 3.7, Math.PI - .4], [-.8, B + 4.4, Math.PI - .5], [-.4, B + 5.1, Math.PI - .5], [1, 3.6, Math.PI], [-4.8, 3.6, 2.4]]);
+  stand(ctr, [[-1.4, B + 3.7, Math.PI - .4], [-.8, B + 4.4, Math.PI - .5], [-.4, B + 5.1, Math.PI - .5], [chat ? 2.8 : 1, 3.6, Math.PI], [-4.8, 3.6, 2.4]]);
   P('table', [2.8, .6], Math.PI, { aliases: ['tables', 'seat', 'sit', 'laptop'], r: 3 });
   P('window seat', [L + 1.6, .8], -Math.PI / 2, { aliases: ['window', 'stools', 'bar'], view: .9 });
   P('menu', [-3, B + 3.4], Math.PI, { aliases: ['menuboard', 'prices'] });
-  if (chat) P('coffee chat', [L + 2.2, 3.2], Math.PI, { aliases: ['coffeechat', 'chat', 'meeting', 'corner', 'mentor', 'networking'], r: 2.2, view: .7 });
+  if (chat) P('coffee chat', [CX - .95, CZ], Math.PI / 2, { aliases: ['coffeechat', 'chat', 'meeting', 'corner', 'mentor', 'networking'], r: 2.2, view: Math.PI,
+    spots: { across: { p: [CX + .95, CZ], face: -Math.PI / 2 } } });
   return { home: [0, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2.5, 3.5], zs: [.35, .55], y: 0 } };
 };
 S3SET_BUILD.bedroom_5am = (K, set) => {
@@ -5593,8 +5597,8 @@ S3SET_BUILD.boardroom = (K, set) => {
   s3SetF(K, S, 'plant', R - .6, B + .6); s3SetF(K, S, 'plant', R - .6, F - .6); K.sign(sh.walls.right.g, txt('sign', 'NORTHSTAR HOLDINGS', 22), 3.6, .45, 0, 2.6, .04, { bg: '#e9e4d8', fg: '#2b3a4e', size: .6 });
   sh.done();
   P('table', [0, 3.9], Math.PI, { aliases: ['boardroom', 'meeting', 'board', 'everyone', 'center', 'investors'], r: 3.8, view: 0 });
-  P('head of the table', [0, -2.8], 0, { aliases: ['head', 'ceo', 'chair', 'boss'], view: Math.PI - .3 });
-  P('screen', [0, B + 1.6], Math.PI, { aliases: ['presentation', 'chart', 'slides', 'tv', 'pitch'], view: .15 });
+  P('head of the table', [0, -3.15], 0, { aliases: ['head', 'ceo', 'chair', 'boss'], view: Math.PI - .3 });
+  P('screen', [2.3, B + 1.15], -.45, { aliases: ['presentation', 'chart', 'slides', 'tv', 'pitch'], view: -.5 });
   P('window', [L + 1.2, 0], -Math.PI / 2, { aliases: ['windows', 'skyline', 'view', 'city'], view: .9 });
   return { home: [2.2, 3.6], yaw: Math.PI };
 };
@@ -5804,7 +5808,7 @@ S3SET_BUILD.parking = (K, set) => {
   const ent = P('store', [0, -15.2], Math.PI, { aliases: ['entrance', 'shop', 'megamart', 'doors', 'mall'], view: 0, r: 5 });
   stand(ent, [[1.6, -15, Math.PI], [-1.4, -14.8, Math.PI], [3, -13.8, Math.PI], [-6, -15.6, 0], [6, -15.4, 0], [8.8, 2.6, Math.PI], [-12, 1.5, 1], [12, -5.6, -1.4]]);
   P('barrier', [23.6, 15], Math.PI / 2, { aliases: ['booth', 'gate', 'exit', 'ticket', 'arm'], view: .5 });
-  P('cart corral', [8, 3.2], Math.PI, { aliases: ['carts', 'trolleys', 'cart'], view: 0 });
+  P('cart corral', [8, 5.7], Math.PI, { aliases: ['carts', 'trolleys', 'cart'], view: 0 });
   return { home: [3, 2.4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-8, 8], zs: [1.6, 2.0] } };
 };
 S3SET_BUILD.beach = (K, set) => {
@@ -6152,9 +6156,9 @@ S3SET_BUILD.house_party = (K, set) => {
   P('porch', [2.4, -6.7], 0, { aliases: ['frontporch', 'steps', 'house', 'frat', 'fratHouse', 'columns'], view: 0, r: 3, y: .5 });
   P('door', [0, -7.5], 0, { aliases: ['frontdoor', 'entrance', 'inside'], view: 0, r: 2, y: .5 });
   P('lawn edge', [5.8, 3.6], -2.2, { aliases: ['lawnedge', 'edge', 'lawn', 'yard', 'grass', 'outside', 'side'], view: -.6, r: 3 });
-  P('drinks', [-5.0, -.6], Math.PI + .3, { aliases: ['table', 'cups', 'drinkstable', 'beerpong', 'cooler'], view: -.3, r: 2 });
+  P('drinks', [-5.0, -.2], Math.PI + .3, { aliases: ['table', 'cups', 'drinkstable', 'beerpong', 'cooler'], view: -.3, r: 2 });
   // dancers face the booth: rings on the floor, a corridor kept clear in front of the decks
-  const spots = []; for (let k = 0; k < 26; k++) { const ring = k < 9 ? 1 : k < 18 ? 2 : 3, a = ((k % 9) / 9 - .5) * (ring === 1 ? 2.2 : 2.6) + (ring === 2 ? .17 : 0), d = 1.1 + ring * 1.05; const px = Math.sin(a) * d * 1.25, pz = bz + 1.2 + Math.cos(a) * d; if (Math.abs(px) < .7 && pz < bz + 2.6) continue; spots.push([px, pz, Math.atan2(-px, bz - pz)]); }
+  const spots = []; for (let k = 0; k < 26; k++) { const ring = k < 9 ? 1 : k < 18 ? 2 : 3, a = ((k % 9) / 9 - .5) * (ring === 1 ? 2.2 : 2.6) + (ring === 2 ? .17 : 0), d = 1.1 + ring * 1.05; const px = Math.sin(a) * d * 1.25, pz = bz + 1.2 + Math.cos(a) * d; if (Math.abs(px) < .7 && pz < bz + 2.6) continue; if (px < -4.1 && pz > -2.4 && pz < -.4) continue; spots.push([px, pz, Math.atan2(-px, bz - pz)]); }   // (none inside the drinks table)
   stand(floor, spots);
   return { home: [0, 2.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6.5, 6.5], zs: [5.2, 5.6] } };
 };
@@ -6262,6 +6266,7 @@ const S3_VERBS = {
   spray: 'spray sprays spraying hose hoses blast blasts cannon',
   pile: 'pile piles heap heaps',
   group_photo: 'groupphoto teamphoto photo photos picture',
+  pose_row: 'poserow posearow lineup lineupforcamera standinarow',
   palms: 'palms openpalms openhands explainhands',   // duo (S-DUO): open-palm explaining beat
   count_fingers: 'countfingers countonfingers fingercount tally',
   // party / handoff kit (B-BAG): a real hand-over, a DJ at the decks, a paper bag opened (a soft puff), everyone holding still
@@ -6289,7 +6294,7 @@ const S3_DUR = { wave: 1.8, point: 1.6, show: 1.8, shrug: 1.3, jump: .95, fall: 
   eat: 2, drink: 2, phone: 2.6, read: 2.6, type: 3, stretch: 2.2, bow: 1.4, crouch: 1.6, stomp: 1.2, panic: 1.8, spin: 1.0, dance: 3, react: 1.8, sticker: 1.4, bubble: 2.2, wag: 1.2, look: 2.2, idle: 1,
   flex: 2.2, lift: 2.6, curl: 2.6, bench: 3, laptop: 3, present: 2.8, pitch: 2.6, handshake: 1.6, high_five: 1.1, fist_bump: 1.1, count_money: 2.4, throw_money: 2.6, check_watch: 1.5, sip: 1.3,
   take_call: 2.6, record: 2.8, selfie: 2.6, slam: 1.1, mic_drop: 1.8, kneel: 2, pray: 2.4, meditate: 3, cold_plunge: 2.4, alarm: 1.4, double_facepalm: 1.8, point_at_camera: 1.6, freeze_frame: 1.6,
-  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, dust: .1, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
+  palms: 2.2, count_fingers: 2.8, give: 2.2, dj: 6, open_bag: 1.6, still: 2, sniff: .9, sneeze: 1.6, dust: .1, slowmo: 1.8, letterbox: 3, spray: 3, group_photo: 3, pose_row: 3, chat: 2.6, wipe: 2.6, admire: 2, fidget: 2.4, hips: 2.4, shiver: 2, drive: 1, wake_up: 2.2 };
 
 // ---------- chains: consecutive scene3d scenes share one world ----------
 function s3Chains() {
@@ -6352,14 +6357,6 @@ function s3World(chain) {
     // night interiors: cool moonlight through the window, warm lamp-lit room (cozy, not grey-blue)
     if (tod.stars) { hemi.color.set('#9a8fb8'); hemi.groundColor.set('#4a3a3a'); hemi.intensity = .85; key.intensity = .55; } }
   if (weather === 'rain' || weather === 'snow') Wd.weather = s3Weather(Wd, weather);
-  // props placed in the world
-  chain.scenes.forEach(s => asArr(s.spec.visual.props).forEach((p, i) => {
-    if (typeof p === 'string') p = { kind: p };
-    if (!p || typeof p !== 'object') return;
-    const at = s3Target(Wd, p.at ?? p.to ?? p.place, null, 0) || { p: [Wd.home[0] + 1.5 + i, Wd.home[1]] };
-    const g = s3Furn(K, sc, s3n(p.kind || p.type || p.item || 'box'), at.p[0] + s3num(p.dx, 0), at.p[1] + s3num(p.dz, 0), s3num(p.rot ?? p.ry, 0) * D2R, { text: p.text, color: p.color, y: s3num(p.y, at.y || 0) + Wd.groundY(at.p[0], at.p[1]) });
-    if (p.scale) g.scale.setScalar(s3num(p.scale, 1));
-  }));
   // cast (definitions persist across chains by name: the look does; where someone stands belongs to its own set, so an
   // "at": "street" from a town chain never reaches a cafe)
   const defs = new Map();
@@ -6367,6 +6364,17 @@ function s3World(chain) {
   defs.forEach((d, k) => S3.cast.set(k, d));
   let ci = 0;
   defs.forEach(d => { s3AddChar(Wd, d, false, ci++); });
+  // props placed in the world (after the cast: a prop "at" a character stands beside them, on their right, not inside them)
+  chain.scenes.forEach(s => asArr(s.spec.visual.props).forEach((p, i) => {
+    if (typeof p === 'string') p = { kind: p };
+    if (!p || typeof p !== 'object') return;
+    const at = s3Target(Wd, p.at ?? p.to ?? p.place, null, 0) || { p: [Wd.home[0] + 1.5 + i, Wd.home[1]] };
+    let ox = 0, oz = 0;
+    if (at.c && p.dx == null && p.dz == null) { const f = at.face ?? 0; ox = Math.cos(f) * -1.1 + Math.sin(f) * .3; oz = -Math.sin(f) * -1.1 + Math.cos(f) * .3; }
+    const x = at.p[0] + s3num(p.dx, 0) + ox, z = at.p[1] + s3num(p.dz, 0) + oz;
+    const g = s3Furn(K, sc, s3n(p.kind || p.type || p.item || 'box'), x, z, s3num(p.rot ?? p.ry, 0) * D2R, { text: p.text, color: p.color, y: s3num(p.y, at.c ? 0 : (at.y || 0)) + Wd.groundY(x, z) });
+    if (p.scale) g.scale.setScalar(s3num(p.scale, 1));
+  }));
   Wd.hero = Wd.chars.find(c => /hero|main|me|narrator|protagonist/.test(s3n(c.def.role))) || Wd.chars[0] || null;
   const crowdV = chain.scenes.map(s => s.spec.visual.crowd).find(x => x);
   s3Crowd(Wd, crowdV);
@@ -6394,9 +6402,14 @@ function s3AddChar(Wd, d, extra, idx) {
   // never spawn inside someone: "at: <person>" (or a spot already taken) stands beside them, facing them
   if (p && kind !== 'sidekick' && !extra) {
     const busy = (x, z) => Wd.chars.some(o => !o.extra && o.kind !== 'sidekick' && Math.hypot(o.x0 - x, o.z0 - z) < .7) || (Wd.solids || []).some(b => x > b.min.x - .25 && x < b.max.x + .25 && z > b.min.z - .25 && z < b.max.z + .25 && b.max.y > .5);
-    if ((tg && tg.c) || busy(p[0], p[1])) {
+    // a place with an "across" spot (a two-person table) that is already taken seats the newcomer across from them
+    // (also "at: <person>" when that person stands at such a place)
+    const tpl = tg && (tg.place || (tg.c && tg.c.def && (tg.c.def.at ?? tg.c.def.place) != null && (s3Target(Wd, tg.c.def.at ?? tg.c.def.place, tg.c, 0) || {}).place));
+    const acr = tpl && tpl.spots && tpl.spots.across;
+    if (acr && Math.hypot(tpl.p[0] - p[0], tpl.p[1] - p[1]) < .7 && busy(p[0], p[1]) && !busy(acr.p[0], acr.p[1])) { p = acr.p.slice(); yaw = acr.face ?? yaw; }
+    else if ((tg && tg.c) || busy(p[0], p[1])) {
       const cx = p[0], cz = p[1], f = tg && tg.c ? (tg.face ?? 0) : (yaw ?? Wd.homeYaw ?? 0);
-      for (const r of [.95, 1.3]) { let hit = false; for (const da of [70, -70, 120, -120, 35, -35, 180]) { const a = f + da * D2R, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r; if (!busy(x, z)) { p = [x, z]; if (tg && tg.c) yaw = Math.atan2(cx - x, cz - z); hit = true; break; } } if (hit) break; }
+      for (const r of [S3_TALK_DIST - .1, 1.3]) { let hit = false; for (const da of [70, -70, 120, -120, 35, -35, 180]) { const a = f + da * D2R, x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r; if (!busy(x, z)) { p = [x, z]; if (tg && tg.c) { yaw = Math.atan2(cx - x, cz - z); const ta = tg.c.def.at ?? tg.c.def.place, placed = ta != null && !Wd.byName.get(s3n(ta)); if (!placed && tg.c.def.facing == null && tg.c.def.face == null && tg.c.kind === 'person') tg.c.yaw0 = Math.atan2(x - cx, z - cz); } hit = true; break; } } if (hit) break; }
     }
   }
   if (!p) { const k = extra ? 0 : idx; p = [Wd.home[0] + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 1.25, Wd.home[1] + (k ? .3 : 0)]; }
@@ -6435,6 +6448,16 @@ function s3Target(Wd, x, self, t) {
 }
 
 // ---------- crowd: extras with their own place activities; a rule they all obey; one exception ----------
+// head-slot items that are hats: drawn with the cast kit's hat meshes (s3Hat), never a stand-in prop box
+const S3_HAT_STYLES = new Set(['party', 'cap', 'baseball', 'snapback', 'backwards', 'beanie', 'peaked', 'police', 'flatcap', 'newsboy', 'fedora', 'trilby', 'headband', 'sweatband', 'visor', 'tophat', 'chef', 'hardhat', 'beret', 'crown', 'bucket', 'fishing', 'cowboy', 'sunhat', 'helmet']);
+function s3HatStyle(x) {
+  const k = s3n(x); if (!k) return null;
+  if (S3_HAT_STYLES.has(k)) return k;
+  const m = k.replace(/hats?$/, ''); if (S3_HAT_STYLES.has(m)) return m;
+  if (/party|birthday|cone/.test(k)) return 'party';
+  if (/^(a)?hats?$/.test(k)) return 'party';
+  return null;
+}
 function s3Rule(r) {
   const out = { gait: null, carry: null, wear: null, loop: null, expr: null, text: '' };
   asArr(r).forEach(x => {
@@ -6451,7 +6474,7 @@ function s3Rule(r) {
   function apply(v, it, raw) {
     if (v === 'backwards' || v === 'hop' || v === 'run' || v === 'sneak') out.gait = v;
     else if (v === 'carry' || v === 'show') out.carry = it ? s3PropKind(it) : 'box';
-    else if (v === 'wear') out.wear = it ? s3n(it) : 'party';
+    else if (v === 'wear') out.wear = (typeof raw === 'string' && String(raw).toLowerCase().split(/[^a-z]+/).map(s3HatStyle).find(Boolean)) || (it ? (s3HatStyle(it) || s3n(it)) : 'party');
     else if (v && !['walk', 'look', 'turn', 'react', 'idle'].includes(v)) out.loop = v;
     else if (!v && it) out.carry = s3PropKind(it);
     if (v === 'react' && raw) out.expr = s3Expr(raw) || out.expr;
@@ -6468,7 +6491,7 @@ function s3Crowd(Wd, cv) {
   n = clamp(Math.round(n), 0, 48);
   const R = rule ? s3Rule(rule) : null; Wd.rule = R; Wd.ruleExcept = except;
   const pal = Wd.pal, extras = [];
-  const mkExtra = i => { const c = s3AddChar(Wd, { name: `extra${i}`, look_seed: `x${Wd.seed}-${i}`, kind: 'person', hat: r() < .22 ? pick2(['cap', 'beanie', 'bucket', 'beret', 'sunhat'], i) : null, accessory: r() < .2 ? [pick2(['glasses', 'scarf', 'backpack', 'tie'], i)] : [] }, true, i); extras.push(c); return c; };
+  const mkExtra = i => { const c = s3AddChar(Wd, { name: `extra${i}`, look_seed: `x${Wd.seed}-${i}`, kind: 'person', hat: (r() < .22 && !(R && R.wear)) ? pick2(['cap', 'beanie', 'bucket', 'beret', 'sunhat'], i) : null, accessory: r() < .2 ? [pick2(['glasses', 'scarf', 'backpack', 'tie'], i)] : [] }, true, i); extras.push(c); return c; };
   if (Wd.kind === 'town' && n) {
     // places with their own people: queue at shops, waiting at the bus stop, chatting at the plaza, benches
     const spots = [];
@@ -6655,7 +6678,7 @@ function s3Compile(Wd) {
     const v = verb || 'gesture';
     if (v === 'sticker' || (v === 'bubble' && !a.who)) { Wd.stickers.push({ t0: a.t0 ?? a.def, dur: s3num(a.dur, v === 'bubble' ? 2.2 : 1.5), text: String(a.text ?? a.to ?? a.item ?? '!'), who: a.who ? s3WhoList(Wd, a.who, null)[0] : null, style: s3n(a.style || (a.who ? 'pop' : /later|hour|minute|day|week|year|ago|meanwhile/i.test(String(a.text)) ? 'card' : 'pop')), color: a.color, tone: a.tone != null ? s3DuoTone(a.tone, a.text) : undefined }); return; }
     let whos = s3WhoList(Wd, a.who, Wd.hero);
-    if (['group_photo', 'freeze_frame', 'letterbox', 'mission_start', 'slowmo'].includes(v)) whos = whos.filter(c => !c.extra).slice(0, 1).concat(whos.length && whos.every(c => c.extra) ? whos.slice(0, 1) : []).slice(0, 1);   // world-level beats run once
+    if (['group_photo', 'pose_row', 'freeze_frame', 'letterbox', 'mission_start', 'slowmo'].includes(v)) whos = whos.filter(c => !c.extra).slice(0, 1).concat(whos.length && whos.every(c => c.extra) ? whos.slice(0, 1) : []).slice(0, 1);   // world-level beats run once
     whos.forEach((c, wi) => {
       const k = c.name + '|' + a.sk;
       let t0 = a.t0 ?? Math.max(a.def, busy.get(k) ?? -1e9);
@@ -6678,6 +6701,7 @@ function s3Compile(Wd) {
 }
 function s3LastMoveEnd(c) { return c.moves.length ? c.moves[c.moves.length - 1].t0 + c.moves[c.moves.length - 1].T : -1e9; }
 function s3PostAt(c, t) { let p = null; for (const k of c.post) { if (k.t > t) break; p = k; } return p; }
+const S3_TALK_DIST = 1.05;   // metres between two people talking (walk "to" / "at" a person stops here)
 function s3Move(Wd, c, a, t0, verb, tg) {
   t0 = Math.max(t0, s3LastMoveEnd(c));
   const pst = s3PostAt(c, t0); if (pst && pst.kind !== 'stand') { c.post.push({ t: t0, kind: 'stand', d: .5 }); t0 += .5; }
@@ -6690,8 +6714,8 @@ function s3Move(Wd, c, a, t0, verb, tg) {
       // stop beside the target on the approach side, but never inside someone already standing there (swing round the target)
       const dx = q.x - p[0], dz = q.z - p[1], L = Math.hypot(dx, dz) || 1, a0 = Math.atan2(dx / L, dz / L), cx = p[0], cz = p[1];
       const taken = (x, z) => Wd.chars.some(o => o !== c && o !== tg.c && !o.extra && o.kind !== 'sidekick' && (() => { const r = s3PosAt(o, t0); return Math.hypot(r.x - x, r.z - z) < .75; })());
-      p = [cx + Math.sin(a0) * 1.05, cz + Math.cos(a0) * 1.05];
-      if (taken(p[0], p[1])) for (const da of [45, -45, 90, -90, 135, -135]) { const a1 = a0 + da * D2R, x = cx + Math.sin(a1) * 1.05, z = cz + Math.cos(a1) * 1.05; if (!taken(x, z)) { p = [x, z]; break; } }
+      p = [cx + Math.sin(a0) * S3_TALK_DIST, cz + Math.cos(a0) * S3_TALK_DIST];
+      if (taken(p[0], p[1])) for (const da of [45, -45, 90, -90, 135, -135]) { const a1 = a0 + da * D2R, x = cx + Math.sin(a1) * S3_TALK_DIST, z = cz + Math.cos(a1) * S3_TALK_DIST; if (!taken(x, z)) { p = [x, z]; break; } }
     }
     else if (tg.place) { const n = (tg.place.n = (tg.place.n || 0) + 1) - 1; if (n) { const a2 = n * 2.1; p = [p[0] + Math.sin(a2) * .9 * Math.ceil(n / 2), p[1] + Math.cos(a2) * .5]; } }
     pts.push(p);
@@ -6711,13 +6735,19 @@ function s3Move(Wd, c, a, t0, verb, tg) {
   c.moves.push(m);
   const end = t0 + m.T;
   let fy = s3CurveYaw(cv, cv.len - .01) + (m.dir < 0 ? Math.PI : 0);
-  if (tg && tg.c) fy = Math.atan2(tg.p[0] - pts[pts.length - 1][0], tg.p[1] - pts[pts.length - 1][1]);
+  if (tg && tg.c) { fy = Math.atan2(tg.p[0] - pts[pts.length - 1][0], tg.p[1] - pts[pts.length - 1][1]);
+    // the one walked up to turns to the newcomer: a conversation, two people facing each other
+    const o = tg.c, ps = s3PostAt(o, end); if (o.kind === 'person' && !o.extra && !(ps && ps.kind !== 'stand')) o.yawK.push({ t: end - .2, yaw: fy + Math.PI, d: .45 }); }
   else if (tg && tg.place && tg.face != null && !/street|crosswalk/.test(tg.place.kind)) fy = tg.face;
   c.yawK.push({ t: end - .02, yaw: s3CurveYaw(cv, cv.len - .01) + (m.dir < 0 ? Math.PI : 0), d: 0 });
   if (Math.abs(wrapA(fy - c.yawK[c.yawK.length - 1].yaw)) > .05) c.yawK.push({ t: end, yaw: fy, d: .45 });
   return end;
 }
-function s3Face(c, t0, tg) { if (!tg) return; const q = s3PosAt(c, t0); if (Math.hypot(tg.p[0] - q.x, tg.p[1] - q.z) < .2) return; const y = Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z); if (Math.abs(wrapA(y - q.yaw)) > .5) c.yawK.push({ t: t0, yaw: y, d: .4 }); }
+function s3Face(c, t0, tg) {
+  if (!tg) return;
+  // "to camera" (show it to us, wave at us): the body turns to the lens while it plays (a seated body only turns its head)
+  if (tg.camera) { const ps0 = s3PostAt(c, t0); c.looks.push({ t0, t1: t0 + 3.6, camera: true, body: !(ps0 && (ps0.kind === 'sit' || ps0.kind === 'lie')) }); return; }
+  const q = s3PosAt(c, t0); if (Math.hypot(tg.p[0] - q.x, tg.p[1] - q.z) < .2) return; const y = Math.atan2(tg.p[0] - q.x, tg.p[1] - q.z); if (Math.abs(wrapA(y - q.yaw)) > .5) c.yawK.push({ t: t0, yaw: y, d: .4 }); }
 function s3Apply(Wd, c, verb, a, t0) {
   const tg = a.to != null && verb !== 'react' ? s3Target(Wd, a.to, c, t0) : null;
   const dur = s3num(a.dur, S3_DUR[verb] ?? 1.6);
@@ -6725,10 +6755,19 @@ function s3Apply(Wd, c, verb, a, t0) {
   const expr = a.expr ? s3Expr(a.expr) : null;
   if (expr && verb !== 'react') c.expr.push({ t: t0, name: expr, d: dur + .4 });
   s3dEvent(Wd, c, verb, t0);
+  // an action "with" an item (eat the banana, count the cash, run with the baguette) puts it in hand if it is not there yet
+  if (a.item && c.kind === 'person' && !['show', 'carry', 'give', 'take', 'wear', 'pile', 'spray', 'drop', 'throw', 'pick_up', 'pickup', 'laptop', 'count_money', 'take_call', 'selfie', 'phone'].includes(verb)) {
+    const it = s3PropKind(a.item), cur = c.props.filter(p => p.t <= t0 + 1e-3 && p.slot !== 'head').pop();
+    if (it && (!cur || cur.item !== it)) c.props.push({ t: t0, slot: S3_TWO_HANDED.has(it) ? 'both' : 'R', item: it });
+  }
   if (a.slowmo != null && a.slowmo !== false && !Wd.loopP) { const k = clamp(typeof a.slowmo === 'number' ? a.slowmo : .35, .1, .9); Wd.warps.push({ a: t0 - .15, b: t0 - .15 + Math.min(3.2, (dur + .3) / k), k }); }
   switch (verb) {
     case 'walk': case 'run': case 'sneak': case 'backwards': case 'hop': case 'fly': {
       if (verb === 'walk' && a._str && tg == null && a.to) return t0;
+      // "arrive": cut on action. A long way to a new place inside one set is not walked in full on screen: at the cut the
+      // character is already on the way (a jump hidden by the cut) and walks the last `arrive` metres in the new shot
+      if (a.arrive != null && tg) { const ts = Math.max(t0, s3LastMoveEnd(c)), q = s3PosAt(c, ts), dx = tg.p[0] - q.x, dz = tg.p[1] - q.z, L = Math.hypot(dx, dz), keep = clamp(s3num(a.arrive, 2.2), .8, 6);
+        if (L > keep + 1) { const k = (L - keep) / L; c.moves.push({ t0: ts - .03, cv: s3Curve([[q.x, q.z], [q.x + dx * k, q.z + dz * k]], 0), v: 1e3, ta: .001, T: .021, gait: 'walk', dir: 1, C: 1, tp: true }); } }
       const end = s3Move(Wd, c, a, t0, verb, tg || (a.to == null ? null : null));
       if (a.text) Wd.stickers.push({ t0, dur: 1.6, text: String(a.text), who: c, style: 'bubble' });
       return end;
@@ -6762,7 +6801,7 @@ function s3Apply(Wd, c, verb, a, t0) {
       return t0 + .4;
     }
     case 'drop': c.props.push({ t: t0, slot: 'R', item: null }); c.props.push({ t: t0, slot: 'both', item: null }); return t0 + .4;
-    case 'wear': c.props.push({ t: t0, slot: 'head', item: s3n(a.item || a.to || 'party') }); return t0 + .4;
+    case 'wear': c.props.push({ t: t0, slot: 'head', item: s3HatStyle(a.item || a.to || 'party') || s3n(a.item || a.to) }); return t0 + .4;
     case 'react': { const e = expr || s3Expr(a.do) || s3Expr(a.to) || 'surprised'; c.expr.push({ t: t0, name: e, d: a.dur === 0 ? 1e9 : (a.dur != null ? dur : 1e9) }); if (/shock|surprised|panic/.test(e)) L('flinch', { t1: t0 + .6 }); return t0 + .3; }
     case 'talk': { s3Face(c, t0, tg); const t1 = a.dur != null ? t0 + dur : Math.max(t0 + 1.2, (a.shotEnd ?? t0 + dur) - .1); c.layers.push({ t0, t1, kind: 'talk', tg }); if (a.text) Wd.stickers.push({ t0, dur: Math.min(t1 - t0, 3), text: String(a.text), who: c, style: 'bubble' }); return t1; }
     case 'bubble': Wd.stickers.push({ t0, dur, text: String(a.text ?? a.to ?? '...'), who: c, style: 'bubble' }); c.layers.push({ t0, t1: t0 + dur, kind: 'talk' }); return t0 + dur;
@@ -6931,8 +6970,11 @@ function s3dApply(Wd, c, verb, a, t0, tg, dur, L) {
     case 'mission_start': Wd.flyins.push(t0); Wd.boxes.push({ a: t0, b: t0 + 1.6 }); return t0;
     case 'drive': case 'get_in': case 'get_out': return s3dDrive(Wd, c, verb, a, t0, tg, dur);
     case 'spray': return s3dSpray(Wd, c, a, t0, tg, a.dur != null ? dur : 3);
-    case 'pile': { const at = tg ? (tg.c ? { p: [0, 0], c: tg.c } : { p: tg.p.slice() }) : (() => { const q = s3PosAt(c, t0); return { p: [q.x + Math.sin(q.yaw) * 1.5, q.z + Math.cos(q.yaw) * 1.5] }; })(); s3dPile(Wd, at, { what: a.what || a.item, size: a.size, t0: a.instant || a.dur === 0 ? -1e9 : t0, dur: a.dur != null ? dur : 2.5, name: a.name }); return t0; }
+    case 'pile': { const stk = a.stack === true || /stack|neat|tower/.test(s3n(a.arrange || a.style || a.shape || ''));
+      const front = o => { const q = s3PosAt(o, t0); return { p: [q.x + Math.sin(q.yaw) * .85 + Math.cos(q.yaw) * .35, q.z + Math.cos(q.yaw) * .85 - Math.sin(q.yaw) * .35] }; };   // a stack stands in front of them, not on them
+      const at = tg ? (tg.c ? (stk ? front(tg.c) : { p: [0, 0], c: tg.c }) : { p: tg.p.slice() }) : stk ? front(c) : (() => { const q = s3PosAt(c, t0); return { p: [q.x + Math.sin(q.yaw) * 1.5, q.z + Math.cos(q.yaw) * 1.5] }; })(); s3dPile(Wd, at, { what: a.what || a.item, size: a.size, t0: a.instant || a.dur === 0 ? -1e9 : t0, dur: a.dur != null ? dur : 2.5, name: a.name, stack: stk, count: a.count }); return t0; }
     case 'group_photo': return s3dGroupPhoto(Wd, a, t0, tg, a.dur != null ? dur : 3);
+    case 'pose_row': return s3dGroupPhoto(Wd, { ...a, row: true, extras: a.extras ?? 0 }, t0, tg, a.dur != null ? dur : 3);
     case 'give': return s3dGive(Wd, c, a, t0, tg, dur);
     case 'dj': { const t1 = a.dur === 0 || a.dur === 'loop' ? 1e9 : t0 + dur; c.layers.push({ t0, t1, kind: 'dj', pre: a.t0 != null && t0 <= Wd.chain.scenes[0].a + .05 }); if (!c.expr.some(e => e.t <= t0 && e.t + e.d > t0)) c.expr.push({ t: t0, name: 'happy', d: Math.min(t1 - t0, 1e6) }); return Math.min(t1, t0 + 1.5); }
     case 'open_bag': { const h = s3Held(c, t0); if (h.R !== 'bag') c.props.push({ t: t0 - .01, slot: 'R', item: 'bag' }); (c.bagOpen = c.bagOpen || []).push({ a: t0 + .25, b: t0 + dur + 1e-3 }); (c.puffs = c.puffs || []).push({ t0: t0 + .35, n: s3num(a.puffs ?? a.n, 4), big: a.big ? 1 : 0 }); return lay('open_bag'); }
@@ -7143,7 +7185,7 @@ function s3dMotionReport(opt = {}) {
       }
       const len = b - a;
       out.push({ scene: s.i, shot: k, t0: +a.toFixed(2), len: +len.toFixed(2), type: sh.type, move: sh.move, subject: sh.subs.map(x => x.c ? x.c.name : x.place ? x.place.name : 'point').join('+'),
-        cameraStill: +camStill.toFixed(2), bodyStill: +bodyStill.toFixed(2), dead: +dead.toFixed(2), static: dead > Math.max(.8, len * .5),
+        cameraStill: +camStill.toFixed(2), bodyStill: +bodyStill.toFixed(2), dead: +dead.toFixed(2), static: !sh.still && dead > Math.max(.8, len * .5), ...(sh.still ? { still: true } : {}),
         ...(sh._guard ? { subjectVisible: sh._guard.subjectVisible, faceAngle: sh._guard.faceAngle, occluded: sh._guard.occluded, fallback: sh._guard.fallback, headFrac: sh._guard.headFrac, tooSmall: sh._guard.tooSmall, offCentre: sh._guard.offCentre, wallOnLens: sh._guard.wallOnLens } : {}) });
     }));
   });
@@ -7202,9 +7244,14 @@ function s3dFrameReport(opt = {}) {
       const fillReq = /^(close|medium|address|over_shoulder)$/.test(sh.type);
       const named = Wd.chars.filter(c => !c.extra && !c.crosser && (c.kind === 'person' || c.kind === 'sidekick' || subj.includes(c)));
       const rec = new Map(), us = opt.samples || [.15, .5, .85];
+      let camIn = 0, subjSeen = 0, camWhere = null;
       us.forEach(u => {
         const t = a + (b - a) * u, tw = Wd.warp ? Wd.warp(t) : t, cp = (camAt && camAt(t)) || s3CamPose(Wd, sh, t, aspect);
         cam.fov = cp.fov; cam.aspect = aspect; cam.position.copy(cp.pos); cam.up.set(0, 1, 0); cam.lookAt(cp.tgt); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+        const ci = s3dCamInside(Wd, cp.pos, cp.tgt); if (ci) { camIn++; camWhere = camWhere || ci; }
+        // the shot's subject on screen: a named subject's head inside the picture, or a subject place's centre in front of the lens
+        if (sh.subs.some(x => { if (x.c) { if (s3dGone(x.c, tw)) return false; const hb = s3dHeadBox(Wd, x.c, tw, cam, V); return !hb.behind && hb.x1 > -1 && hb.x0 < 1 && hb.y1 > -1 && hb.y0 < 1; }
+          const p = x.place ? x.place.p : x.pt; if (!p) return false; V.set(p[0], Wd.groundY(p[0], p[1]) + 1, p[1]).project(cam); return V.z < 1 && Math.abs(V.x) < 1 && Math.abs(V.y) < 1; })) subjSeen++;
         const seen = [];
         named.forEach(c => {
           if (s3dGone(c, tw)) return;
@@ -7212,7 +7259,7 @@ function s3dFrameReport(opt = {}) {
           const inFrame = !hb.behind && hb.x1 > -1 && hb.x0 < 1 && hb.y1 > -1 && hb.y0 < 1;
           if (!isSub && !inFrame) return;
           const r = rec.get(c) || { name: c.name, subject: isSub, nearShoulder: c === near, speaking: false, samples: 0, inSafe: true, clipped: false, shoulderCut: false, covered: 0, facing: 0, speakFacing: null, fill: 1, head: null };
-          r.samples++;
+          r.samples++; if (inFrame) r.seenN = (r.seenN || 0) + 1;
           const inSafe = !hb.behind && hb.x0 >= sn.x0 && hb.x1 <= sn.x1 && hb.y0 >= sn.y0 && hb.y1 <= sn.y1;
           if (!inSafe) r.inSafe = false;
           if (inFrame && (hb.x0 < -1 || hb.x1 > 1 || hb.y0 < -1 || hb.y1 > 1)) r.clipped = true;
@@ -7237,20 +7284,36 @@ function s3dFrameReport(opt = {}) {
       chars.forEach(r => {
         if (r.subject && !r.nearShoulder && !r.inSafe && !/^(wide|iso|top_down|aftermath|insert)$/.test(sh.type)) problems.push(`head of ${r.name} outside the safe box`);
         if (r.clipped && !r.nearShoulder) problems.push(`head of ${r.name} cut by the frame edge`);
+        if (r.subject && !r.nearShoulder && !r.seenN && subj.length > 1) problems.push(`${r.name} (a subject) is out of the picture`);
         if (r.subject && !r.nearShoulder && r.covered > .4) problems.push(`face of ${r.name} ${Math.round(r.covered * 100)}% covered by someone nearer the lens`);
         if (r.shoulderCut && !r.nearShoulder && /^(medium|full|address)$/.test(sh.type) && subj.length > 1) problems.push(`shoulder of ${r.name} at the frame edge`);
         if (r.speaking && r.subject && !r.nearShoulder && !backOk && r.speakFacing > 60) problems.push(`${r.name} speaks ${r.speakFacing}° away from the lens`);
         if (r.speaking && !r.subject && !backOk && !/^(wide|aftermath)$/.test(sh.type) && r.speakFacing > 100) problems.push(`the back of ${r.name}'s head while ${r.name} speaks`);
       });
+      const cameraInside = camIn > 0, noSubject = sh.subs.length > 0 && subjSeen === 0;
+      if (cameraInside) problems.push('camera inside geometry: ' + camWhere);
+      if (noSubject) problems.push('no subject visible');
       const spkSub = chars.filter(r => r.subject && !r.nearShoulder && r.speaking);
       if (fillReq && spkSub.length && Math.max(...spkSub.map(r => r.fill)) < .35) problems.push(`speaker fills ${Math.round(Math.max(...spkSub.map(r => r.fill)) * 100)}% of the height`);
-      shots.push({ scene: s.i, shot: k, t0: +a.toFixed(2), t1: +b.toFixed(2), type: sh.type, move: sh.move, subjects: subj.map(c => c.name), fallback: !!sh._fb, solve: { zoom: +(sh.zoom || 1).toFixed(2), wider: sh._wideK ?? 1, higher: sh._elAdd ?? 0, az: sh._azOff == null ? null : Math.round(sh._azOff / D2R), fit: sh._fit ? { k: +sh._fit.k.toFixed(2), x: +sh._fit.x.toFixed(2), y: +sh._fit.y.toFixed(2), with: sh._fitInc } : null }, chars, ok: !problems.length, problems });
+      shots.push({ scene: s.i, shot: k, t0: +a.toFixed(2), t1: +b.toFixed(2), type: sh.type, move: sh.move, subjects: subj.map(c => c.name), fallback: !!sh._fb, solve: { zoom: +(sh.zoom || 1).toFixed(2), wider: sh._wideK ?? 1, higher: sh._elAdd ?? 0, az: sh._azOff == null ? null : Math.round(sh._azOff / D2R), fit: sh._fit ? { k: +sh._fit.k.toFixed(2), x: +sh._fit.x.toFixed(2), y: +sh._fit.y.toFixed(2), with: sh._fitInc } : null }, chars, cameraInside, noSubject, ok: !problems.length, problems });
     }));
   });
   out.bad = shots.filter(x => !x.ok).length;
   return out;
 }
 window.__s3FrameReport = opt => s3dFrameReport(opt || {});
+// set audit (tests): every place of every chain's set whose standing point lies inside a solid's footprint (a table, a
+// screen, a counter; margin m) -> [{set, place, p, solid}] ; places that are meant to be on a solid (none today) would be listed
+window.__s3PlaceAudit = (m = .2) => {
+  const out = [], P = new window.THREE.Vector3();
+  s3Chains().forEach(chain => { let Wd; try { Wd = s3World(chain); } catch (e) { out.push({ set: String(chain.scenes[0].spec.visual.set && chain.scenes[0].spec.visual.set.kind), error: e.message }); return; }
+    Wd.placeList.forEach(pl => { const pts = [pl.p].concat(pl.spots ? Object.values(pl.spots).flatMap(sp => Array.isArray(sp) ? sp.map(x => x.p) : sp && sp.p && sp.y == null ? [sp.p] : []) : []);
+      pts.forEach(p => { if (!p) return; P.set(p[0], 1, p[1]);
+        const b = Wd.solids.find(b => b.max.y > .45 && b.min.y < 1.6 && !s3dEncl(b, P) && p[0] > b.min.x - m && p[0] < b.max.x + m && p[1] > b.min.z - m && p[1] < b.max.z + m);
+        const b2 = b || Wd.solids.find(b => b.max.y > .45 && b.max.y < 2.6 && p[0] > b.min.x - m && p[0] < b.max.x + m && p[1] > b.min.z - m && p[1] < b.max.z + m && (b.max.x - b.min.x) < 8 && (b.max.z - b.min.z) < 8);
+        if (b2) out.push({ set: Wd.set.kind, place: pl.name, p: p.map(v => +v.toFixed(2)), solid: [[b2.min.x, b2.min.z], [b2.max.x, b2.max.z]].map(a => a.map(v => +v.toFixed(2))) }); }); }); });
+  return out;
+};
 
 // ---------- cutaway gags: spray streams, growing piles, group photos ----------
 const S3D_STUFF = {
@@ -7265,6 +7328,18 @@ function s3dPile(Wd, at, o) {
   const g = new T3.Group(); Wd.scene.add(g);
   const r = rng(s3hash('pile' + at.p.join(',') + o.what + (o.t0 || 0).toFixed(2)));
   const parts = [];
+  if (o.stack && !st.puddle) {   // a tall neat stack: `count` sheets (bills, cards, notes) squared up, in columns of 40, growing upward
+    const cnt = Math.round(clamp(s3num(o.count, 40), 3, 160)), th = st.flat ? .022 : .07, cols = Math.ceil(cnt / 40), sw = st.flat ? .34 : .22;
+    for (let i = 0; i < cnt; i++) { const ci = Math.floor(i / 40), li = i % 40, cx = (ci - (cols - 1) / 2) * (sw + .08), col = st.cols[i % st.cols.length];
+      const m = st.flat ? K.box(g, col, sw, th * .9, sw * .72, cx + (r() - .5) * .012, th * (li + .5), (r() - .5) * .012, { ry: (r() - .5) * .05, cast: li % 8 === 0 }) : K.box(g, col, sw, th * .9, sw, cx, th * (li + .5), 0, { cast: li % 4 === 0 });
+      parts.push({ m, lv: i / cnt, s: m.scale.clone() }); m.visible = false; }
+    const P = { g, at, t0: o.t0 ?? -1e9, dur: Math.max(.1, s3num(o.dur, 2.5)), c: at.c || null, size, stack: cnt };
+    Wd.anims.push(t => { const k = clamp((t - P.t0) / P.dur), base = P.c ? s3PosAt(P.c, Math.min(t, P.t0 + P.dur)) : { x: at.p[0], z: at.p[1] };
+      g.position.set(base.x, Wd.groundY(base.x, base.z), base.z); parts.forEach(pp => { pp.m.visible = k > pp.lv; }); });
+    if (o.name) { const pl = { name: String(o.name), kind: 'pile', p: at.p.slice(), face: 0, view: null, r: 1.6, spots: {}, aliases: [s3n(o.name), 'pile', 'stack'], y: 0 }; Wd.places[s3n(o.name)] = pl; Wd.placeList.push(pl); P.place = pl; }
+    (Wd.piles = Wd.piles || []).push(P);
+    return P;
+  }
   if (st.puddle) { const m = K.cyl(g, st.cols[0], size, .03, 0, .015, 0, 16, { cast: false }); parts.push({ m, lv: 0, s: 1, puddle: true }); }
   for (let i = 0; i < n; i++) {
     const lv = i / n, a = r() * TAU, d = size * Math.sqrt(r()) * (1 - lv * .55), h = size * .62 * (1 - (d / size) ** 2) * (.25 + lv * .85);
@@ -7326,7 +7401,7 @@ function s3dGroupPhoto(Wd, a, t0, tg, dur) {
   const fw = [Math.sin(f), Math.cos(f)], rt = [Math.cos(f), -Math.sin(f)];
   // named cast in the middle of the front rows, extras around
   mem.sort((x, y) => (x.extra ? 1 : 0) - (y.extra ? 1 : 0));
-  const per = 5, rows = []; mem.forEach((c, i) => { const r = Math.floor(i / per); (rows[r] = rows[r] || []).push(c); });
+  const per = a.row ? Math.max(1, Math.min(8, mem.length)) : 5, rows = []; mem.forEach((c, i) => { const r = Math.floor(i / per); (rows[r] = rows[r] || []).push(c); });
   let last = t0;
   rows.forEach((row, ri) => row.forEach((c, j) => {
     const k = j - (row.length - 1) / 2, x = ctr[0] + rt[0] * (k * .82 + (ri % 2) * .41) - fw[0] * ri * .75, z = ctr[1] + rt[1] * (k * .82 + (ri % 2) * .41) - fw[1] * ri * .75;
@@ -7342,7 +7417,7 @@ function s3dGroupPhoto(Wd, a, t0, tg, dur) {
   }));
   const tf = Math.max(t0 + dur, last + .8);
   mem.forEach(c => { const p = c._photo; if (p.row === 0 && rows.length > 1) c.layers.push({ t0: p.t + .2, t1: tf + 1.4, kind: 'kneel', biz: true }); c.layers.push({ t0: p.t + .3, t1: tf - .05, kind: 'fidget', pri: -1, biz: true }); if (c.rig.B && ((s3hash(c.name) % 3) === 0)) c.layers.push({ t0: tf - .6, t1: tf + 1.4, kind: 'cheer' }); c.expr.push({ t: tf - .8, name: 'happy', d: 2.4 }); c.looks.push({ t0: p.t + .3, t1: tf + 1.4, camera: true }); });
-  Wd.warps.push({ a: tf, b: tf + 1.3, k: 0 }); Wd.vfx.push({ kind: 'flash', a: tf, b: tf + 1.3 }, { kind: 'freeze', a: tf, b: tf + 1.3 });
+  if (!a.row) { Wd.warps.push({ a: tf, b: tf + 1.3, k: 0 }); Wd.vfx.push({ kind: 'flash', a: tf, b: tf + 1.3 }, { kind: 'freeze', a: tf, b: tf + 1.3 }); }
   (Wd.photos = Wd.photos || []).push({ a: t0, b: tf + 1.3, mem, f, ctr });
   if (a.banner || a.text) { const txt = String(a.banner || a.text).slice(0, 40); try { if (typeof s3Banner === 'function') s3Banner(Wd, { text: txt, p: [ctr[0] - fw[0] * (rows.length * .75 + .6), ctr[1] - fw[1] * (rows.length * .75 + .6)], face: f }); else { const bx = Wd.K.grp(Wd.scene, ctr[0] - fw[0] * (rows.length * .75 + .5), 0, ctr[1] - fw[1] * (rows.length * .75 + .5), f); Wd.K.sign(bx, txt, 3.4, .6, 0, 2.5, 0, { bg: '#e8574e', fg: '#ffffff' }); [-1.6, 1.6].forEach(x => Wd.K.box(bx, '#5a4636', .07, 2.7, .07, x, 1.35, 0)); Wd.anims.push(t => { bx.visible = t >= t0 - .05; bx.scale.y = t >= t0 ? Math.max(.01, E.outBack(clamp((t - t0) / .4))) : .01; }); } } catch (e) { s3warn('banner: ' + e.message); } }
   return tf + 1.3;
@@ -7531,6 +7606,11 @@ function s3ApplyPerson(Wd, c, t, cam) {
     const key = slot + ':' + (item || ''); let cur = R.held[slot];
     if (cur && cur.key !== key) { cur.g.visible = false; cur = null; }
     if (!item) { R.held[slot] = null; return; }
+    if (!cur && slot === 'head' && s3HatStyle(item) && typeof s3Hat === 'function') {   // a real hat on the head (party hat rule, wear verb)
+      const cache = R.propG[key] || (R.propG[key] = (() => { const g = new Wd.T3.Group(), [hw, hh, hd] = R.B.head, pal = Wd.pal || {}; g.userData.hat = s3HatStyle(item);
+        s3Hat(Wd.K, g, s3HatStyle(item), pick2(pal.awn || ['#c9567a', '#f6d55c', '#3a8a5a', '#3a6ab0'], s3hash(c.name)), hw, hh, hd, m => m, { mc: x => x, ps2: R.style === 'ps2' || R.style === 'faceted' }); parent.add(g); return { key, g }; })());
+      cache.g.visible = true; R.held[slot] = cache; return;
+    }
     if (!cur) { const cache = R.propG[key] || (R.propG[key] = (() => { const g = s3Prop(Wd.K, item, { seed: slot === 'head' ? 0 : s3hash(c.name), alt: s3hash(c.name) % 2, scale: (item === 'fish' ? (slot === 'head' ? 1.7 : c.extra ? .85 : 1) : 1) * (slot === 'head' || c.extra ? 1 : s3dHeldBoost(item)) }); parent.add(g); setup(g); return { key, g }; })()); cache.g.visible = true; R.held[slot] = cache; }
   };
   show('R', R.hand[1], held.R, g => { g.rotation.set(-Math.PI / 2 + .25, 0, 0); g.position.set(0, -.04, .02); if (/umbrella|balloon|sign|briefcase|lantern/.test(held.R)) { g.rotation.set(0, 0, 0); } if (held.R === 'briefcase' || held.R === 'lantern') g.position.set(0, -.02, 0); if (held.R === 'phone') { g.rotation.set(-1.2, Math.PI, 0); } if (held.R === 'fish') { g.rotation.set(0, Math.PI / 2, 0); g.position.set(-.06, -.05, .02); } });
@@ -7798,7 +7878,7 @@ function s3PlanShots(Wd, s) {
     let ang = null; const an = s3n(sh.angle);
     if (an) ang = { front: 0, frontal: 0, side: 75, profile: 80, left: 70, right: -70, back: 180, behind: 180, threequarter: 35, low: 0, high: 0 }[an] ?? (Number.isFinite(+sh.angle) ? +sh.angle : null);
     const o = { t0, t1, type, move, subs, explicitSubj: subj != null, side, ang, low: an === 'low' || low, high: an === 'high', zoom: s3num(sh.zoom, 1), fov: sh.fov != null ? s3num(sh.fov, null) : null, glide: sh.transition === 'glide' || sh.glide === true || s3n(sh.camera) === 'glideto', height: sh.height, lookAt: sh.look_at ?? sh.lookAt,
-      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || move === 'static', text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox };
+      author: !sh._auto, mont: !!sh._mont, hold: sh.hold === true || sh.exact === true || move === 'static', exact: sh.exact === true, still: sh.still === true, text, react, crossers: sh.crossers ?? sh.background ?? null, talk: sh.talk, slowmo: sh.slowmo, letterbox: sh.letterbox };
     if (react) o.react = react;
     out.push(o);
   });
@@ -7833,7 +7913,7 @@ function s3dGuardPlan(Wd, s, out) {
   const named = t => Wd.chars.filter(c => !c.extra && !c.crosser && !s3dGone(c, t));
   // a subject who goes down mid-shot (trip, faint, lie down): cut to a full shot from above when they land
   for (let i = 0; i < out.length; i++) {
-    const sh = out[i], ppl = sh.subs.filter(x => x.c); if (ppl.length !== 1 || ppl[0].c.kind !== 'person' || /^(iso|top_down|wide|full|aftermath|insert)$/.test(sh.type)) continue;
+    const sh = out[i], ppl = sh.subs.filter(x => x.c); if (sh.exact || ppl.length !== 1 || ppl[0].c.kind !== 'person' || /^(iso|top_down|wide|full|aftermath|insert)$/.test(sh.type)) continue;   // (an exact shot script is never re-cut)
     const c = ppl[0].c, h0 = s3dSubjPt(c, sh.t0 + .05).h; if (h0 < 1) continue;
     let tc = null, dn = false; for (let u = 1; u <= 24; u++) { const t = sh.t0 + (sh.t1 - sh.t0) * u / 24, h = s3dSubjPt(c, t).h; if (h < .8) dn = true; if (tc == null && h < h0 * .88) tc = t; if (dn) break; }
     if (!dn || tc == null) continue; tc = Math.max(sh.t0 + .6, tc - .1); if (sh.t1 - tc < .6) continue;
@@ -7848,7 +7928,7 @@ function s3dGuardPlan(Wd, s, out) {
     }
     // "everyone" with nobody else around: the named cast is everyone
     if (!ppl.length && sh.subs.some(x => x.crowd) && !(Wd.extras || []).length) { const cs = named((sh.t0 + sh.t1) / 2).slice(0, 4); if (cs.length) { sh.subs = cs.map(c => ({ c })); continue; } }
-    if (ppl.length || sh.mont || (Wd.loopP && (sh.type === 'iso' || i === 0))) continue;
+    if (ppl.length || sh.mont || sh.exact || (Wd.loopP && (sh.type === 'iso' || i === 0))) continue;
     const L = sh.t1 - sh.t0, cap = 1.5;
     if (L <= cap + .35) continue;
     const at = sh.subs[0] && (sh.subs[0].place ? sh.subs[0].place.p : sh.subs[0].pt) || Wd.home;
@@ -7883,6 +7963,8 @@ function s3dShotExtras(Wd, s, sh, k, out) {
   // group photo: unscripted shots during the photo frame the rows from the front
   const ph_ = (Wd.photos || []).find(p => p.a < sh.t1 - .2 && p.b > sh.t0 + .2);
   if (ph_ && (!sh.author || sh.subs.some(x => x.place && /plaza|room/.test(x.place.kind || '')))) { sh.subs = ph_.mem.slice(0, 12).map(c => ({ c })); sh.type = 'full'; sh.photoAz = ph_.f; sh.line = null; if (sh.move === 'snap' || sh.move === 'whip') sh.move = 'push'; }
+  // a scripted shot of people in the photo looks at it from the front too (a wide holds the whole group)
+  else if (ph_ && sh.subs.length && sh.subs.every(x => x.c && ph_.mem.includes(x.c))) { sh.photoAz = ph_.f; sh.line = null; if (/^(wide|full|iso)$/.test(sh.type)) sh.subs = ph_.mem.slice(0, 12).map(c => ({ c })); }
   // the to-camera address: eyes in the lens, lips on the narration, people crossing behind
   if (sh.type === 'address' && main && main.kind === 'person') {
     // long takes: a point-at-the-lens beat on the stressed word keeps the performance moving
@@ -8004,7 +8086,9 @@ function s3CamPose(Wd, sh, t, aspect) {
   if (sh.photoAz != null) az = sh.photoAz;
   else if (sh.ang != null && main) az = anchorYaw + sh.ang * D2R;
   else if (lineAz != null) az = lineAz;
-  else if (pl && (!main || sh.type === 'wide')) az = (pl.place.view ?? 0) + sh.side * 18 * D2R;
+  // an establishing wide of people sits on the side the leads face (their faces, not their backs); a wide of a place alone
+  // looks from the place's own view
+  else if (pl && !main) az = (pl.place.view ?? 0) + sh.side * 18 * D2R;
   else if (main && sh.type === 'address') az = anchorYaw + sh.side * 12 * D2R;
   else if (main) az = anchorYaw + sh.side * (persons.length > 1 ? 18 : 32) * D2R;
   else az = (Wd.homeYaw || 0) + sh.side * .4;
@@ -8088,6 +8172,14 @@ function s3CamPose(Wd, sh, t, aspect) {
   return { pos, tgt, fov, fh, squeeze };
 }
 // a solid whose footprint holds the aim point below its top (a room slab, a ceiling, a floor block) is not a wall to dodge
+// the lens inside a solid (a wall, a desk, a parked van) or within a hand's width of one; an enclosing slab (the aim point
+// itself inside its footprint below its top: a floor, a room shell) is not "geometry in front of the lens"
+function s3dCamInside(Wd, pos, tgt) {
+  const m = .1;
+  // (a lens behind a room's open fourth wall is fine: that wall hides as an occluder; inside the wall itself is not)
+  const b = (Wd.solids || []).find(b => !s3dEncl(b, tgt) && b.max.y > .5 && pos.x > b.min.x - m && pos.x < b.max.x + m && pos.z > b.min.z - m && pos.z < b.max.z + m && pos.y < b.max.y + m && pos.y > b.min.y - m);
+  return b ? `a solid ${[b.min.x, b.min.y, b.min.z].map(v => v.toFixed(1))}..${[b.max.x, b.max.y, b.max.z].map(v => v.toFixed(1))} (lens ${[pos.x, pos.y, pos.z].map(v => v.toFixed(1))})` : null;
+}
 function s3dEncl(b, p) { return p && p.x > b.min.x && p.x < b.max.x && p.z > b.min.z && p.z < b.max.z && p.y < b.max.y; }   // (also a ceiling slab overhead)
 function s3Collide(Wd, pos, tgt) {
   // never inside a building: slide the camera toward the subject until it is outside every box (+margin)
@@ -8251,7 +8343,7 @@ function s3SegBox(a, b, box) {
 // a character's face angle to the lens (degrees, after the face module's speaker head turn) while it speaks; null when silent
 function s3dSpeakFace(Wd, c, t, camPos) {
   if (typeof s3FaceSpeech !== 'function' || (c.kind !== 'person' && c.kind !== 'sidekick')) return null;
-  const tk = c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1); if (!s3FaceSpeech(Wd, c, t, tk).spk) return null;
+  const tk = c.layers.some(l => l.kind === 'talk' && t >= l.t0 && t <= l.t1), sp = s3FaceSpeech(Wd, c, t, tk); if (!sp.spk || sp.narr) return null;   // narrator lines are nobody's speech
   const y = typeof s3FaceSpeakerYaw === 'function' ? s3FaceSpeakerYaw(c.name, t, camPos) : null; return y == null ? null : y;
 }
 // ---------- the visual ----------
@@ -8296,27 +8388,27 @@ S.scene3d = (root, v, sc, ctx) => {
     const vars = sh.type === 'iso' ? [[0, 1]] : [[0, 1], [12, 1], [0, 1.25], [14, 1.35], [-4, .85], [24, 1.15], [4, .72], [10, .6], [40, 1.05]];
     const evalC = (off, vi, rays) => {
       sh._azOff = off; sh._elAdd = vars[vi][0]; sh._wideK = vars[vi][1];
-      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, Cl = 0, HF = 9;
+      let sc = Math.abs(off) * .02 + vi * .35, F = 0, Fa = 0, O = 0, Sq = 0, Vi = 0, Sz = 0, Lo = 0, FA = 0, Nn = 0, Sm = 0, Ct = 0, Ray = 0, Wall = 0, Cl = 0, HF = 9, In = 0;
       for (const u of [.04, .27, .5, .73, .96]) {   // start to end: lens and subject both move
         const tt = sh.t0 + (sh.t1 - sh.t0) * u, cp = s3CamPose(Wd, sh, tt, aspect);
         if (cp.squeeze != null && cp.squeeze < .6) { sc += (.6 - cp.squeeze) * 12; Sq++; }   // an interior wall right behind the lens: turn instead
         for (const b of Wd.solids) {
           const m = .3; if (s3dEncl(b, cp.tgt)) continue;
-          if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m && cp.pos.y > b.min.y - m) sc += 6;
+          if (cp.pos.x > b.min.x - m && cp.pos.x < b.max.x + m && cp.pos.z > b.min.z - m && cp.pos.z < b.max.z + m && cp.pos.y < b.max.y + m && cp.pos.y > b.min.y - m) { sc += 40; In++; }   // inside / against geometry: rejected
           else { const tq = s3SegBox(cp.pos, cp.tgt, b); if (tq != null && tq < .9) sc += b.max.y > 2.6 ? 3 : 1; }
         }
         const cm = s3Comp(Wd, sh, tt, aspect, tcam, rays); F += cm.frame; Fa += cm.face; O += cm.occ; Vi += cm.vis; Sz += cm.size; Lo += cm.los; FA = Math.max(FA, cm.faceA); Nn += cm.n; sc += cm.soft * .8;
         Sm += cm.small; Ct += cm.ctr; Ray += cm.ray; Wall += cm.wall; Cl += cm.clip; if (cm.hf != null) HF = Math.min(HF, cm.hf);
       }
       sc += F * 1.2 + Fa * 3 + O * 2 + Vi * 4 + Sz * 1.5 + Lo * 4 + Sm * 2.5 + Ct * 2 + Ray * 5 + Wall * 6 + Cl * 1.5;
-      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, Cl, HF: HF === 9 ? null : HF, rays };
+      return { off, vi, F, Fa, O, Sq, sc, Vi, Sz, Lo, FA, Nn, Sm, Ct, Ray, Wall, Cl, HF: HF === 9 ? null : HF, rays, In };
     };
     const search = early => { const L = []; for (let vi = 0; vi < vars.length; vi++) for (const off of cands) { const c = evalC(off, vi, false); L.push(c); if (early && c.sc < .7 + vi * .35 && !(c.Sm || c.Ct || c.O >= 2)) return L; } return L; };
     // cheap pass (projections only), then real-geometry rays on the best few; widen to the full search if none is clear
-    const clear = r => !r.Ray && !r.Wall && !r.Sm && !r.Ct && r.O < 2 && r.Vi === 0;
+    const clear = r => !r.Ray && !r.Wall && !r.Sm && !r.Ct && r.O < 2 && r.Vi === 0 && !r.In;
     const verify = L => { let bb = null; for (const c of L.slice().sort((x, y) => x.sc - y.sc).slice(0, 8)) { const r = evalC(c.off, c.vi, true); if (!bb || r.sc < bb.sc - 1e-9) bb = r; if (clear(r)) break; } return bb; };
     let best = verify(search(true));
-    if (best.Nn > 0 && !clear(best)) { const b2 = verify(search(false)); if (b2.sc < best.sc - 1e-9) best = b2; }
+    if ((best.Nn > 0 || best.In) && !clear(best)) { const b2 = verify(search(false)); if (b2.sc < best.sc - 1e-9) best = b2; }
     // heads too small to read: tighten the lens to the floor (once) before anything else
     if (best.Nn > 0 && best.Sm > 0 && best.HF > 0 && !sh._tight && sh.type !== 'iso' && sh.type !== 'top_down') { const hm = s3dHMin(Wd, sh, aspect); if (hm > 0) { sh._tight = true; sh.zoom = (sh.zoom || 1) * clamp(hm / best.HF * 1.08, 1, 2.2); sh._azOff = null; return pickAz(sh, k); } }
     // the 180° line (or a tight move) must not cost a face: fall back to the free search
@@ -9353,14 +9445,17 @@ const S3_HUD = {
     return lt => { const [pin, pout, vis] = s3HudEnv(lt, C.t0, C.dur, .25, .25); setOp(el, vis > 0 ? 1 : 0); setTf(band, `scaleY(${(s3HudStp(pin, 4) * (1 - s3HudStp(pout, 4))).toFixed(3)})`); };
   },
   money(lay, it, C) {
-    const from = s3HudCl(it.from, -1e12, 1e12, 0), to = s3HudCl(it.to ?? it.value, -1e12, 1e12, from), pre = String(it.prefix ?? '$').slice(0, 4), cnt = s3HudCl(it.count, .2, 10, 1.2);
-    const el = s3HudTx(h('div', 's3h-money o', lay), pre + fmtNum(from)); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
-    const dl = to !== from && it.delta !== false ? s3HudTx(h('div', 's3h-delta o', lay), (to > from ? '+' : '-') + pre + fmtNum(Math.abs(to - from))) : null;
+    // a prefix up to 12 characters ("NET WORTH: $"); cents when either end has them ($0.25 -> $0.30), or "decimals": 0..2
+    const from = s3HudCl(it.from, -1e12, 1e12, 0), to = s3HudCl(it.to ?? it.value, -1e12, 1e12, from), pre = String(it.prefix ?? '$').slice(0, 12), cnt = s3HudCl(it.count, .2, 10, 1.2);
+    const dec = Math.round(s3HudCl(it.decimals, 0, 2, [from, to].some(v => Math.abs(v - Math.round(v)) > 1e-9) ? 2 : 0));
+    const fm = v => { const a = Math.abs(v), r = dec ? a.toFixed(dec) : String(Math.round(a)), [i, f] = r.split('.'); return (v < 0 && +r ? '-' : '') + fmtNum(+i) + (f ? '.' + f : ''); };
+    const el = s3HudTx(h('div', 's3h-money o', lay), pre + fm(from)); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    const dl = to !== from && it.delta !== false ? s3HudTx(h('div', 's3h-delta o', lay), (to > from ? '+' : '-') + pre + fm(Math.abs(to - from))) : null;
     if (dl && to < from) dl.style.setProperty('--hc', '#ff5a4e');
     return lt => {
       const [pin, , vis] = s3HudEnv(lt, C.t0 - .15, C.dur + .15, .15, .2); setOp(el, s3HudStp(vis, 3));
-      const val = Math.round(from + (to - from) * E.outCubic(P(lt, C.t0, cnt)));
-      const txt = pre + fmtNum(val); if (el.textContent !== txt) el.textContent = txt;
+      const k = Math.pow(10, dec), val = Math.round((from + (to - from) * E.outCubic(P(lt, C.t0, cnt))) * k) / k;
+      const txt = pre + fm(val); if (el.textContent !== txt) el.textContent = txt;
       setTf(el, pin < 1 ? `translateX(${((1 - s3HudStp(pin, 4)) * 40).toFixed(1)}px)` : 'none');
       if (dl) { const p = P(lt, C.t0, .9); setOp(dl, p > 0 && p < 1 ? 1 - s3HudStp(P(lt, C.t0 + .6, .3), 3) : 0); setTf(dl, `translateY(${(-s3HudStp(p, 6) * 50 * UNIT).toFixed(1)}px)`); }
     };
@@ -10483,9 +10578,9 @@ function s3FaceMouthAt(tr, u) {
   return env;
 }
 // the speech state of character c at time t: {spk: is the speaker now, env, P (params), pre: 0..1 anticipation}
-const S3F_SP = { spk: false, env: 0, pre: 0, u: 0, tr: null, s: null, line: null };
+const S3F_SP = { spk: false, env: 0, pre: 0, u: 0, tr: null, s: null, line: null, narr: false };
 function s3FaceSpeech(Wd, c, t, layerTalk) {
-  const o = S3F_SP; o.spk = false; o.env = 0; o.pre = 0; o.post = 0; o.tr = null; o.line = null;
+  const o = S3F_SP; o.spk = false; o.env = 0; o.pre = 0; o.post = 0; o.tr = null; o.line = null; o.narr = false;
   const s = s3FaceSceneAt(t); if (!s || !Wd.chain || s.s3chain !== Wd.chain) return o;
   const tr = s3FaceTrack(s); if (!tr) return o;
   const u = t - s.a; o.u = u; o.tr = tr; o.s = s;
@@ -10501,7 +10596,10 @@ function s3FaceSpeech(Wd, c, t, layerTalk) {
     if (sp.a > u && sp.a - u < .4 && !next) next = sp;
     if (u > sp.b + .1 && u < sp.b + .55) o.post = Math.max(o.post, sst(1 - (u - sp.b - .1) / .45));   // ease the head back after a line
   }
-  if (mine) { o.spk = true; o.line = mine; o.env = s3FaceMouthAt(tr, u); if (!tr.env) o.env = s3FaceEstEnv(tr, u); }
+  if (mine) { o.spk = true; o.line = mine; o.env = s3FaceMouthAt(tr, u); if (!tr.env) o.env = s3FaceEstEnv(tr, u);
+    // a narrator line mouthed by a character (a talk layer, the voiceover's "narrator" name): lips move, but it is never
+    // this character's own speech for the facing checks (QA "speaks with the back to camera")
+    o.narr = !(multi && known(mine.who)); }
   else if (next) o.pre = sst(1 - (next.a - u) / .4);
   return o;
 }
@@ -10831,7 +10929,7 @@ function s3FaceLog(Wd, c, t, fs, sp, cam) {
   const dist = cp.pos.distanceTo(hp), fh = (R.kind === 'sidekick' ? R.headH : R.B.head[1] * (R.sc || 1)) / (2 * dist * Math.tan(cp.fov * D2R / 2));
   const tgt = cp.tgt.clone().sub(cp.pos).normalize(), ang = Math.acos(clamp(tgt.dot(hp.clone().sub(cp.pos).normalize()), -1, 1)) / D2R, onScr = ang < cp.fov * .5;
   const rec = { t: +t.toFixed(3), who: c.name, scene: sp.s ? sp.s.i : -1, env: +(sp.env || 0).toFixed(3), open: +fs.M.open.toFixed(3), shape: fs.M.round > .5 ? 'round' : fs.M.wid > .8 ? 'wide' : fs.M.press > .5 ? 'closed' : 'mid',
-    yaw: +yaw.toFixed(1), fh: +fh.toFixed(3), eyes: (fs.lid || 0) < .85 && yaw < 80 && onScr, onScr };
+    yaw: +yaw.toFixed(1), fh: +fh.toFixed(3), eyes: (fs.lid || 0) < .85 && yaw < 80 && onScr, onScr, narr: !!sp.narr };
   if (onScr && cam) { const v = hp.clone().project(cam); rec.sx = (v.x + 1) / 2; rec.sy = (1 - v.y) / 2; }
   S3F.rep.push(rec); if (S3F.rep.length > 20000) S3F.rep.splice(0, 5000);
   if (rec.sx != null && R.kind !== 'sidekick') S3F.pend.push(rec);
@@ -10862,11 +10960,11 @@ function s3FaceStats(a) {
 window.__s3FaceReport = () => {
   const rs = S3F.rep.slice().sort((a, b) => a.t - b.t), out = [];
   let cur = null;
-  rs.forEach(r => { if (!cur || cur.who !== r.who || r.t - cur.t1 > .5 || r.scene !== cur.scene) { cur = { who: r.who, scene: r.scene, t0: r.t, t1: r.t, f: [] }; out.push(cur); } cur.t1 = r.t; cur.f.push(r); });
+  rs.forEach(r => { if (!cur || cur.who !== r.who || r.t - cur.t1 > .5 || r.scene !== cur.scene || !!cur.narr !== !!r.narr) { cur = { who: r.who, scene: r.scene, t0: r.t, t1: r.t, f: [], narr: !!r.narr }; out.push(cur); } cur.t1 = r.t; cur.f.push(r); });
   const med = (a, k) => { const v = a.map(x => x[k]).filter(x => x != null).sort((p, q) => p - q); return v.length ? v[v.length >> 1] : null; };
   const stretches = out.map(s => { const st = s3FaceStats(s.f) || { corr: 0, varOpen: 0 }, shapes = new Set(s.f.map(x => x.shape));
     const fl = med(s.f, 'faceLum'), bl = med(s.f, 'bgLum');
-    return { speaker: s.who, scene: s.scene, t0: s.t0, t1: s.t1, frames: s.f.length, mouthVar: +st.varOpen.toFixed(4), corr: +st.corr.toFixed(3), shapes: shapes.size,
+    return { speaker: s.who, scene: s.scene, t0: s.t0, t1: s.t1, frames: s.f.length, narrator: s.f.every(x => x.narr), mouthVar: +st.varOpen.toFixed(4), corr: +st.corr.toFixed(3), shapes: shapes.size,
       closedFrac: +(s.f.filter(x => x.open < .05).length / s.f.length).toFixed(2), faceH: med(s.f, 'fh'), yaw: med(s.f, 'yaw'), maxYaw: Math.max(...s.f.map(x => x.yaw)),
       onScreen: +(s.f.filter(x => x.onScr).length / s.f.length).toFixed(2), eyesVisible: +(s.f.filter(x => x.eyes).length / s.f.length).toFixed(2),
       faceLum: fl, bgLum: bl, lumContrast: fl != null && bl != null ? +(fl - bl).toFixed(3) : null, featureContrast: med(s.f, 'featC') }; });
@@ -10922,7 +11020,7 @@ function s3FaceSpeakerAt(Wd, t) {
 // ---------------- look ----------------
 if (typeof S3_LOOK_PRESETS === 'object') {
   S3_LOOK_PRESETS.cinematic = { family: 'retro', pixel: 1.9, jitter: 0, affine: 0, levels: 128, dither: .08, sat: .8, gamma: .96, lift: .035, grade: [1.01, 1, .97], tex: .3,
-    texFilter: 'linear', fog: .8, shadow: 1024, blob: .22, soft: .5, smooth: true, grain: .012, ambient: .95, scanlines: false, scanAlpha: .08, cine: 1 };
+    texFilter: 'linear', fog: .8, shadow: 2048, blob: .4, soft: .5, smooth: true, grain: .012, ambient: .95, scanlines: false, scanAlpha: .08, cine: 1 };
   Object.assign(S3_LOOK_ALIAS, { cinematic: 'cinematic', cine: 'cinematic', film: 'cinematic', metme: 'cinematic', cutscenehd: 'cinematic', gamecutscene: 'cinematic', cutscene2: 'cinematic' });
 }
 
@@ -11082,9 +11180,9 @@ const S3_CUT_OUTFIT_ALIAS = { business: 'suit', formal: 'suit', suitandtie: 'sui
   golf: 'polo', poloshirt: 'polo', shirt: 'oxford', buttondown: 'oxford', dressshirt: 'oxford', knit: 'sweater', jumper: 'sweater', pullover: 'sweater', sweatshirt: 'hoodie', hood: 'hoodie',
   tshirt: 'tee', casual: 'tee', plain: 'tee', gown: 'dress' };
 const s3CutOutfitKey = x => { const k = s3n(x); if (!k) return null; return S3_CUT_OUTFIT[k] ? k : S3_CUT_OUTFIT_ALIAS[k] || (typeof s3CastOutfitKey === 'function' && { finance: 'vest', tracksuit: 'track', casual: 'tee', streetwear: 'tee', gym: 'tee', cardigan: 'sweater', turtleneck: 'sweater', longcoat: 'suit', trench: 'suit', labcoat: 'oxford', tweed: 'blazer' }[s3CastOutfitKey(x)]) || null; };
-const S3_CUT_HAIRS = { short: { tf: .84, ts: 1.5, tb: 1.95, k: 1.06, vol: .035, part: 1 }, side: { tf: .84, ts: 1.5, tb: 1.95, k: 1.06, vol: .04, lift: .035, part: 1 },
-  slick: { tf: .8, ts: 1.48, tb: 1.92, k: 1.05, vol: .03, lift: .045, comb: 1 }, messy: { tf: .88, ts: 1.5, tb: 1.95, k: 1.075, vol: .05, noise: .04 },
-  buzz: { tf: .8, ts: 1.55, tb: 1.95, k: 1.022, vol: 0 }, curly: { tf: .9, ts: 1.55, tb: 1.98, k: 1.12, vol: .06, noise: .07, curly: 1 },
+const S3_CUT_HAIRS = { short: { tf: .96, ts: 1.72, tb: 2.3, k: 1.06, vol: .035, part: 1 }, side: { tf: .96, ts: 1.72, tb: 2.3, k: 1.06, vol: .04, lift: .035, part: 1 },
+  slick: { tf: .9, ts: 1.68, tb: 2.25, k: 1.05, vol: .03, lift: .045, comb: 1 }, messy: { tf: 1.0, ts: 1.72, tb: 2.3, k: 1.075, vol: .05, noise: .04 },
+  buzz: { tf: .9, ts: 1.7, tb: 2.3, k: 1.022, vol: 0 }, curly: { tf: 1.0, ts: 1.75, tb: 2.32, k: 1.12, vol: .06, noise: .07, curly: 1 },
   long: { tf: .9, ts: 2.5, tb: 2.95, k: 1.07, vol: .03, hang: 1, part: 1, temple: .5 }, bob: { tf: .9, ts: 2.2, tb: 2.3, k: 1.08, vol: .03, hang: 1, part: 1, temple: .45 },
   ponytail: { tf: .85, ts: 1.5, tb: 1.9, k: 1.05, vol: .02, tail: 1 }, bun: { tf: .85, ts: 1.5, tb: 1.9, k: 1.05, vol: .02, bun: 1 }, bald: null };
 const S3_CUT_HAIR_ALIAS = { sidepart: 'side', parted: 'side', classic: 'side', slicked: 'slick', slickback: 'slick', swept: 'slick', sweptback: 'slick', textured: 'messy', tousled: 'messy', shaggy: 'messy',
@@ -11118,12 +11216,21 @@ function s3CutTorsoTex(T3, O, C, key) {
     if (O.collar === 'crew') { g.fillStyle = s3dark(C.top, .15); g.fillRect(0, Y(1), w, 3); }
     if (O.bottomBelt) { g.fillStyle = '#2a2220'; g.fillRect(0, Y(.05), w, 4); }
     g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(0, Y(.03), w, Y(0) - Y(.03));
+    // painted folds: pulls from the armpits toward the waist, creases where the top gathers at the waist, side seam shade
+    { const fr = rng(s3hash(key + 'tf')); g.lineWidth = 1.4;
+      [.27, .73].forEach(u0 => { for (let i = 0; i < 4; i++) { g.strokeStyle = `rgba(0,0,0,${.1 + fr() * .08})`; g.beginPath(); g.moveTo(X(u0 + (u0 < .5 ? -1 : 1) * .02), Y(.74 - i * .03)); g.quadraticCurveTo(X(u0 + (u0 < .5 ? 1 : -1) * .06), Y(.55 - i * .05), X(u0 + (u0 < .5 ? 1 : -1) * (.1 + fr() * .06)), Y(.32 - i * .04)); g.stroke(); } });
+      for (let i = 0; i < 6; i++) { const v = .1 + fr() * .12, u = .2 + fr() * .6; g.strokeStyle = 'rgba(0,0,0,.13)'; g.beginPath(); g.moveTo(X(u - .08), Y(v)); g.quadraticCurveTo(X(u), Y(v + .03), X(u + .08), Y(v - .01)); g.stroke(); }
+      [0, .5, 1].forEach(u => { const sg = g.createLinearGradient(X(u - .07), 0, X(u + .07), 0); sg.addColorStop(0, 'rgba(0,0,0,0)'); sg.addColorStop(.5, 'rgba(0,0,0,.16)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); if (u === .5) return; g.fillStyle = sg; g.fillRect(X(u - .07), 0, X(.14), h); });
+      const vg = g.createLinearGradient(0, Y(.85), 0, Y(0)); vg.addColorStop(0, 'rgba(255,255,255,.07)'); vg.addColorStop(.6, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.2)'); g.fillStyle = vg; g.fillRect(0, Y(.85), w, Y(0) - Y(.85));
+      g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = 1.2; [.25, .75].forEach(u => { g.beginPath(); g.moveTo(X(u), Y(.86)); g.quadraticCurveTo(X(u + (u < .5 ? .03 : -.03)), Y(.95), X(u + (u < .5 ? .1 : -.1)), Y(1)); g.stroke(); });
+      g.strokeStyle = 'rgba(255,255,255,.18)'; g.setLineDash([2, 2]); g.beginPath(); g.moveTo(0, Y(.055)); g.lineTo(w, Y(.055)); g.stroke(); g.setLineDash([]); }
     s3CutNoise(g, w, h, .07, s3hash(key));
   });
 }
 function s3CutArmTex(T3, O, C, key, sd) {
   return s3CutCanvasTex(T3, 'arm|' + key + sd, 64, 128, (g, w, h) => {
     const X = u => u * w, Y = v => (1 - v) * h, sleeve = C.arms || C.top;
+    g.setTransform(1, 0, 0, -1, 0, h);   // the arm loft runs shoulder (v 0) → wrist (v 1): draw with v measured from the wrist
     g.fillStyle = sleeve; g.fillRect(0, 0, w, h);
     if (O.sleeves === 'short') { g.fillStyle = C.skin; g.fillRect(0, Y(.66), w, h); g.fillStyle = s3dark(sleeve, .12); g.fillRect(0, Y(.68), w, 3); }
     else {
@@ -11132,6 +11239,12 @@ function s3CutArmTex(T3, O, C, key, sd) {
       else { g.fillStyle = s3dark(sleeve, .06); g.fillRect(0, Y(.05), w, 1.2); }
       if (O.quilt) { g.strokeStyle = s3dark(sleeve, .2); g.lineWidth = 1.2; for (let v = .15; v < .95; v += .12) { g.beginPath(); g.moveTo(0, Y(v)); g.lineTo(w, Y(v)); g.stroke(); } }
       if (O.stripes) { g.fillStyle = O.stripes; const u0 = sd > 0 ? .75 : .25; [-.035, .035].forEach(du => g.fillRect(X(u0 + du) - 1, 0, 2.5, h)); }
+      // painted folds: crease fans at the inner elbow, bunching above the cuff, a soft seam shade under the arm
+      const fr = rng(s3hash(key + 'f' + sd)); g.lineWidth = 1.3;
+      for (let i = 0; i < 7; i++) { const v = .42 + fr() * .2, u = .38 + fr() * .24; g.strokeStyle = `rgba(0,0,0,${.12 + fr() * .1})`; g.beginPath(); g.moveTo(X(u - .12), Y(v + .03)); g.quadraticCurveTo(X(u), Y(v - .02), X(u + .12), Y(v + .03 + (fr() - .5) * .04)); g.stroke(); g.strokeStyle = 'rgba(255,255,255,.06)'; g.beginPath(); g.moveTo(X(u - .1), Y(v + .05)); g.lineTo(X(u + .1), Y(v + .05)); g.stroke(); }
+      for (let i = 0; i < 4; i++) { const v = .08 + i * .03 + fr() * .02; g.strokeStyle = 'rgba(0,0,0,.14)'; g.beginPath(); g.moveTo(X(fr() * .3), Y(v)); g.lineTo(X(.5 + fr() * .5), Y(v + (fr() - .5) * .03)); g.stroke(); }
+      const sg = g.createLinearGradient(X(0), 0, X(.25), 0); sg.addColorStop(0, 'rgba(0,0,0,.18)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sg; g.fillRect(0, 0, X(.25), h);
+      const sg2 = g.createLinearGradient(X(1), 0, X(.75), 0); sg2.addColorStop(0, 'rgba(0,0,0,.18)'); sg2.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = sg2; g.fillRect(X(.75), 0, X(.25), h);
     }
     s3CutNoise(g, w, h, .07, s3hash(key + 'a' + sd));
   });
@@ -11139,11 +11252,12 @@ function s3CutArmTex(T3, O, C, key, sd) {
 function s3CutLegTex(T3, O, C, key) {
   return s3CutCanvasTex(T3, 'leg|' + key, 64, 128, (g, w, h) => {
     const X = u => u * w, Y = v => (1 - v) * h;
+    g.setTransform(1, 0, 0, -1, 0, h);   // the leg loft runs hip (v 0) → ankle (v 1): draw with v measured from the ankle
     g.fillStyle = C.bottom; g.fillRect(0, 0, w, h);
     if (O.skirt) { g.fillStyle = C.skin; g.fillRect(0, Y(.55), w, h); }
     if (O.shorts) { g.fillStyle = C.skin; g.fillRect(0, Y(.62), w, h); g.fillStyle = s3dark(C.bottom, .15); g.fillRect(0, Y(.64), w, 2); }
     if (O.jeans) { g.strokeStyle = s3mix(C.bottom, '#d8b070', .4); g.lineWidth = 1; [.25, .75].forEach(u => { g.beginPath(); g.moveTo(X(u), 0); g.lineTo(X(u), h); g.stroke(); }); }
-    else if (!O.quilt && !O.skirt) { g.fillStyle = s3dark(C.bottom, .1); g.fillRect(X(.5) - .5, 0, 1, Y(.04)); }
+    else if (!O.quilt && !O.skirt) { g.fillStyle = s3dark(C.bottom, .1); g.fillRect(X(.5) - .5, 0, 1, Y(.04)); g.fillStyle = s3mix(C.bottom, '#ffffff', .14); g.fillRect(X(.5) + .5, 0, 1, Y(.04)); g.fillStyle = s3dark(C.bottom, .12); [0, 1].forEach(i => g.fillRect(X(i ? .97 : 0), 0, X(.03), h)); }
     if (O.quilt || O.legBulk) { g.fillStyle = s3dark(C.bottom, .2); g.fillRect(0, Y(.55), w, 1.5); }
     g.fillStyle = s3dark(C.bottom, .18); g.fillRect(0, Y(.03), w, Y(0) - Y(.03));
     s3CutNoise(g, w, h, .06, s3hash(key + 'l'));
@@ -11167,15 +11281,242 @@ function s3CutHairTex(T3, hairC, st, key) {
     const gr = g.createLinearGradient(0, h * .7, 0, h); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.18)'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
   });
 }
-function s3CutSkinTex(T3, skin, o, key) {   // head UV (sphere): u .25 = front; stubble, cheek warmth, brow shading, lips
-  return s3CutCanvasTex(T3, 'skin|' + key, 128, 64, (g, w, h) => {
+// head skin, painted in face coordinates (nx, ny: the unit head, ±.5; front of the sphere at u .5): tone variation, socket and
+// brow shade, nose sides and nostrils, nasolabial folds, cheek warmth, shade under the lip and chin, stubble or beard
+function s3CutSkinTex(T3, skin, o, key) {
+  return s3CutCanvasTex(T3, 'skin2|' + key, 256, 128, (g, w, h) => {
+    const r = rng(s3hash(key + 'sk'));
     g.fillStyle = skin; g.fillRect(0, 0, w, h);
-    const U = u => u * w, V = v => (1 - v) * h;
-    const blob = (u, v, rx, ry, col, a) => { const gr = g.createRadialGradient(U(u), V(v), 0, U(u), V(v), rx); gr.addColorStop(0, col.replace(')', `,${a})`).replace('rgb', 'rgba')); gr.addColorStop(1, col.replace(')', ',0)').replace('rgb', 'rgba')); g.save(); g.translate(U(u), V(v)); g.scale(1, ry / rx); g.translate(-U(u), -V(v)); g.fillStyle = gr; g.fillRect(0, 0, w, h); g.restore(); };
-    blob(.25 - .07, .44, 10, 6, 'rgb(200,90,80)', .14); blob(.25 + .07, .44, 10, 6, 'rgb(200,90,80)', .14);
-    blob(.25, .56, 22, 6, 'rgb(40,20,10)', .08);
-    if (o.stubble) { const r = rng(s3hash(key + 's')); g.fillStyle = `rgba(30,22,18,${o.stubble === 'beard' ? .5 : .16})`; for (let i = 0; i < (o.stubble === 'beard' ? 700 : 500); i++) { const a = (r() - .5) * 1.9, d = r(); const u = .25 + Math.sin(a) * .16 * (.5 + d * .5), v = .12 + d * .2 + Math.abs(a) * .05; if (v > .33 && Math.abs(u - .25) < .05) continue; g.fillRect(U(u), V(v), 1, 1); } }
+    const P = (nx, ny) => { const nz = Math.sqrt(Math.max(1e-4, .25 - nx * nx - ny * ny)); return [(.5 + Math.atan2(nx, nz) / TAU) * w, Math.acos(clamp(2 * ny, -1, 1)) / Math.PI * h]; };
+    const K = w / (2 * Math.PI * .5);   // px per head unit at the front
+    const blob = (nx, ny, rx, ry, rgb, a, both) => { (both ? [1, -1] : [1]).forEach(sd => { const [x, y] = P(nx * sd, ny), R0 = rx * K; const gr = g.createRadialGradient(x, y, 0, x, y, R0); gr.addColorStop(0, `rgba(${rgb},${a})`); gr.addColorStop(1, `rgba(${rgb},0)`); g.save(); g.translate(x, y); g.scale(1, ry / rx); g.translate(-x, -y); g.fillStyle = gr; g.fillRect(x - R0, y - R0 * rx / ry, 2 * R0, 2 * R0 * rx / ry); g.restore(); }); };
+    // low-frequency tone variation (blotches a little warmer / cooler)
+    for (let i = 0; i < 26; i++) blob((r() - .5) * .9, (r() - .5) * .9, .06 + r() * .1, .05 + r() * .08, r() < .5 ? '150,70,60' : '60,50,40', .05 + r() * .04);
+    blob(.25, -.1, .1, .07, '200,90,80', .16, 1);    // cheek warmth
+    blob(0, -.12, .05, .03, '190,85,75', .12);       // nose tip
+    blob(.2, .05, .1, .05, '45,25,20', .2, 1);       // socket shade under the brow
+    blob(.2, .085, .07, .02, '40,22,18', .16, 1);    // lid crease
+    blob(.05, -.05, .025, .09, '50,30,25', .14, 1);  // nose sides
+    blob(.025, -.155, .02, .012, '20,10,8', .55, 1); // nostrils
+    blob(0, -.34, .1, .03, '40,22,18', .2);          // under the lower lip
+    blob(0, -.2, .05, .02, '60,30,25', .1);          // philtrum
+    blob(.4, -.2, .12, .2, '40,25,20', .12, 1);      // jaw sides
+    blob(.44, -.04, .05, .07, '60,30,25', .14, 1);   // ear root
+    blob(.5, 0, .22, .5, '45,28,22', .2, 1);         // painted turn of the head at the sides
+    // nasolabial folds
+    g.strokeStyle = 'rgba(50,28,22,.22)'; g.lineWidth = 1.4;
+    [1, -1].forEach(sd => { g.beginPath(); const a = P(sd * .085, -.13), b = P(sd * .14, -.22), c = P(sd * .16, -.29); g.moveTo(...a); g.quadraticCurveTo(...b, ...c); g.stroke(); });
+    // under the chin and the hairline darker
+    const gr = g.createLinearGradient(0, P(0, -.42)[1], 0, h); gr.addColorStop(0, 'rgba(40,22,18,0)'); gr.addColorStop(1, 'rgba(40,22,18,.35)'); g.fillStyle = gr; g.fillRect(0, P(0, -.42)[1], w, h);
+    const gt = g.createLinearGradient(0, 0, 0, P(0, .3)[1]); gt.addColorStop(0, 'rgba(40,25,20,.18)'); gt.addColorStop(1, 'rgba(40,25,20,0)'); g.fillStyle = gt; g.fillRect(0, 0, w, P(0, .3)[1]);
+    if (o.stubble) {
+      const beard = o.stubble === 'beard', n = beard ? 3200 : 2400;
+      for (let i = 0; i < n; i++) {
+        const nx = (r() - .5) * .96, ny = -.5 + r() * .5;
+        const lip = Math.abs(nx) < .15 && ny > -.31 && ny < -.215, mus = Math.abs(nx) < .14 && ny > -.215 && ny < -.16, burn = Math.abs(nx) > .38 && ny < .02;
+        if (!((ny < -.22 && !lip) || mus || burn)) continue;
+        if (ny > -.22 && !mus && !burn) continue;
+        const [x, y] = P(nx, ny); g.fillStyle = `rgba(28,20,16,${beard ? .55 + r() * .3 : .16 + r() * .14})`; g.fillRect(Math.round(x), Math.round(y), 1, 1);
+      }
+    }
+    s3CutNoise(g, w, h, .05, s3hash(key + 'n'));
   });
+}
+// ---------------- cast: the face (geometry) ----------------
+// skull from 46h's sphere deform plus: brow ridge, eye sockets, cheekbones and the hollow under them, muzzle, lip groove, chin,
+// squarer jaw corners. Units: the unit head (±.5); the person scales it by [hw, hh, hd] (baked in, so eyes and lips are round).
+const s3CutG = (dx, dy, sx, sy) => Math.exp(-((dx / sx) ** 2 + (dy / sy) ** 2));
+function s3CutFaceDeform(x, y, z) {
+  const ax = Math.abs(x), G = s3CutG;
+  if (y < 0) x *= 1 + .16 * G(0, y + .3, 1, .11) * clamp((z + .05) / .25, 0, 1);   // the jaw widens at the front only (the back stays under the hair)
+  const p = s3CutHeadDeform(x, y, z);
+  if (z > 0) {
+    let d = 0;
+    d += .03 * G(ax, y - .125, .27, .035);       // brow ridge
+    d -= .055 * G(ax - .225, y - .03, .09, .065); // eye sockets
+    d += .03 * G(ax - .265, y + .08, .08, .06);   // cheekbones
+    d -= .02 * G(ax - .24, y + .23, .07, .07);    // under them
+    d += .02 * G(ax, y + .27, .13, .08);          // muzzle
+    d -= .012 * G(ax, y + .37, .1, .022);         // groove under the lip
+    d += .028 * G(ax, y + .44, .08, .045);        // chin
+    d += .012 * G(ax, y - .03, .04, .06);         // root of the nose
+    p[2] += d * sst(z / .3);
+  }
+  return p;
+}
+const S3_CUT_FACE = { ey: .03, ex: .225, my: -.27, nt: .06, ntip: -.12, nb: -.155, by: .118 };   // eye / mouth / nose / brow heights (unit head)
+function s3CutHeadGeo2(T3, hw, hh, hd) {
+  const key = 'sm|cuthead2|' + [hw, hh, hd].map(v => v.toFixed(4)).join('|');
+  let g = S3.geos.get(key);
+  if (!g) {
+    g = new T3.SphereGeometry(.5, 30, 24, -Math.PI / 2);   // seam at the back (under the hair); front at u .5
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) { const [x, y, z] = s3CutFaceDeform(p.getX(i), p.getY(i), p.getZ(i)); p.setXYZ(i, x * hw, y * hh, z * hd); }
+    g.computeVertexNormals();
+    const nm = g.attributes.normal, n = 31;   // weld the seam
+    for (let i = 0; i <= 24; i++) { const a = i * n, b = a + 30; const x = nm.getX(a) + nm.getX(b), y = nm.getY(a) + nm.getY(b), z = nm.getZ(a) + nm.getZ(b), l = Math.hypot(x, y, z) || 1; nm.setXYZ(a, x / l, y / l, z / l); nm.setXYZ(b, x / l, y / l, z / l); }
+    g.computeBoundingSphere(); S3.geos.set(key, g);
+  }
+  return g.clone();
+}
+// builds nose, ears, eyes (eyeball, iris, pupil, lids, lash line), brows and lips on R.head; returns the per-frame updater
+function s3CutFace(K, R, o) {
+  const T3 = K.T3, hw = o.hw, hh = o.hh, hd = o.hd, F = S3_CUT_FACE, skin = o.skin, r = rng(s3hash('face:' + o.seed)), k = hw / .17;
+  const S = (x, y) => { const nx = x / hw, ny = y / hh, tp = ny < 0 ? 1 - .3 * Math.min(1, -ny / .5) ** 2 : 1, ix = nx / tp, nz = Math.sqrt(Math.max(4e-4, .25 - ix * ix - ny * ny)); return s3CutFaceDeform(ix, ny, nz)[2] * hd; };
+  const add = (p, geo, mat, pos, cast) => { const m = new T3.Mesh(geo, mat); m.castShadow = !!cast; m.receiveShadow = true; if (pos) m.position.set(...pos); p.add(m); R.parts.push(m); return m; };
+  const lam = hex => s3CutMat(T3, null, hex);
+  // head (per person: the jaw drops with speech)
+  const hg = s3CutHeadGeo2(T3, hw, hh, hd), head = add(R.head, hg, o.mHead, null, true); head.userData.s3skin = 1; head.frustumCulled = false;
+  const P0 = hg.attributes.position.array.slice(), JW = new Float32Array(P0.length / 3), my = F.my * hh;
+  for (let i = 0; i < JW.length; i++) JW[i] = sst((my - .003 - P0[i * 3 + 1]) / .03) * sst((P0[i * 3 + 2] / hd + .1) / .3);
+  // nose: dorsum, tip, wings and nostril planes (flat shaded, nostrils darker)
+  {
+    const yT = F.nt * hh, yTip = F.ntip * hh, yB = F.nb * hh, L = yT - yTip, pr = .021 * k * (o.nose || 1);
+    const V = [[0, yT, .001], [.0072 * k, yT - .3 * L, .0015], null, [0, yTip, pr], [.0075 * k, yTip + .002, pr * .7], null, [.0165 * k, yTip - .002, .0045], null, [0, yB, pr * .42], [.0118 * k, yB + .0012, .0016]].map(v => v && [v[0], v[1], S(v[0], v[1]) + v[2]]);
+    const tri = [[0, 3, 1], [1, 3, 4], [1, 4, 6], [4, 9, 6], [3, 8, 4], [4, 8, 9]], pos = [], uv = [], idx = [];
+    V.forEach(v => { pos.push(...(v || [0, 0, 0])); }); V.forEach(v => { pos.push(v ? -v[0] : 0, v ? v[1] : 0, v ? v[2] : 0); });
+    const R2 = i => V[i][0] === 0 ? i : i + 10;
+    tri.forEach(([a, b, c]) => { idx.push(a, b, c, R2(a), R2(c), R2(b)); });
+    for (let i = 0; i < pos.length; i += 3) { const nx = pos[i] / hw, ny = pos[i + 1] / hh; uv.push(.5 + Math.atan2(nx, Math.sqrt(Math.max(1e-4, .25 - nx * nx - ny * ny))) / TAU, 1 - Math.acos(clamp(2 * ny, -1, 1)) / Math.PI); }
+    const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    add(R.head, g, o.mHead, null, true);
+  }
+  // ears: an outer rim and a darker bowl
+  [1, -1].forEach(sd => {
+    const e = new T3.Group(); e.position.set(sd * hw * .485, -.035 * hh, -.03 * hd); e.rotation.set(0, sd * .35, sd * -.08); R.head.add(e);
+    add(e, s3CastSmoothGeo(T3, 'cutear2', () => new T3.SphereGeometry(.5, 10, 8)), lam(s3dark(skin, .05)), [sd * .004, 0, 0], true).scale.set(.012, .06, .034);
+    add(e, s3CastSmoothGeo(T3, 'cutear2', () => new T3.SphereGeometry(.5, 10, 8)), lam(s3dark(skin, .3)), [sd * .008, -.004, .002], false).scale.set(.004, .036, .02);
+  });
+  // eyes
+  const re = .0118 * k * 1.2 * (o.eyeK || 1), irisC = o.iris || ['#3a2a1e', '#4a3324', '#2e2620', '#3f566a', '#4d5a36', '#5a4430'][Math.floor(r() * 6)];
+  const mWhite = lam('#e4ded4'), mIris = lam(irisC), mPup = new T3.MeshBasicMaterial({ color: new T3.Color('#0a0808') }), mLid = lam(s3dark(skin, .06)), mLash = lam('#1a1210'), mGlint = new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff') });
+  const sph = (k, ws, hs, t0, tl) => s3CastSmoothGeo(T3, `cuteye|${k}`, () => { const g = new T3.SphereGeometry(1, ws, hs, 0, TAU, t0, tl); return g; });
+  const eyes = [1, -1].map(sd => {
+    const x = sd * F.ex * hw, y = F.ey * hh, z = S(x, y) + re * .2;
+    const ball = new T3.Group(); ball.position.set(x, y, z); ball.rotation.order = 'YXZ'; R.head.add(ball);
+    add(ball, sph('ball', 14, 10, 0, Math.PI), mWhite).scale.setScalar(re);
+    const ir = add(ball, sph('iris2', 14, 3, 0, .62), mIris); ir.scale.setScalar(re * 1.004); ir.rotation.x = Math.PI / 2;
+    const pu = add(ball, sph('pup2', 10, 2, 0, .24), mPup); pu.scale.setScalar(re * 1.008); pu.rotation.x = Math.PI / 2;
+    const lids = new T3.Group(); lids.position.copy(ball.position); R.head.add(lids);
+    const up = new T3.Group(); lids.add(up); add(up, sph('lidU', 16, 6, 0, Math.PI / 2), mLid, null, true).scale.setScalar(re * 1.07); add(up, sph('lash', 16, 1, Math.PI / 2 - .2, .2), mLash).scale.setScalar(re * 1.1);
+    const lo = new T3.Group(); lids.add(lo); add(lo, sph('lidL', 16, 5, Math.PI / 2, Math.PI / 2), mLid).scale.setScalar(re * 1.05);
+    const gl = add(lids, s3CastSmoothGeo(T3, 'cutglint', () => new T3.SphereGeometry(1, 6, 4)), mGlint, [-.0035 * k, .0038 * k, re * .93]); gl.scale.setScalar(.0013 * k);
+    return { sd, ball, up, lo, gl };
+  });
+  R.cutEye = { x: F.ex * hw, y: F.ey * hh, z: eyes[0].ball.position.z + re, re };
+  // brows: four tapered blocks along the ridge, in a group that lifts and tilts
+  const mBrow = lam(o.browC);
+  const brows = [1, -1].map(sd => {
+    const cx = sd * .2 * hw, cy = F.by * hh, g = new T3.Group(); g.position.set(cx, cy, S(cx, cy)); R.head.add(g);
+    for (let i = 0; i < 4; i++) {
+      const s = (i + .5) / 4, x = sd * lerp(.08, .36, s) * hw, yy = cy + .0042 * k * Math.sin(Math.PI * Math.min(1, s * 1.25)) - .002 * s, z = S(x, yy) + .0014, x2 = sd * lerp(.08, .36, s + .1) * hw, dz = S(x2, yy) - S(x, yy);
+      const b = add(g, s3CastSmoothGeo(T3, 'cutbrow', () => new T3.BoxGeometry(1, 1, 1)), mBrow, [x - cx, yy - cy, z - g.position.z]); b.scale.set(.016 * k, lerp(.0115, .006, s) * k * (o.browK || 1), .0045 * k); b.rotation.set(0, -Math.atan2(dz, x2 - x) * sd * sd, sd * (-.08 - .1 * s));
+    }
+    return { g, sd, y0: cy };
+  });
+  // lips: tubes along x; positions rebuilt from base data by the updater (open, width, smile, smirk)
+  const mw = .025 * k * 1.18 * (o.mouthK || 1), lipC = s3mix(skin, '#9a4a44', .32);
+  const lipGeo = (ry, rz, lower) => {
+    const n = 12, m = 8, pos = [], idx = [], meta = [];
+    for (let i = 0; i <= n; i++) {
+      const s = i / n * 2 - 1, x = s * mw, k = 1 - .62 * s * s, yc = my + (lower ? -.0034 : .0028) - (lower ? 0 : .0008 * Math.exp(-((s / .2) ** 2))), zc = S(x, yc) + rz * .3 * k;
+      for (let j = 0; j < m; j++) { const a = j / m * TAU; pos.push(x, yc + Math.sin(a) * ry * k, zc + Math.cos(a) * rz * k); meta.push(s, Math.sin(a)); }
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const a = i * m + j, b = i * m + (j + 1) % m, c = a + m, d = b + m; idx.push(a, c, b, b, c, d); }
+    const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return { g, base: Float32Array.from(pos), meta };
+  };
+  const uL = lipGeo(.0029 * k, .0034 * k, false), lL = lipGeo(.0038 * k, .0042 * k, true);
+  const uM = add(R.head, uL.g, lam(s3dark(lipC, .08))), lM = add(R.head, lL.g, lam(lipC)); uM.frustumCulled = lM.frustumCulled = false;
+  const zM = S(0, my);
+  const inner = add(R.head, s3CastSmoothGeo(T3, 'cutmouth', () => new T3.CircleGeometry(1, 20)), new T3.MeshBasicMaterial({ color: new T3.Color('#2a0f0d') }), [0, my, zM + .0012]);
+  const teeth = add(R.head, s3CastSmoothGeo(T3, 'cutbrow', () => new T3.BoxGeometry(1, 1, 1)), lam('#e6e0d2'), [0, my + .001, zM + .0016]);
+  let last = '';
+  const st = { open: 0, wid: .5, smile: 0, asym: 0, lid: 0, es: 1, by: 0, bl: 0, ba: 0, gx: 0, gy: 0, spk: false };
+  const vC = new T3.Vector3();
+  return function update() {
+    const fs = R.face && R.face.fs; if (!fs) return;
+    const M = fs.M, D = R.face.dec;
+    if (D) { D.eyes.forEach(E => { E.m.visible = false; }); D.mouth.m.visible = false; }
+    // mouth
+    const open = clamp(M.open || 0), wk = .84 + .3 * (M.wid ?? .5) - .3 * (M.round || 0) + .05 * (M.smile || 0), smile = clamp((M.smile || 0) * .5, -.6, .6), asym = clamp(M.asym || 0);
+    const drop = open * .013 * k, lift = open * .0017 * k, key = [open, wk, smile, asym].map(v => v.toFixed(3)).join(',');
+    if (key !== last) {
+      last = key;
+      const hp = hg.attributes.position.array; for (let i = 0; i < JW.length; i++) { const w = JW[i]; if (w <= 0) continue; hp[i * 3 + 1] = P0[i * 3 + 1] - drop * w; hp[i * 3 + 2] = P0[i * 3 + 2] - drop * .3 * w; } hg.attributes.position.needsUpdate = true;
+      [[uL, lift, 1], [lL, -drop, 0]].forEach(([L, dy, up]) => {
+        const a = L.g.attributes.position.array, b = L.base;
+        for (let i = 0; i < L.meta.length / 2; i++) {
+          const s = L.meta[i * 2], c = .0036 * smile * s * s + .0045 * asym * Math.max(0, s) ** 2, sq = up ? 1 : 1 - .25 * open;
+          a[i * 3] = b[i * 3] * wk; a[i * 3 + 1] = my + (b[i * 3 + 1] - my) * (up ? 1 : sq) + c + dy * (1 - .55 * s * s); a[i * 3 + 2] = b[i * 3 + 2] - (1 - wk) * .004 * s * s;
+        }
+        L.g.attributes.position.needsUpdate = true; L.g.computeVertexNormals();
+      });
+      const gap = lift + drop * .9;
+      inner.visible = gap > .0006; inner.scale.set(mw * wk * .86, Math.max(.0004, gap / 2 + .0012), 1); inner.position.y = my + (lift - drop) / 2;
+      teeth.visible = gap > .0015; teeth.scale.set(mw * wk * 1.15, Math.min(.0048, gap * .6), .003); teeth.position.y = my + lift + .0004 - Math.min(.0048, gap * .6) / 2 + .0016;
+    }
+    // eyes: lids from the expression + blinks, gaze at the lens while talking (else the 46g saccades / glances)
+    const lid0 = clamp(fs.closed ? 1 : fs.lid || 0), lid = lid0 > .9 ? lid0 : lid0 * .6, wide = clamp((fs.es || 1) - 1, -.2, .3) + (fs.wh ? .12 : 0);
+    let yaw = clamp((fs.gx || 0) * .5 + (fs.gxL || 0), -1, 1) * .3, pitch = clamp(fs.gy || 0, -1, 1) * .12;
+    const cam = typeof S3F !== 'undefined' && S3F.cam;
+    if (cam && (fs.spk || fs.pre > .3)) {
+      R.head.updateWorldMatrix(true, false); vC.copy(cam.position); R.head.worldToLocal(vC);
+      const e = eyes[0].ball.position, dx = vC.x - e.x, dy = vC.y - e.y, dz = vC.z - e.z;
+      if (dz > .05) { yaw = clamp(Math.atan2(dx, dz), -.42, .42) + yaw * .15; pitch = clamp(Math.atan2(dy, Math.hypot(dx, dz)), -.3, .3); }
+    }
+    eyes.forEach(E => {
+      E.ball.rotation.set(-pitch, yaw, 0);
+      E.up.rotation.x = lerp(-.5 - wide * 1.4, .3, lid) - pitch * .45;
+      E.lo.rotation.x = .36 + wide * .5 - lid * .08 - pitch * .2;
+      E.gl.visible = lid < .5;
+    });
+    // brows: lift (stressed words, surprise), tilt (inner end up = worried / surprised, down = cross), one-brow raise (ba)
+    brows.forEach(B => {
+      const lift2 = clamp(((fs.by || 0) + (fs.browUp || 0) + (B.sd > 0 ? (fs.ba || 0) : 0)) * .16 + wide * .012, -.004, .009);
+      B.g.position.y = B.y0 + lift2 - lid * .0012; B.g.rotation.z = -B.sd * clamp(fs.bl || 0, -40, 40) * D2R * .35;
+    });
+  };
+}
+
+function s3CutHairChunks(T3, st, seed, hw, hh, hd) {
+  // layered chunks: tapered, arched ribbons that start inside the hair area and follow the skull in the style's flow direction;
+  // their tips break the hairline into tufts. Unit-head coordinates (the mesh is scaled by [hw, hh, hd] like the shell).
+  const r = rng(seed), pos = [], uv = [], col = [], idx = [];
+  const thMax = c => (c > 0 ? lerp(st.ts, st.tf, c ** 1.4) : lerp(st.ts, st.tb, (-c) ** .9)) - (st.temple ?? .12) * Math.exp(-(((c - .55) / .16) ** 2));
+  const onSkull = (v, k) => { const l = Math.hypot(v[0], v[1], v[2]) || 1, p = s3CutHeadDeform(v[0] / l * .5, v[1] / l * .5, v[2] / l * .5); return [p[0] * k, p[1] * k, p[2] * k]; };
+  const N = st.curly ? 90 : st.hang ? 80 : st.comb ? 64 : 72, part = st.part ? .13 : 0, k0 = (st.k || 1.06) + (st.vol || 0) * .9;
+  for (let q = 0; q < N; q++) {
+    const ph = (r() - .5) * TAU, c = Math.cos(ph), tm = thMax(c), th = Math.sqrt(r()) * Math.min(tm, st.hang ? 1.6 : tm) * .92;
+    let p = [Math.sin(th) * Math.sin(ph), Math.cos(th), Math.sin(th) * c];
+    const len = (st.curly ? .16 : st.comb ? .5 : .36) * (.7 + r() * .6) * (st.hang && c < .3 ? 1.6 : 1), wid = (st.curly ? .24 : .22) * (.75 + r() * .5), steps = 5;
+    const layer = q / N, kq = k0 + .006 + layer * .02 + (st.noise || 0) * .3 * r();
+    const flow = pp => {
+      let v;
+      if (st.comb) v = [-(pp[0]) * .2, -.25, -1];
+      else if (st.hang) v = [pp[0] - part, -.5, pp[2] * .25];
+      else if (st.part) v = [pp[0] - part, pp[1] > .3 ? .1 : -.4, pp[2] > 0 ? .45 : -.2];
+      else if (st.curly) v = [r() - .5, r() - .5, r() - .5];
+      else v = [pp[0], pp[1] * .1 - .2, pp[2] + .15];
+      if (!st.curly) { v[0] += (r() - .5) * (st.noise ? .9 : .3); v[2] += (r() - .5) * .3; }
+      const l = Math.hypot(pp[0], pp[1], pp[2]), n = [pp[0] / l, pp[1] / l, pp[2] / l], dn = v[0] * n[0] + v[1] * n[1] + v[2] * n[2];
+      const t = [v[0] - dn * n[0], v[1] - dn * n[1], v[2] - dn * n[2]], tl = Math.hypot(...t) || 1; return [t[0] / tl, t[1] / tl, t[2] / tl, n];
+    };
+    let d = flow(p); const base = pos.length / 3, lift0 = (st.lift || 0) * Math.max(0, c) * 1.4;
+    for (let i = 0; i <= steps; i++) {
+      const s = i / steps, n = d[3];
+      const side = [d[1] * n[2] - d[2] * n[1], d[2] * n[0] - d[0] * n[2], d[0] * n[1] - d[1] * n[0]], w2 = wid * .5 * (1 - s) ** .6 + .004, arch = .026 * (1 - s * .6);
+      // stop a chunk over the face: tips may cross the hairline at the sides and back, barely at the front
+      const cc = n[2] / (Math.hypot(n[0], n[2]) || 1), lim = thMax(cc) + (cc > .4 ? .04 : .14), thN = Math.acos(clamp(n[1], -1, 1));
+      const kk = kq + lift0 * (1 - s) + (thN > lim ? -.01 : 0);
+      [-1, 0, 1].forEach(j => { const v = onSkull([p[0] + side[0] * w2 * j, p[1] + side[1] * w2 * j, p[2] + side[2] * w2 * j], kk + (j === 0 ? arch : 0)); pos.push(...v); uv.push((j + 1) / 2, s); const sh = .72 + .28 * s + (j === 0 ? .06 : 0); col.push(sh, sh, sh); });
+      if (i < steps) { const stp = len / steps; p = [p[0] + d[0] * stp, p[1] + d[1] * stp, p[2] + d[2] * stp]; if (Math.acos(clamp(p[1] / Math.hypot(...p), -1, 1)) > lim + .1) break; d = flow(p); }
+    }
+    const rows = (pos.length / 3 - base) / 3;
+    for (let i = 0; i < rows - 1; i++) for (let j = 0; j < 2; j++) { const a = base + i * 3 + j, b = a + 1, c2 = a + 3, d2 = c2 + 1; idx.push(a, b, c2, b, d2, c2); }
+  }
+  const g = new T3.BufferGeometry(); g.setAttribute('position', new T3.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T3.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new T3.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); g.computeBoundingSphere();
+  return g;
 }
 
 // ---------------- cast: the cinematic person ----------------
@@ -11228,19 +11569,19 @@ function s3CutPerson(K, def, base) {
   const mA = [1, -1].map(sd => s3CutMat(T3, s3CutArmTex(T3, O, C, key, sd)));
   const mSkin = s3CutMat(T3, null, skinT), mShoe = s3CutMat(T3, null, C.shoes), mHand = O.gloves && !D.bare_hands ? s3CutMat(T3, null, O.gloves) : mSkin;
   // ---- proportions (~7.6 heads: head 0.235 of a 1.80 m figure) ----
-  const B = R.B, hh = .245 * (fem ? .97 : 1), hw = .163 * (fem ? .95 : 1), hd = .205 * (fem ? .97 : 1);
-  Object.assign(B, { legT: .44 * tall, legS: .42 * tall, legW: .12 * wide, pelW: (fem ? .36 : .33) * wide, torH: .52 * tall, torTop: .38 * shK * wide, torBot: .31 * wide, torD: .22 * wide, armU: .29 * tall, armL: .26 * tall, armW: .1, head: [hw, hh, hd], neck: .055, hunch: elder ? 8 : 0 });
+  const B = R.B, hh = .285 * (fem ? .97 : 1), hw = .19 * (fem ? .95 : 1), hd = .238 * (fem ? .97 : 1);
+  Object.assign(B, { legT: .44 * tall, legS: .42 * tall, legW: .12 * wide, pelW: (fem ? .36 : .33) * wide, torH: .52 * tall, torTop: .33 * shK * wide, torBot: .27 * wide, torD: .22 * wide, armU: .29 * tall, armL: .26 * tall, armW: .1, head: [hw, hh, hd], neck: .028, hunch: elder ? 8 : 0 });
   const bulk = O.bulk || 0, lb = O.legBulk || 0;
   R.ankleH = .07; R.hipY = B.legT + B.legS + R.ankleH;
   R.pelvis.position.set(0, R.hipY, 0);
   const hx = .088 * wide * (fem ? 1.04 : 1);
   R.hip.forEach((g, k) => g.position.set((k ? -1 : 1) * hx, -.02, 0)); R.kn.forEach(g => g.position.set(0, -B.legT, 0)); R.an.forEach(g => g.position.set(0, -B.legS, 0));
   R.spine.position.set(0, .06, 0);
-  const shX = .176 * shK * wide, shY = B.torH - .075;
+  const shX = .152 * shK * wide, shY = B.torH - .075;
   R.sh.forEach((g, k) => g.position.set((k ? -1 : 1) * shX, shY, 0)); R.shB = R.sh.map(g => g.position.y);
   R.el.forEach(g => g.position.set(0, -B.armU, 0)); R.hand.forEach(g => g.position.set(0, -B.armL, 0));
   R.neck.position.set(0, B.torH + .005, 0); R.head.position.set(0, B.neck + hh / 2, 0);
-  R.height = (R.hipY + .06 + B.torH + B.neck + hh) * R.sc;
+  R.height = (R.hipY + .06 + B.torH + B.neck + hh) * R.sc; R.headsTall = R.height / (hh * R.sc);
   R.style = 'cinematic';
   const M = (p, geo, mat, o = {}) => { const m = new T3.Mesh(geo, mat); m.castShadow = o.cast !== false; m.receiveShadow = true; if (o.p) m.position.set(...o.p); if (o.s) m.scale.set(...o.s); if (o.r) m.rotation.set(...o.r); p.add(m); R.parts.push(m); return m; };
   const skins = [];
@@ -11264,32 +11605,31 @@ function s3CutPerson(K, def, base) {
   const tw = B.torTop / 2 * 1.03 + bulk, tb = B.torBot / 2 + bulk, td = B.torD / 2 + bulk * .9, H = B.torH;
   // tucked shirts go inside the trousers (the belt line shows); jackets and untucked tops hang over them
   const tuck = !!O.belt && !O.hip, hipW = Math.max(O.hip ? tb * 1.08 : tb * 1.02, pw + .012 + bulk * .5), hipD = Math.max(td * 1.02, pd + .01 + bulk * .5);
-  const low = tuck ? [[-.04, pw * .86, pd * .86, 0, 0, 2.4]] : [[-.12, hipW, hipD + (O.hip ? .006 : 0), 0, 0, 2.4], [-.02, Math.max(tb, pw + .008), Math.max(td * .96, pd + .008), 0, 0, 2.4]];
+  const low = tuck ? [[-.04, pw * .86, pd * .86, 0, 0, 2.4]] : [[-.15, hipW * 1.05, (hipD + (O.hip ? .006 : 0)) * 1.05, 0, 0, 2.4], [-.02, Math.max(tb, pw + .008), Math.max(td * .96, pd + .008), 0, 0, 2.4]];
   const torso = [...low, [.1, tb * .97, td * .97, .004, 0, 2.4], [.24, tb * 1.04 + (tw - tb) * .35, td * 1.06, .01, 0, 2.5], [.34, tw * .98, td * 1.05, .01, 0, 2.6],
-    [H - .1, tw, td * 1.02, .006, 0, 2.7], [H - .055, tw * .98, td * .94, 0, 0, 2.7], [H - .025, tw * .86, td * .8, -.004, 0, 2.5], [H + .005, tw * .55, td * .6, -.008, 0, 2.2], [H + .03, .07 + bulk * .5, .062 + bulk * .5, -.006]];
-  if (O.collar === 'up' || O.collar === 'high' || O.hood) torso.push([H + (O.collar === 'high' ? .1 : .07), .062 + bulk * .4, .058 + bulk * .4, -.006]);
-  else torso.push([H + .045, .058, .054, -.006]);
+    [H - .1, tw, td * 1.02, .006, 0, 2.8], [H - .05, tw * .99, td * .94, 0, 0, 3.2], [H - .02, tw * .93, td * .8, -.004, 0, 3.2], [H + .004, tw * .62, td * .62, -.008, 0, 2.4], [H + .02, .078 + bulk * .5, .07 + bulk * .5, -.006]];
+  if (O.collar === 'up' || O.collar === 'high' || O.hood) torso.push([H + (O.collar === 'high' ? .075 : .05), .074 + bulk * .4, .068 + bulk * .4, -.006]);
+  else torso.push([H + .03, .068, .062, -.006]);
   M(R.spine, s3CutLoft(T3, torso, 20, { capBot: true }), mT);
   if (O.hood) M(R.spine, s3CutLoft(T3, [[H - .01, .1, .05, -.11], [H + .06, .12, .07, -.12], [H + .12, .09, .05, -.11]], 12, { capTop: true }), s3CutMat(T3, null, s3dark(top, .1)));
   // shirt collar points over a jacket / sweater, tie knot
   if (O.lapel && C.shirt) { [1, -1].forEach(sd => M(R.spine, s3CastSmoothGeo(T3, 'cutcol', () => new T3.BoxGeometry(1, 1, 1)), s3CutMat(T3, null, C.shirt), { p: [sd * .03, H + .02, td * .55 + .012], s: [.045, .028, .006], r: [-.5, 0, sd * .5], cast: false })); }
   // ---- arms (skinned at the elbow), deltoid caps, hands with fingers ----
   [1, -1].forEach((sd, k) => {
-    const U = B.armU, Lw = B.armL, a0 = .052 + bulk * .7, sl = O.sleeves === 'short' ? 0 : bulk * .6;
-    const rings = [[.068, a0 * .3, a0 * .3, 0, -sd * .012], [.055, a0 * .72, a0 * .74, 0, -sd * .006], [.03, a0 * .94, a0 * .95], [-.03, a0, a0 * .98], [-.14, a0 * .93, a0 * .9], [-U + .05, .041 + sl, .043 + sl], [-U, .04 + sl, .042 + sl], [-U - .05, .042 + sl, .043 + sl, .003], [-U - .12, .04 + sl * .9, .04 + sl * .9], [-U - Lw + .04, .029 + sl * .8, .032 + sl * .8], [-U - Lw + .006, .03 + sl * .7, .033 + sl * .7]];
+    const U = B.armU, Lw = B.armL, a0 = .045 + bulk * .7, sl = O.sleeves === 'short' ? 0 : bulk * .6;
+    const rings = [[.06, a0 * .3, a0 * .3, 0, -sd * .012], [.05, a0 * .72, a0 * .74, 0, -sd * .006], [.03, a0 * .94, a0 * .95], [-.03, a0, a0 * .98], [-.14, a0 * .88, a0 * .86], [-U + .05, .034 + sl, .036 + sl], [-U, .033 + sl, .035 + sl], [-U - .04, .037 + sl, .037 + sl, .004], [-U - .1, .036 + sl * .9, .034 + sl * .9], [-U - Lw + .04, .025 + sl * .8, .028 + sl * .8], [-U - Lw + .006, .026 + sl * .7, .029 + sl * .7]];
     const arm = M(R.sh[k], s3CutLoft(T3, rings, 12, { capBot: true, capTop: true }), mA[k]);
     skins.push(s3CutSkin(T3, arm, R.el[k], (x, y) => sst((-U + .04 - y) / .08)));
-    s3CutHand(K, R.hand[k], mHand, sd, R);
+    s3CutHand(K, R.hand[k], mHand, sd, R); R.hand[k].scale.setScalar(1.12);
+    // deltoid cap: a clear shoulder line over the arm root
   });
   R.fing = R.hand.map(h => h.userData.fing);
   // ---- neck, head, face ----
-  M(R.neck, s3CutLoft(T3, [[-.03, .056, .054], [.03, .052, .05, .004], [B.neck + .03, .05, .052, .01]], 12), mSkin);
+  M(R.neck, s3CutLoft(T3, [[-.03, .068, .064], [.02, .062, .058, .004], [B.neck + .045, .058, .056, .012]], 12), mSkin);
   const stub = D.beard ? (/stubble/.test(s3n(D.beard)) ? 'stubble' : 'beard') : asArr(D.accessory ?? D.accessories).map(s3n).find(a => /beard|stubble|goatee/.test(a)) ? 'stubble' : (!fem && r() < .3 ? 'stubble' : null);
   const mHead = s3CutMat(T3, s3CutSkinTex(T3, skinT, { stubble: stub }, skinT + '|' + stub), skinT);
   mHead.color.set('#ffffff'); mHead.userData.hex = skinT;
-  const headM = M(R.head, s3CutHeadGeo(T3), mHead, { s: [hw, hh, hd] }); headM.userData.s3skin = 1;
-  M(R.head, s3CastSmoothGeo(T3, 'cutnose', () => { const g = new T3.ConeGeometry(.5, 1, 4, 1); g.rotateY(Math.PI / 4); g.scale(1, 1, .7); return g; }), s3CutMat(T3, null, s3dark(skinT, .04)), { p: [0, -hh * .1, hd * .455], s: [.022, .05, .026], r: [-.3, 0, 0], cast: false });
-  [1, -1].forEach(sd => M(R.head, s3CastSmoothGeo(T3, 'cutear', () => new T3.SphereGeometry(.5, 8, 6)), s3CutMat(T3, null, s3dark(skinT, .06)), { p: [sd * hw * .49, -hh * .04, -hd * .04], s: [.018, .058, .036], r: [0, sd * -.3, 0], cast: false }));
+  const faceUp = s3CutFace(K, R, { hw, hh, hd, skin: skinT, mHead, seed: s3hash(String(D.look_seed ?? D.name ?? '') + (D.seed || 0)), browC: elder ? s3mix(hairC, '#888888', .3) : s3mix(s3dark(hairC, .15), skinT, .2), browK: fem ? .8 : 1, nose: fem ? .85 : 1 + (r() - .5) * .2, mouthK: fem ? .92 : 1 });
   if (F) { F.scale.setScalar(hw / .52 * 1.0); F.position.set(0, hh * .02, hd / 2 - .005); }
   // no cartoon blush discs on a realistic face: the live layer toggles stand-ins
   if (R.face && Array.isArray(R.face.blush)) R.face.blush = R.face.blush.map(m => { if (m && m.parent) m.parent.remove(m); return new T3.Object3D(); });
@@ -11302,7 +11642,8 @@ function s3CutPerson(K, def, base) {
   if (st && !/beanie|helmet/.test(hat)) {
     const mH = s3CutMat(T3, s3CutHairTex(T3, hairC, st, hk + hairC), hairC); mH.side = T3.DoubleSide;
     const g = s3CutHairGeo(T3, { ...st, seed: s3hash(D.name || 'h') });
-    const hm = M(R.head, g, mH, { s: [hw, hh, hd] }); hairMeshes.push(hm);
+    const hm = M(R.head, g, s3CutMat(T3, mH.map, hairC), { s: [hw, hh, hd] }); hm.material.side = T3.DoubleSide; hm.material.color.set(s3dark('#ffffff', .25)); hairMeshes.push(hm);
+    if (!/^(buzz)$/.test(hk)) { const mC = s3CutMat(T3, mH.map, hairC); mC.vertexColors = true; mC.side = T3.DoubleSide; hairMeshes.push(M(R.head, s3CutHairChunks(T3, st, s3hash(D.name || 'h') + 3, hw, hh, hd), mC, { s: [hw, hh, hd] })); }
     if (st.tail) { const tg = s3CutLoft(T3, [[-.22, .015, .015, -.06], [-.12, .032, .03, -.035], [-.02, .028, .028, -.02], [.03, .022, .022, -.01]], 8, { capBot: true }); hairMeshes.push(M(R.head, tg, mH, { p: [0, -hh * .05, -hd * .52], r: [.3, 0, 0] })); }
     if (st.bun) hairMeshes.push(M(R.head, s3CastSmoothGeo(T3, 'cutbun', () => new T3.SphereGeometry(.5, 10, 8)), mH, { p: [0, hh * .3, -hd * .45], s: [.07, .06, .06] }));
   }
@@ -11311,15 +11652,16 @@ function s3CutPerson(K, def, base) {
   const acc = asArr(D.accessory ?? D.accessories).map(s3n);
   const gl = D.glasses === true || acc.includes('glasses') ? 'glasses' : s3n(D.glasses) === 'sun' || acc.includes('sunglasses') || acc.includes('shades') ? 'sun' : acc.includes('goggles') ? 'goggles' : s3n(D.glasses) || null;
   if (gl) s3CutGlasses(K, R, gl, hw, hh, hd, M);
-  if (acc.includes('watch') || /suit|quarterzip|vest/.test(ok)) M(R.el[0], s3CastSmoothGeo(T3, 'cutwatch', () => new T3.BoxGeometry(1, 1, 1)), s3CutMat(T3, null, acc.includes('watch') ? '#c9c4b8' : '#2a2a2e'), { p: [0, -B.armL + .045, 0], s: [.072, .016, .072], cast: false });
+  if (acc.includes('watch')) M(R.el[0], s3CastSmoothGeo(T3, 'cutwatch', () => new T3.CylinderGeometry(.5, .5, 1, 12)), s3CutMat(T3, null, '#c9c4b8'), { p: [0, -B.armL + .03, 0], s: [.05, .012, .05], cast: false });
   // ---- face decals over the new head ----
   if (typeof s3FaceBuild === 'function') {
     try { s3FaceBuild(K, R, { skin: skinT, hairC, F }); if (typeof s3FaceCheckHair === 'function') s3FaceCheckHair(K, R); } catch (e) { s3warn('cinematic face: ' + (e && e.message || e)); }
   }
   // ---- per frame: skin the knees and elbows after the director and the live layer have posed the joints ----
   R.cutSkins = skins;
-  if (Array.isArray(Wd.anims)) Wd.anims.push(() => { for (const s of skins) s3CutSkinUpdate(s); s3CutPropScale(R); });
-  R.gests = (R.gests || []).filter(x => x !== 'tie' && x !== 'cuffs'); if (O.lapel) R.gests.push('cuffs');
+  if (Wd.look && Wd.look.cine && !Wd._cutLitHook && Array.isArray(Wd.anims)) { Wd._cutLitHook = 1; Wd.anims.push(() => s3CutLightFrame(Wd)); }
+  if (Array.isArray(Wd.anims)) Wd.anims.push(() => { for (const s of skins) s3CutSkinUpdate(s); s3CutPropScale(R); if (R.root.visible) faceUp(); });
+  R.gests = ['shift', 'nod', 'shift', 'lookaround'];   // idle business: weight shifts, small nods and head turns (blinks and breathing come from 46b/46g); no phone
   R.cut = { outfit: ok, hair: hk, glasses: gl, hat };
   return R;
 }
@@ -11361,16 +11703,18 @@ function s3CutHat(K, R, kind, col, hw, hh, hd, M) {
   }
 }
 function s3CutGlasses(K, R, kind, hw, hh, hd, M) {
-  const T3 = K.T3, st = S3F_STYLE.cinematic || { ex: .2, ey: .03 }, y = st.ey * hh + hh * .035, z = hd * .5 + .008, ex = st.ex * hw * 1.05, dark = s3CutMat(T3, null, '#1c1a1c');
+  const T3 = K.T3, st = S3F_STYLE.cinematic || { ex: .2, ey: .03 }, E = R.cutEye, y = E ? E.y + E.re * .15 : st.ey * hh + hh * .035, z = E ? E.z + E.re * .5 : hd * .5 + .008, ex = E ? E.x : st.ex * hw * 1.05, lr = E ? E.re * 1.45 : .05, dark = s3CutMat(T3, null, '#1c1a1c');
   const G = new T3.Group(); G.position.set(0, y, z); R.head.add(G);
   if (kind === 'goggles') { M(G, s3CastSmoothGeo(T3, 'cutgog', () => new T3.SphereGeometry(.5, 14, 8, 0, TAU, 0, Math.PI / 2)), s3CutMat(T3, null, '#e0a040'), { p: [0, .045, -.012], s: [hw * 1.05, .05, .06], r: [Math.PI / 2, 0, 0] }); return; }
   const lens = kind === 'sun' ? new T3.MeshBasicMaterial({ color: new T3.Color('#141418'), transparent: true, opacity: .92 }) : new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), transparent: true, opacity: .08, depthWrite: false });
   [1, -1].forEach(sd => {
-    M(G, K.G.ring(.4, 16), dark, { p: [sd * ex, 0, .002], s: [.056, .042, 1], cast: false });
-    M(G, K.G.circ(16), lens, { p: [sd * ex, 0, 0], s: [.05, .037, 1], cast: false });
-    M(G, s3CastSmoothGeo(T3, 'cutbar', () => new T3.BoxGeometry(1, 1, 1)), dark, { p: [sd * hw * .49, .005, -hd * .25], s: [.004, .005, hd * .52], cast: false });
+    M(G, K.G.ring(.4, 16), dark, { p: [sd * ex, 0, .002], s: [lr * 2.3, lr * 1.75, 1], cast: false });
+    M(G, K.G.circ(16), lens, { p: [sd * ex, 0, 0], s: [lr * 2.1, lr * 1.6, 1], cast: false });
+    // temple arm from the outer rim back to the ear
+    const ox = sd * (ex + lr * 1.1), ex2 = sd * hw * .5, zb = -z - hd * .05, len = Math.hypot(ex2 - ox, zb);
+    const bar = M(G, s3CastSmoothGeo(T3, 'cutbar', () => new T3.BoxGeometry(1, 1, 1)), dark, { p: [(ox + ex2) / 2, .002, zb / 2], s: [.003, .004, len], cast: false }); bar.rotation.y = Math.atan2(ex2 - ox, zb) + Math.PI;
   });
-  M(G, s3CastSmoothGeo(T3, 'cutbar', () => new T3.BoxGeometry(1, 1, 1)), dark, { p: [0, .006, .002], s: [ex * .9, .004, .004], cast: false });
+  M(G, s3CastSmoothGeo(T3, 'cutbar', () => new T3.BoxGeometry(1, 1, 1)), dark, { p: [0, .003, .002], s: [ex * 2 - lr * 2.2, .004, .004], cast: false });
 }
 // the 46g face layout for this head (eyes a little above the head's middle, mouth a third of the way to the chin)
 if (typeof S3F_STYLE === 'object') S3F_STYLE.cinematic = { ex: .21, ey: .035, my: -.3, ew: .31, mw: .42, bean: 0 };
@@ -11385,6 +11729,630 @@ if (typeof s3GestPose === 'function') {
     [1, -1].forEach(sd => armP(q, sd, lerp(0, -10, e), lerp(7, 13, e), lerp(10, 38, e), lerp(0, -12, e)));
     q[Q.spx] -= 2 * e; q[Q.nkx] += 2 * e;
     if (c.rig && c.rig.fing) { s3DuoFingers(c.rig, 0, 'fist', e * .7, 0); s3DuoFingers(c.rig, 1, 'fist', e * .7, 0); }
+  };
+}
+
+// ---------------- idle business: a cinematic person never pulls out a phone, fidgets or reads on its own ----------------
+// 46d's s3dBiz fills idle stretches with props and fidgets; for cinematic rigs an idle stretch is a small head turn (toward a
+// nearby person, else a little to one side). Breathing, weight shifts, nods and blinks come from the live layer and 46g.
+if (typeof s3dBiz === 'function') {
+  const baseBiz = s3dBiz;
+  s3dBiz = function (Wd, c, t0, t1, r, k, bs) {
+    if (!c || !c.rig || c.rig.style !== 'cinematic') return baseBiz(Wd, c, t0, t1, r, k, bs);
+    const q = s3PosAt(c, t0); let tg = null, nd = 3;
+    Wd.chars.forEach(o => { if (o === c || o.kind !== 'person' || o.extra) return; const p = s3PosAt(o, t0), d = Math.hypot(p.x - q.x, p.z - q.z); if (d < nd && r() < .7) { nd = d; tg = { c: o, p: [p.x, p.z] }; } });
+    if (!tg) { const a = q.yaw + (r() < .5 ? -1 : 1) * (.2 + r() * .35); tg = { p: [q.x + Math.sin(a) * 5, q.z + Math.cos(a) * 5] }; }
+    c.looks.unshift({ t0, t1, tg, biz: true });
+  };
+}
+
+// ---------------- composition: a cinematic medium / address / close shot crops at the waist by design ----------------
+// 46d's s3Comp counts body points (hips, shoulders) outside the picture as framing faults; inside the 6:5 band that pushes the
+// solver to high, looking-down angles. For cinematic-look worlds only, those crop points are not faults (the head safe area,
+// head size, line of sight and wall checks still apply unchanged).
+if (typeof s3Comp === 'function') {
+  const baseComp = s3Comp;
+  s3Comp = function (Wd, sh, tt, aspect, tcam, rays) {
+    const r = baseComp(Wd, sh, tt, aspect, tcam, rays);
+    if (r && Wd && Wd.look && Wd.look.cine && sh && /^(address|medium|close|over_shoulder)$/.test(sh.type)) r.frame = 0;
+    return r;
+  };
+}
+
+// ---------------- per-pixel shading for cinematic-look worlds ----------------
+// 46e converts every lit material of a retro-family world to a per-vertex Lambert. In a cinematic-look world lit materials
+// become per-pixel Standard instead (rough, no metal), keeping 46e's colour post (levels, grade, grain); unlit ones go to 46e.
+if (typeof s3LookMat === 'function') {
+  const baseLM = s3LookMat;
+  s3LookMat = function (T3, src, Wd, isChar) {
+    const L = Wd && Wd.look;
+    if (!L || !L.cine || L.family !== 'retro' || !src || src.isMeshBasicMaterial || src.isShaderMaterial) return baseLM(T3, src, Wd, isChar);
+    const ck = 'cinePh|' + src.uuid + (isChar ? '|c' : ''), cache = S3.lookMats || (S3.lookMats = new Map()); let m = cache.get(ck); if (m) return m;
+    s3LookU(T3);
+    m = new T3.MeshStandardMaterial({ color: src.color ? src.color.clone() : new T3.Color('#ffffff'), map: src.map || null, roughness: isChar ? .72 : .86, metalness: 0, flatShading: !!src.flatShading });
+    m.onBeforeCompile = s3LookRxInject(false); m.customProgramCacheKey = () => 's3rxPh';
+    ['side', 'transparent', 'opacity', 'depthWrite', 'depthTest', 'alphaTest', 'vertexColors', 'visible', 'polygonOffset', 'polygonOffsetFactor', 'polygonOffsetUnits'].forEach(k => { if (src[k] !== undefined) m[k] = src[k]; });
+    m.userData.rx = 1; m.userData.src = src; cache.set(ck, m); return m;
+  };
+}
+
+// ---------------- cinematic lighting (cinematic-look worlds only) ----------------
+// warm key with soft shadow maps (characters and furniture shadow the floor and walls; in interiors the room's own big shell
+// pieces don't, so the key reads as light from the room's windows and lamps), a cool hemisphere fill, a cool rim light set
+// behind the subject every frame (from the lens's point of view), a little more contact shadow. Sets may give Wd.cutKeyDir.
+function s3CutLightFrame(Wd) {
+  const T3 = window.THREE; if (!T3 || !Wd.look || !Wd.look.cine || !Wd.key || !Wd.hemi) return;
+  if (!Wd._cutLit) {
+    Wd._cutLit = 1;
+    const interior = typeof S3SET_INTERIOR !== 'undefined' && S3SET_INTERIOR.has(Wd.setKind), night = !!(Wd.tod && Wd.tod.stars);
+    if (Wd.cutKeyDir) Wd.keyDir.set(...Wd.cutKeyDir).normalize();
+    Wd.key.color.lerp(new T3.Color(night ? '#ffc58a' : '#ffd8a8'), .75); Wd.key.intensity *= interior ? 1.55 : 1.25;
+    Wd.hemi.color.lerp(new T3.Color(night ? '#6a7aa8' : '#a6bad6'), .55); Wd.hemi.groundColor.lerp(new T3.Color('#463a34'), .5); Wd.hemi.intensity *= interior ? .62 : .7;
+    Wd.key.shadow.radius = 3; Wd.key.shadow.bias = -.0004; Wd.key.shadow.normalBias = .03;
+    if (Wd.key.shadow.mapSize.x < 2048) { Wd.key.shadow.mapSize.set(2048, 2048); if (Wd.key.shadow.map) { Wd.key.shadow.map.dispose(); Wd.key.shadow.map = null; } }
+    if (interior) {   // the shell (floor, walls, ceiling) never blocks the key; everything smaller still casts
+      const bb = new T3.Box3(), v = new T3.Vector3();
+      Wd.scene.traverse(o => { if (!o.isMesh || !o.castShadow || o.userData.s3face) return; bb.setFromObject(o); bb.getSize(v); if (Math.max(v.x, v.y, v.z) > 4.5 && Math.min(v.x, v.y, v.z) < .6) o.castShadow = false; });
+    }
+    const rim = new T3.DirectionalLight(new T3.Color(night ? '#9fb4ff' : '#e6eeff'), interior ? 1.1 : .85); rim.castShadow = false;
+    Wd.scene.add(rim); Wd.scene.add(rim.target); Wd._cutRim = rim;
+  }
+  const cam = typeof S3F !== 'undefined' && S3F.cam, rim = Wd._cutRim; if (!cam || !rim) return;
+  const d = cam.getWorldDirection(new T3.Vector3()); d.y = 0; if (d.lengthSq() < 1e-6) d.set(0, 0, -1); d.normalize();
+  rim.target.position.set(0, 0, 0); rim.position.set(d.x * 10 + d.z * 3, 7, d.z * 10 - d.x * 3); rim.target.updateMatrixWorld();
+  // a soft camera-side fill on the speaker's face (a little to one side, a little above), so a face is never flat or backlit
+  if (!Wd._cutFill) { Wd._cutFill = new T3.PointLight(new T3.Color('#fff0e2'), 0, 2.8, 2); Wd._cutFill.castShadow = false; Wd.scene.add(Wd._cutFill); }
+  const fl = Wd._cutFill; let who = null, best = 1e9;
+  for (const c of Wd.chars) { const R = c.rig; if (!R || R.style !== 'cinematic' || !R.root.visible || c.extra) continue; const fs = R.face && R.face.fs; const hp = R.head.getWorldPosition(new T3.Vector3()); const v = hp.clone().sub(cam.position), dd = v.length(); const ang = v.normalize().dot(cam.getWorldDirection(new T3.Vector3())); if (ang < .8) continue; const sc = dd * (fs && fs.spk ? .3 : 1) * (2 - ang); if (sc < best) { best = sc; who = hp; } }
+  if (!who) { fl.intensity = 0; return; }
+  const tc = cam.position.clone().sub(who); tc.y = 0; tc.normalize(); const side = new T3.Vector3(tc.z, 0, -tc.x);
+  fl.position.copy(who).addScaledVector(tc, .95).addScaledVector(side, .35); fl.position.y += .28; fl.intensity = 1.5;
+}
+
+// read-only view for tests / QA harnesses (no behaviour)
+if (typeof window !== 'undefined') window.__s3cut = { frameRect: s3CutFrameRect, aspect: s3CutAspect, outfits: Object.keys(S3_CUT_OUTFIT), hairs: Object.keys(S3_CUT_HAIRS) };
+
+// ---------- cutscene sets: detailed, realistic-scale places for cinematic shorts (registered into the 46c set kit) ----------
+// mountain_house (lake house / chalet living room with a laptop-covered table), ski_slope (chairlift, pines, lodge),
+// golf_course (fairway, green, bunker, pond, carts), frat_living (party living room), coffee_house (brick café),
+// stone_quad (old stone college hall on a lawn, plain-text name, no crests). Original designs; no brands, logos or real places.
+// Surfaces are small procedural canvas textures (wood, stone, snow, grass, brick, carpet, plaster) with nearest filtering.
+// Props: open laptops (spreadsheet / chart / slides / call screens that scroll), monitors, mugs and paper cups, golf carts,
+// suitcases and ski bags, a fireplace that flickers, string lights, a chairlift whose chairs travel (loop-safe).
+
+// ---------------- surfaces ----------------
+const S3_CUT_SURF = {
+  // planks: per-plank tone, staggered butt joints, wavy grain lines, knots, dark seams
+  wood: (g, w, h, c, r) => { const n = 4, ph = h / n; for (let i = 0; i < n; i++) { const pc = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .03 + r() * .07); g.fillStyle = pc; g.fillRect(0, i * ph, w, ph);
+      for (let k = 0; k < 7; k++) { const y0 = i * ph + 2 + r() * (ph - 4), a = .6 + r() * 1.4, f = 2 + r() * 4, sh = r() * 6; g.strokeStyle = s3dark(pc, .1 + r() * .12); g.lineWidth = .8; g.beginPath(); for (let x = 0; x <= w; x += 4) { const y = y0 + Math.sin(x / w * TAU * f / 3 + sh) * a; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
+      if (r() < .6) { const kx = r() * w, ky = i * ph + ph * (.3 + r() * .4); g.fillStyle = s3dark(pc, .3); g.beginPath(); g.ellipse(kx, ky, 2.5 + r() * 2, 1.2, 0, 0, TAU); g.fill(); g.strokeStyle = s3dark(pc, .18); g.beginPath(); g.ellipse(kx, ky, 5, 2.4, 0, 0, TAU); g.stroke(); }
+      g.fillStyle = s3dark(c, .38); g.fillRect(0, i * ph, w, 1); const jx = (i * .37 + r() * .2) % 1 * w; g.fillRect(jx, i * ph, 1, ph); } },
+  // irregular stones with mortar, a lit top edge and a shadowed bottom edge per stone
+  stone: (g, w, h, c, r) => { g.fillStyle = s3dark(c, .35); g.fillRect(0, 0, w, h); const rows = 5; for (let j = 0; j < rows; j++) { let x = -r() * w * .2; const y0 = j * h / rows; while (x < w) { const sw = w * (.18 + r() * .22), sc = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .04 + r() * .12), yy = y0 + 1 + r() * 1.5, hh = h / rows - 2 - r() * 1.5;
+      g.fillStyle = sc; g.beginPath(); g.moveTo(x + 2, yy); g.lineTo(x + sw - 2, yy + r()); g.lineTo(x + sw - 1, yy + hh - 1); g.lineTo(x + 1, yy + hh); g.closePath(); g.fill();
+      g.fillStyle = s3mix(sc, '#ffffff', .15); g.fillRect(x + 2, yy, sw - 4, 1); g.fillStyle = s3dark(sc, .2); g.fillRect(x + 2, yy + hh - 1, sw - 4, 1);
+      for (let k = 0; k < 14; k++) { g.fillStyle = s3dark(sc, r() * .18); g.fillRect(x + r() * sw, yy + r() * hh, 1, 1); } x += sw; } } },
+  brick: (g, w, h, c, r) => { g.fillStyle = '#c9c0b0'; g.fillRect(0, 0, w, h); const rows = 8; for (let j = 0; j < rows; j++) { const off = j % 2 ? w / 8 : 0; for (let i = -1; i < 4; i++) { g.fillStyle = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .03 + r() * .1); g.fillRect(off + i * w / 4 + 1, j * h / rows + 1, w / 4 - 2, h / rows - 2); } } },
+  // snow with blue-grey ripples and ski / boot tracks
+  snow: (g, w, h, c, r) => { for (let k = 0; k < 900; k++) { g.fillStyle = r() < .5 ? s3mix(c, '#9fb2c8', .1 + r() * .2) : '#ffffff'; g.fillRect(r() * w, r() * h, 1 + r() * 2, 1); }
+      g.strokeStyle = s3mix(c, '#8aa0bc', .35); g.lineWidth = 1; for (let t = 0; t < 3; t++) { const x0 = r() * w, dx = (r() - .5) * w * .5; [0, 4].forEach(o => { g.beginPath(); g.moveTo(x0 + o, 0); g.bezierCurveTo(x0 + o + dx, h * .33, x0 + o - dx, h * .66, x0 + o + dx * .3, h); g.stroke(); }); }
+      for (let k = 0; k < 18; k++) { g.fillStyle = s3mix(c, '#7f96b4', .3); g.fillRect(r() * w, r() * h, 3, 2); } },
+  // grass: blades in two tones, clumps, a few clover-dark patches
+  grass: (g, w, h, c, r) => { for (let k = 0; k < 14; k++) { g.fillStyle = s3mix(c, r() < .5 ? '#2a4a1a' : '#c8d890', .06 + r() * .08); g.beginPath(); g.ellipse(r() * w, r() * h, 6 + r() * 14, 4 + r() * 8, 0, 0, TAU); g.fill(); }
+      for (let k = 0; k < 1500; k++) { g.fillStyle = s3mix(c, r() < .55 ? '#1e3a12' : '#d8e8a0', .08 + r() * .2); g.fillRect(r() * w, r() * h, 1, 2 + r() * 3); } },
+  stripes: (g, w, h, c, r) => { g.fillStyle = s3mix(c, '#ffffff', .07); g.fillRect(0, 0, w / 2, h); S3_CUT_SURF.grass(g, w, h, c, r); },
+  rug: (g, w, h, c, r) => { g.fillStyle = s3dark(c, .25); g.fillRect(0, 0, w, h); g.fillStyle = c; g.fillRect(6, 6, w - 12, h - 12); g.strokeStyle = s3mix(c, '#e8d8b0', .5); g.lineWidth = 2; g.strokeRect(10, 10, w - 20, h - 20); g.strokeRect(16, 16, w - 32, h - 32);
+    g.fillStyle = s3mix(c, '#e8d8b0', .35); for (let i = 0; i < 4; i++) { const cx = w * (.3 + (i % 2) * .4), cy = h * (.3 + (i >> 1) * .4); g.beginPath(); g.moveTo(cx, cy - 10); g.lineTo(cx + 8, cy); g.lineTo(cx, cy + 10); g.lineTo(cx - 8, cy); g.closePath(); g.fill(); }
+    for (let k = 0; k < 1400; k++) { g.fillStyle = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .04 + r() * .06); g.fillRect(r() * w, r() * h, 1, 1); } },
+  carpet: (g, w, h, c, r) => { for (let k = 0; k < 2000; k++) { g.fillStyle = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .05 + r() * .08); g.fillRect(r() * w, r() * h, 1, 1); } },
+  plaster: (g, w, h, c, r) => { for (let k = 0; k < 40; k++) { g.fillStyle = s3mix(c, r() < .5 ? '#3a3028' : '#ffffff', .03 + r() * .04); g.beginPath(); g.ellipse(r() * w, r() * h, 6 + r() * 16, 4 + r() * 10, r() * 3, 0, TAU); g.fill(); } for (let k = 0; k < 900; k++) { g.fillStyle = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .02 + r() * .05); g.fillRect(r() * w, r() * h, 1 + (r() < .2), 1); } },
+  sand: (g, w, h, c, r) => { for (let k = 0; k < 400; k++) { g.fillStyle = s3mix(c, r() < .5 ? '#8a6a3a' : '#ffffff', .08 + r() * .1); g.fillRect(r() * w, r() * h, 1, 1); } },
+  water: (g, w, h, c, r) => { for (let k = 0; k < 60; k++) { g.fillStyle = s3mix(c, '#ffffff', .1 + r() * .15); g.fillRect(r() * w, r() * h, 4 + r() * 8, 1); } },
+  paving: (g, w, h, c, r) => { for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { g.fillStyle = s3mix(c, r() < .5 ? '#000000' : '#ffffff', .03 + r() * .06); g.fillRect(i * w / 4 + 1, j * h / 4 + 1, w / 4 - 1, h / 4 - 1); } },
+};
+function s3CutSurf(K, kind, col, rx = 1, ry = 1, o = {}) {
+  const T3 = K.T3, Wd = K.Wd, key = [kind, col, rx.toFixed(2), ry.toFixed(2), o.basic ? 'b' : ''].join('|'); Wd.cutSurf = Wd.cutSurf || {};
+  if (Wd.cutSurf[key]) return Wd.cutSurf[key];
+  const r = rng(s3hash(kind + col));
+  const tex = s3SetCanvas(K, 128, 128, (g, w, h) => { g.fillStyle = col; g.fillRect(0, 0, w, h); (S3_CUT_SURF[kind] || S3_CUT_SURF.plaster)(g, w, h, col, r); }, { wrap: true });
+  tex.wrapS = tex.wrapT = 1000; tex.repeat.set(rx, ry); tex.magFilter = T3.NearestFilter; tex.minFilter = 1008; tex.generateMipmaps = true; tex.needsUpdate = true;
+  const m = o.basic ? new T3.MeshBasicMaterial({ color: new T3.Color('#ffffff'), map: tex }) : new T3.MeshLambertMaterial({ color: new T3.Color('#ffffff'), map: tex });
+  m.userData.hex = col; m.userData.rxTex = 'none';
+  return (Wd.cutSurf[key] = m);
+}
+const s3CutM = (K, hex, o) => { const m = K.M(hex, { ...(o || {}), tex: 'none' }); return m; };
+
+// ---------------- screens (spreadsheet, slides, chat, chart via 46c) ----------------
+function s3CutScreen(K, kind, o = {}) {
+  if (kind === 'chart' || kind === 'candles' || kind === 'code' || kind === 'call') return s3SetScreen(K, kind, o);
+  const Wd = K.Wd, T3 = K.T3; Wd.cutScr = Wd.cutScr || {}; const key = kind + '|' + (o.text || ''); if (Wd.cutScr[key]) return Wd.cutScr[key];
+  const r = rng(s3hash(key) + Wd.seed);
+  const tex = s3SetCanvas(K, 256, 160, (g, w, h) => {
+    if (kind === 'sheet') {   // a spreadsheet: header band, grid, numbers as short bars, a highlighted column
+      g.fillStyle = '#f4f6f4'; g.fillRect(0, 0, w, h); g.fillStyle = '#2f7a4a'; g.fillRect(0, 0, w, 14);
+      g.fillStyle = '#dfe8df'; g.fillRect(0, 14, 22, h); g.fillRect(0, 14, w, 10);
+      g.strokeStyle = '#c4ccc4'; g.lineWidth = 1; for (let x = 22; x < w; x += 34) { g.beginPath(); g.moveTo(x + .5, 14); g.lineTo(x + .5, h); g.stroke(); } for (let y = 24; y < h; y += 9) { g.beginPath(); g.moveTo(0, y + .5); g.lineTo(w, y + .5); g.stroke(); }
+      g.fillStyle = 'rgba(80,150,220,.18)'; g.fillRect(124, 24, 34, h);
+      for (let y = 26; y < h; y += 9) for (let x = 26; x < w; x += 34) { g.fillStyle = r() < .12 ? '#c0453f' : '#2b2630'; g.fillRect(x + 30 - (8 + r() * 18), y + 2, 8 + r() * 18 | 0, 4); }
+      g.fillStyle = '#ffffff'; g.fillRect(4, 4, 60, 6);
+    } else if (kind === 'slides') {
+      g.fillStyle = '#eef0f4'; g.fillRect(0, 0, w, h); g.fillStyle = '#1f3a5a'; g.fillRect(0, 0, w, 26); g.fillStyle = '#ffffff'; g.fillRect(10, 9, 110, 8);
+      g.fillStyle = '#3c6e9e'; [50, 80, 64, 104, 92].forEach((v, i) => g.fillRect(24 + i * 30, h - 18 - v, 20, v)); g.fillStyle = '#2b2630'; g.fillRect(180, 40, 64, 5); g.fillRect(180, 52, 52, 5); g.fillRect(180, 64, 58, 5);
+    } else if (kind === 'flash') {   // study flashcards / notes
+      g.fillStyle = '#fbfaf4'; g.fillRect(0, 0, w, h); g.strokeStyle = '#a8c8e8'; for (let y = 20; y < h; y += 12) { g.beginPath(); g.moveTo(0, y + .5); g.lineTo(w, y + .5); g.stroke(); }
+      g.fillStyle = '#2b2630'; for (let y = 24; y < h; y += 12) g.fillRect(12, y - 7, 40 + r() * 180, 4);
+    } else { g.fillStyle = '#1b2230'; g.fillRect(0, 0, w, h); g.fillStyle = '#4fd18b'; for (let y = 10; y < h; y += 14) g.fillRect(10, y, 40 + r() * 160, 5); }
+  }, { wrap: true });
+  const mat = new T3.MeshBasicMaterial({ map: tex, color: new T3.Color('#f2f2f2') });
+  const P = s3num(o.P, 14);
+  if (s3SetAmb(Wd) > 0 && kind !== 'slides') Wd.anims.push(t => { tex.offset.y = s3SetU(Wd, t, P, (s3hash(key) % 97) / 97); });
+  return (Wd.cutScr[key] = mat);
+}
+// an open laptop on a surface (y = surface height), screen facing +z of its group (toward whoever sits at +z)
+function s3CutLaptop(K, p, x, y, z, ry, kind = 'sheet', o = {}) {
+  const g = K.grp(p, x, y, z, ry), c = o.color || '#9aa0a8';
+  K.box(g, c, .33, .016, .23, 0, .008, 0); K.box(g, '#2b2b30', .29, .004, .12, 0, .017, .02, { cast: false });
+  const lid = K.grp(g, 0, .016, -.115); lid.rotation.x = -.32;
+  K.box(lid, c, .33, .22, .012, 0, .11, 0); K.mesh(lid, K.G.plane(), s3CutScreen(K, kind, o), .3, .19, 1, 0, .115, .0065, { cast: false, recv: false, ry: 0 });
+  return g;
+}
+function s3CutMug(K, p, x, y, z, col) { const g = K.grp(p, x, y, z); K.cyl(g, col || '#e8e4dc', .04, .09, 0, .045, 0, 10); K.cyl(g, '#3a2418', .034, .005, 0, .088, 0, 10, { cast: false }); return g; }
+function s3CutCup(K, p, x, y, z, col) { const g = K.grp(p, x, y, z); K.mesh(g, K.G.taper(1.25), col || '#c0392b', .075, .12, .075, 0, .06, 0); return g; }
+function s3CutSuitcase(K, p, x, z, ry, col, o = {}) {
+  const g = K.grp(p, x, 0, z, ry), h = o.h || .62;
+  K.cham(g, col, .42, h, .25, 0, h / 2 + .05, 0); K.box(g, s3dark(col, .2), .43, .02, .26, 0, h * .55, 0, { cast: false });
+  K.box(g, '#2b2630', .03, .32, .03, -.1, h + .2, -.08); K.box(g, '#2b2630', .03, .32, .03, .1, h + .2, -.08); K.box(g, '#2b2630', .23, .03, .04, 0, h + .36, -.08);
+  [[-.15, -.08], [.15, -.08]].forEach(([a, b]) => K.cyl(g, '#1f1f24', .03, .03, a, .03, b, 8));
+  s3Bake(K, g); return g;
+}
+function s3CutChair(K, p, x, z, ry, wood, place) {
+  const g = K.grp(p, x, 0, z, ry), Wd = K.Wd;
+  K.box(g, wood, .44, .05, .44, 0, .46, 0); [[-.19, -.19], [.19, -.19], [-.19, .19], [.19, .19]].forEach(([a, b]) => K.box(g, s3dark(wood, .15), .04, .46, .04, a, .23, b));
+  K.box(g, wood, .44, .5, .04, 0, .72, -.2); s3Bake(K, g);
+  const [wx, wz] = s3L2W(x, z, ry, 0, .02); s3Seat(Wd, wx, wz, ry, .47, { place }); return g;
+}
+function s3CutSofa(K, p, x, z, ry, col, w = 2.2, place) {
+  const g = K.grp(p, x, 0, z, ry), Wd = K.Wd, m = s3CutSurf(K, 'carpet', col, 2, 1);
+  K.box(g, m, w, .42, .9, 0, .21, 0); K.box(g, m, w, .5, .22, 0, .62, -.34); [1, -1].forEach(sd => K.box(g, m, .2, .62, .9, sd * (w / 2 - .1), .31, 0));
+  for (let i = 0; i < Math.round(w / .75); i++) K.cham(g, s3mix(col, '#ffffff', .06), w / Math.round(w / .75) - .06, .14, .7, -w / 2 + .1 + (i + .5) * (w - .2) / Math.round(w / .75), .48, .05);
+  s3Bake(K, g);
+  const n = Math.max(1, Math.round(w / .8)); for (let i = 0; i < n; i++) { const lx = -w / 2 + .3 + (i + .5) * (w - .6) / n, [wx, wz] = s3L2W(x, z, ry, lx, .1); s3Seat(Wd, wx, wz, ry, .5, { place }); }
+  return g;
+}
+function s3CutPine(K, p, x, z, s = 1, snow = false) {
+  const g = K.grp(p, x, 0, z), r = rng(s3hash(`pine${x.toFixed(1)},${z.toFixed(1)}`)), dark = pick2(['#2f4a3a', '#2a4434', '#35503e'], s3hash(x + ',' + z));
+  K.cyl(g, '#4a3628', .12 * s, 1.2 * s, 0, .6 * s, 0, 6);
+  for (let i = 0; i < 4; i++) { const rr = (1.25 - i * .27) * s, hh = 1.4 * s, y = (1.2 + i * .78) * s; K.cone(g, dark, rr, hh, 0, y, 0, 8); if (snow) K.cone(g, '#f2f5f8', rr * .78, hh * .42, 0, y + hh * .32, 0, 8); }
+  g.rotation.y = r() * TAU; s3Bake(K, g); s3Reg(K.Wd, g, { solid: false }); s3SetSway(K, g, .01, 4.2); return g;
+}
+function s3CutRoundTree(K, p, x, z, s = 1, col) {
+  const g = K.grp(p, x, 0, z), r = rng(s3hash(`rt${x.toFixed(1)},${z.toFixed(1)}`)), c = col || pick2(['#4a6a3a', '#56763e', '#3f5e34', '#6a7a3a'], s3hash(x + '/' + z));
+  K.cyl(g, '#4a3a2e', .16 * s, 2.2 * s, 0, 1.1 * s, 0, 7);
+  for (let k = 0; k < 5; k++) K.ico(g, k % 2 ? c : s3mix(c, '#000000', .1), (.9 + r() * .5) * s, (r() - .5) * 1.4 * s, (2.6 + r() * 1.2) * s, (r() - .5) * 1.4 * s);
+  s3Bake(K, g); s3Reg(K.Wd, g, { solid: false }); s3SetSway(K, g, .012, 4.6); return g;
+}
+// a painted view for big windows: sky, layered snowy mountains, pines, a lake. 1024 px wide (fine steps under the nearest
+// filter, not staircase blocks). layer 'far' = sky and far peaks, 'mid' = near ridge, lake and pines on a clear sky (parallax).
+function s3CutViewTex(K, kind, layer) {
+  const Wd = K.Wd, key = kind + (layer ? '|' + layer : ''); Wd.cutView = Wd.cutView || {}; if (Wd.cutView[key]) return Wd.cutView[key];
+  const r = rng(s3hash(kind) + 5), night = Wd.tod.stars, W0 = 1024, H0 = 512;
+  return (Wd.cutView[key] = s3SetCanvas(K, W0, H0, (g, w, h) => {
+    const sky = layer !== 'mid', lakeK = kind === 'lake' || kind === 'mountains', farOnly = layer === 'far';
+    if (sky) { const gr = g.createLinearGradient(0, 0, 0, h * .62); gr.addColorStop(0, night ? '#1a2238' : '#8fb0c8'); gr.addColorStop(1, night ? '#2a3350' : '#e2e8ea'); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+      if (!night) { g.fillStyle = 'rgba(255,255,255,.55)'; for (let i = 0; i < 7; i++) { const cx = r() * w, cy = h * (.08 + r() * .22), cw = 60 + r() * 110; for (let j = 0; j < 5; j++) { g.beginPath(); g.ellipse(cx + (j - 2) * cw * .22, cy + (j % 2) * 4, cw * (.22 + r() * .12), 7 + r() * 6, 0, 0, TAU); g.fill(); } } } }
+    const prof = (x, base, amp, seed) => base - amp * (.55 + .3 * Math.sin(x / w * TAU * 1.3 + seed) * Math.sin(x / w * TAU * 2.7 + seed * 3) + .12 * Math.sin(x / w * TAU * 7.1 + seed * 5) + .05 * Math.sin(x / w * TAU * 17 + seed));
+    const ridge = (base, amp, col, snow, seed) => {
+      const pts = []; for (let x = -2; x <= w + 2; x += 2) pts.push([x, prof(x, base, amp, seed)]);
+      const path = () => { g.beginPath(); g.moveTo(-2, h); pts.forEach(([x, y]) => g.lineTo(x, y)); g.lineTo(w + 2, h); g.closePath(); };
+      path(); const gr = g.createLinearGradient(0, base - amp, 0, base + 20); gr.addColorStop(0, s3mix(col, '#ffffff', .08)); gr.addColorStop(1, s3dark(col, .12)); g.fillStyle = gr; g.fill();
+      if (snow) { g.save(); path(); g.clip(); g.fillStyle = night ? '#9aa8c0' : '#f2f5f8'; const sl = base - amp * .62; g.beginPath(); g.moveTo(-2, sl);
+        for (let x = -2; x <= w + 2; x += 6) g.lineTo(x, sl + 10 * Math.sin(x * .09 + seed) + 6 * Math.sin(x * .23 + seed * 2)); g.lineTo(w + 2, 0); g.lineTo(-2, 0); g.closePath(); g.fill();
+        g.fillStyle = 'rgba(60,80,110,.18)'; for (let x = 0; x < w; x += 24) { const y0 = prof(x, base, amp, seed); g.beginPath(); g.moveTo(x, y0); g.lineTo(x + 10, sl + 14); g.lineTo(x + 4, sl + 14); g.closePath(); g.fill(); } g.restore(); }
+    };
+    if (layer !== 'mid') ridge(h * .56, h * .4, night ? '#3a4560' : '#8796aa', true, 1.3);
+    if (!farOnly) {
+      ridge(h * .66, h * .2, night ? '#283048' : '#5e7186', kind !== 'lake', 2.1);
+      if (lakeK) { const lg = g.createLinearGradient(0, h * .7, 0, h); lg.addColorStop(0, night ? '#22304a' : '#8aa4b8'); lg.addColorStop(1, night ? '#162036' : '#5f7d94'); g.fillStyle = lg; g.fillRect(0, h * .7, w, h * .3);
+        g.fillStyle = night ? 'rgba(160,180,220,.25)' : 'rgba(255,255,255,.35)'; for (let i = 0; i < 70; i++) g.fillRect(r() * w, h * .72 + r() * h * .26, 12 + r() * 40, 1); }
+      const yb = lakeK ? h * .72 : h * .82;
+      for (let row = 0; row < 2; row++) { g.fillStyle = night ? (row ? '#10161e' : '#18202a') : (row ? '#26392c' : '#34503e');
+        for (let x = -6; x < w + 6; x += 7 + r() * 9) { const th = (row ? 34 : 22) + r() * (row ? 30 : 18), y1 = yb + row * 6, tw = th * .28; g.beginPath(); g.moveTo(x, y1 - th); for (let k = 1; k <= 3; k++) { g.lineTo(x + tw * k / 3 + 2, y1 - th + th * k / 3.2); g.lineTo(x + tw * k / 3 * .55, y1 - th + th * k / 3.2); } g.lineTo(x + tw, y1); g.lineTo(x - tw, y1); for (let k = 3; k >= 1; k--) { g.lineTo(x - tw * k / 3 * .55, y1 - th + th * k / 3.2); g.lineTo(x - tw * k / 3 - 2, y1 - th + th * k / 3.2); } g.closePath(); g.fill(); } }
+      if (!lakeK) { g.fillStyle = night ? '#1a2230' : '#6f8a5a'; g.fillRect(0, yb + 6, w, h - yb); }
+    }
+  }));
+}
+function s3CutWindowWall(K, wg, kind, x, y, w, h, o = {}) {
+  if (o.parallax) {
+    // a deep view: the far peaks and the near ridge / lake / pines are separate planes behind the glass, so they slide past each
+    // other as the camera moves (the wall box behind the opening is hidden by the caller)
+    const vg = K.grp(K.Wd.scene, wg.position.x, wg.position.y, wg.position.z, wg.rotation.y);   // its own group: not baked into the wall, not a keep-out box
+    const far = K.mesh(vg, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, kind, 'far'), basic: true }), w * 3.6, h * 2.6, 1, x, y + h * .3, -16, { cast: false, recv: false });
+    const mid = K.mesh(vg, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, kind, 'mid'), basic: true }), w * 1.9, h * 1.5, 1, x, y - h * .05, -4.5, { cast: false, recv: false });
+    mid.material.transparent = true; mid.material.alphaTest = .5; mid.renderOrder = 1;
+    [far, mid].forEach(m => { m.material.fog = false; });
+  } else K.mesh(wg, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, kind), basic: true }), w, h, 1, x, y, .02, { cast: false, recv: false });
+  const fr = o.frame || '#3a2a20', n = o.mull ?? Math.max(1, Math.round(w / 1.4));
+  K.box(wg, fr, w + .16, .12, .12, x, y + h / 2, .05); K.box(wg, fr, w + .16, .14, .16, x, y - h / 2, .06);
+  for (let k = 0; k <= n; k++) K.box(wg, fr, .09, h, .1, x - w / 2 + w * k / n, y, .05);
+  if (o.transom) K.box(wg, fr, w, .07, .08, x, y + h * .22, .05);
+}
+// fire: flickering basic-colour flames (loop-safe)
+function s3CutFire(K, p, x, y, z) {
+  const Wd = K.Wd, g = K.grp(p, x, y, z), ms = [];
+  [['#f2a23a', .16, .34, 0], ['#e8682a', .12, .26, .09], ['#f6d36a', .08, .2, -.07], ['#e8682a', .1, .22, -.14]].forEach(([c, rr, hh, dx], i) => { const m = K.cone(g, c, rr, hh, dx, hh / 2, (i % 2) * .05, 6, { basic: true, cast: false }); m.material = m.material.clone(); s3SetLive(m); ms.push(m); });
+  K.box(g, '#3a2418', .6, .08, .14, 0, .02, .05); K.box(g, '#4a2e1c', .55, .08, .14, 0, .04, -.05, { ry: .3 });
+  ms.forEach(m => { m.userData.sy = m.scale.y; });
+  if (s3SetAmb(Wd) > 0) Wd.anims.push(t => ms.forEach((m, i) => { m.scale.y = m.userData.sy * (1 + .18 * s3SetSin(Wd, t, .37 + i * .11, i * .3) + .08 * s3SetSin(Wd, t, .23, i)); }));
+  return g;
+}
+// baked-looking ambient occlusion: dark gradient strips on the floor and up the wall along every wall, a soft band under the
+// ceiling; contact blobs under furniture; a window glow with warm light pools on the floor (cinematic sets only)
+function s3CutGrad(K, key, stops, radial) {
+  const Wd = K.Wd; Wd.cutGrad = Wd.cutGrad || {}; if (Wd.cutGrad[key]) return Wd.cutGrad[key];
+  const tex = s3SetCanvas(K, radial ? 64 : 8, 64, (g, w, h) => { const gr = radial ? g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2) : g.createLinearGradient(0, 0, 0, h); stops.forEach(([o, c]) => gr.addColorStop(o, c)); g.fillStyle = gr; g.fillRect(0, 0, w, h); });
+  return (Wd.cutGrad[key] = tex);
+}
+function s3CutShadeMat(K, tex, o = {}) {
+  const T3 = K.T3, m = new T3.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, color: new T3.Color(o.color || '#ffffff'), polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
+  if (o.add) m.blending = T3.AdditiveBlending; m.userData.rxTex = 'none'; m.userData.hex = o.color || '#ffffff'; return m;
+}
+function s3CutAO(K, sh, o = {}) {
+  const dark = s3CutShadeMat(K, s3CutGrad(K, 'ao', [[0, 'rgba(0,0,0,.6)'], [.5, 'rgba(0,0,0,.18)'], [1, 'rgba(0,0,0,0)']]));
+  Object.entries(sh.walls).forEach(([k, wl]) => { if (!wl) return; const len = k === 'left' || k === 'right' ? sh.d : sh.w;
+    K.mesh(wl.g, K.G.plane(), dark, len, .9, 1, 0, .045, .45, { rx: -Math.PI / 2, cast: false, recv: false });
+    K.mesh(wl.g, K.G.plane(), dark, len, .8, 1, 0, .4, .03, { rz: Math.PI, cast: false, recv: false });
+    K.mesh(wl.g, K.G.plane(), dark, len, .7, 1, 0, sh.h - .35, .03, { cast: false, recv: false }); });
+}
+function s3CutBlob(K, p, x, z, w, d, a = 1) {
+  const m = s3CutShadeMat(K, s3CutGrad(K, 'blob', [[0, `rgba(0,0,0,${.55 * a})`], [.6, `rgba(0,0,0,${.3 * a})`], [1, 'rgba(0,0,0,0)']], true));
+  K.mesh(p, K.G.plane(), m, w, d, 1, x, .048, z, { rx: -Math.PI / 2, cast: false, recv: false });
+}
+function s3CutGlow(K, p, x, y, z, w, h, col, pools) {
+  const g = s3CutShadeMat(K, s3CutGrad(K, 'glow' + col, [[0, col], [1, 'rgba(0,0,0,0)']], true), { add: true });
+  K.mesh(p, K.G.plane(), g, w * 1.3, h * 1.5, 1, x, y, z, { cast: false, recv: false });
+  if (pools) { const pm = s3CutShadeMat(K, s3CutGrad(K, 'pool', [[0, 'rgba(255,214,160,.32)'], [.7, 'rgba(255,214,160,.12)'], [1, 'rgba(0,0,0,0)']], true), { add: true }); pools.forEach(([px, pz, pw, pd]) => K.mesh(p, K.G.plane(), pm, pw, pd, 1, px, .05, pz, { rx: -Math.PI / 2, cast: false, recv: false })); }
+}
+function s3CutFog(K, near, far, col) { const f = K.Wd.scene.fog; if (f) { f.near = near; f.far = far; if (col) f.color && f.color.set(col); } }
+
+// ---------------- the sets ----------------
+if (typeof S3SET_BUILD === 'object') {
+  Object.assign(S3SET_SET_KINDS, { mountainhouse: 'mountain_house', lakehouse: 'mountain_house', chalet: 'mountain_house', cabin: 'mountain_house', skihouse: 'mountain_house', skilodge: 'mountain_house', retreat: 'mountain_house', vacationhouse: 'mountain_house',
+    skislope: 'ski_slope', slope: 'ski_slope', skiresort: 'ski_slope', ski: 'ski_slope', chairlift: 'ski_slope', skiing: 'ski_slope', piste: 'ski_slope',
+    golfcourse: 'golf_course', golf: 'golf_course', fairway: 'golf_course', countryclub: 'golf_course', puttinggreen: 'golf_course',
+    fratliving: 'frat_living', fratroom: 'frat_living', partyroom: 'frat_living', livingroomparty: 'frat_living', frathouseinside: 'frat_living', houseparty2: 'frat_living', dormparty: 'frat_living',
+    coffeehouse: 'coffee_house', coffeeshop2: 'coffee_house', espressobar: 'coffee_house', studycafe: 'coffee_house',
+    stonequad: 'stone_quad', oldquad: 'stone_quad', collegequad: 'stone_quad', ivyquad: 'stone_quad', stonehall: 'stone_quad', oldmain: 'stone_quad' });
+  ['mountain_house', 'frat_living', 'coffee_house'].forEach(k => S3SET_INTERIOR.add(k));
+
+  S3SET_BUILD.mountain_house = (K, set) => {
+    const { Wd, P, stand, txt } = s3SetCtx(K, set), night = Wd.tod.stars;
+    const sh = s3SetShell(K, set, { w: 14, d: 11, h: 4.2, floor: '#8a6446', wall: '#b88a5e', base: '#5a3e2a' }), S = sh.S, { B, L, R, F } = sh;
+    const wood = '#9a6e48', dk = '#5a3e2a', floorM = s3CutSurf(K, 'wood', '#8a6446', 9, 7), wallM = s3CutSurf(K, 'wood', '#b5875a', 7, 5.2);
+    K.box(S, floorM, sh.w - .02, .02, sh.d - .02, 0, .035, 0, { cast: false });
+    // timber walls (vertical boards), a beam ceiling, a window wall onto mountains and a lake
+    ['left', 'right', 'front'].forEach(k => { const wl = sh.walls[k]; if (wl) K.box(wl.g, wallM, wl.len, sh.h, .04, 0, sh.h / 2, .02, { cast: false }); });
+    const bw = sh.walls.back.g; K.box(bw, wallM, sh.w, .5, .04, 0, sh.h - .25, .02, { cast: false });
+    // the lake view is real depth: hide the shell's solid back wall and rebuild it around the window opening
+    if (bw.children[0]) bw.remove(bw.children[0]);
+    K.box(bw, wallM, sh.w + .4, .32, .2, 0, .16, -.1, { cast: false }); [-1, 1].forEach(sd => K.box(bw, wallM, .6, sh.h, .2, sd * (sh.w / 2 - .1), sh.h / 2, -.1, { cast: false })); K.box(bw, wallM, sh.w + .4, .6, .2, 0, sh.h - .3, -.1, { cast: false });
+    s3CutWindowWall(K, bw, 'lake', 0, 1.95, 12.6, 3.3, { mull: 7, frame: '#4a3222', transom: 1, parallax: true });
+    const ceil = K.grp(Wd.scene, 0, sh.h, 0); K.box(ceil, s3CutSurf(K, 'wood', '#a0764e', 5, 14), sh.w + .4, .12, sh.d + .4, 0, .06, 0, { cast: false });
+    for (let x = -6; x <= 6; x += 2) K.box(ceil, dk, .22, .3, sh.d, x, -.12, 0, { cast: false });
+    K.box(ceil, dk, sh.w, .34, .3, 0, -.14, 0, { cast: false }); s3Bake(K, ceil);
+    // stone fireplace on the left wall
+    const lw = sh.walls.left.g, stoneM = s3CutSurf(K, 'stone', '#9a948a', 2, 4);
+    K.box(lw, stoneM, 2.4, sh.h, .5, 1.5, sh.h / 2, .25); K.box(lw, '#1c1614', 1.1, .8, .2, 1.5, .55, .45, { cast: false }); K.box(lw, s3dark('#9a948a', .2), 2.6, .12, .7, 1.5, 1.2, .3);
+    s3CutFire(K, lw, 1.5, .2, .42);
+    // long dining table with laptops: the "relaxing trip" that became a work retreat
+    const tx = -.8, tz = -1.4, tw = 3.6, tableM = s3CutSurf(K, 'wood', '#6e4a30', 1.5, 1.2);
+    const T = K.grp(S, tx, 0, tz); K.box(T, tableM, tw, .08, 1.0, 0, .76, 0); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => K.box(T, dk, .08, .72, .08, a * (tw / 2 - .15), .36, b * .38)); s3Bake(K, T);
+    const scr = ['sheet', 'chart', 'sheet', 'slides', 'sheet', 'call'];
+    [-1.2, 0, 1.2].forEach((dx, i) => [1, -1].forEach((sd, j) => {
+      s3CutChair(K, S, tx + dx, tz + sd * .78, sd > 0 ? Math.PI : 0, wood, 'table');
+      s3CutLaptop(K, S, tx + dx + (j ? .1 : -.1), .8, tz + sd * .22, sd > 0 ? Math.PI : 0, scr[(i * 2 + j) % scr.length]);
+      if ((i + j) % 2) s3CutMug(K, S, tx + dx + .3, .8, tz + sd * .3, ['#e8e4dc', '#2f4a5e', '#c0453f'][i]);
+    }));
+    K.box(S, '#f4f2ea', .3, .005, .21, tx + .6, .805, tz - .05, { cast: false, ry: .3 }); K.box(S, '#f4f2ea', .3, .005, .21, tx + .5, .81, tz + .02, { cast: false, ry: -.2 });
+    // monitor on a stand at the head of the table (a chart someone insisted on bringing)
+    s3SetDisplay(K, S, 'chart', 1.1, .62, tx + tw / 2 + .6, 1.35, tz, -Math.PI / 2, { stand: .55, text: txt('screen', 'Q3 MODEL', 12) });
+    // lounge: sofa, rug, coffee table with mugs and a laptop, floor lamp
+    const rug = K.grp(S, 3.6, 0, 2.6); K.box(rug, s3CutSurf(K, 'rug', '#8a4a3a', 1, 1), 3.4, .02, 2.6, 0, .05, 0, { cast: false }); s3Bake(K, rug);
+    s3CutSofa(K, S, 3.6, 4.0, Math.PI, '#6a6e66', 2.6, 'couch'); s3CutSofa(K, S, 5.6, 2.4, -Math.PI / 2, '#6a6e66', 1.8, 'couch');
+    const ct = K.grp(S, 3.6, 0, 2.5); K.box(ct, tableM, 1.4, .06, .7, 0, .42, 0); [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([a, b]) => K.box(ct, dk, .06, .4, .06, a * .62, .2, b * .28)); s3Bake(K, ct);
+    s3CutLaptop(K, S, 3.4, .45, 2.5, Math.PI, 'sheet'); s3CutMug(K, S, 3.95, .45, 2.4, '#e8e4dc');
+    { const fl = K.grp(S, 5.8, 0, 4.3); K.cyl(fl, '#2b2630', .015, 1.6, 0, .8, 0, 6); K.cone(fl, '#e8d8b8', .2, .28, 0, 1.65, 0, 10); K.sph(fl, '#ffe2a0', .06, 0, 1.55, 0, { basic: true, cast: false }); }
+    // kitchen island (right back): coffee maker, cups, a fruit bowl
+    const isl = K.grp(S, 4.4, 0, -2.4); K.box(isl, s3CutSurf(K, 'wood', '#5a4030', 3, 1), 2.6, .9, .9, 0, .45, 0); K.box(isl, '#e8e4dc', 2.7, .05, 1.0, 0, .92, 0); s3Bake(K, isl);
+    s3CutMug(K, S, 3.6, .95, -2.3, '#2f4a5e'); s3CutMug(K, S, 3.8, .95, -2.5, '#e8e4dc'); s3CutLaptop(K, S, 4.6, .95, -2.1, Math.PI, 'sheet');
+    { const cm = K.grp(S, 5.3, .95, -2.6); K.box(cm, '#2b2630', .25, .35, .25, 0, .175, 0); K.box(cm, '#d8d8dc', .12, .1, .1, 0, .1, .12); }
+    K.cyl(S, '#e8e4dc', .18, .08, 4.9, .99, -2.2, 12); [0, 1, 2].forEach(i => K.sph(S, ['#d8a03a', '#c0453f', '#8ab04a'][i], .05, 4.85 + i * .05, 1.05, -2.2 + (i % 2) * .05));
+    for (let i = 0; i < 3; i++) s3SetPendant(K, S, tx - 1.2 + i * 1.2, sh.h, tz, '#2b2630');
+    // luggage by the door (front left): suitcases, a ski bag, boots
+    const door = K.grp(sh.walls.front.g, 4.6, 0, 0); K.box(door, s3CutSurf(K, 'wood', '#5a3e2a', 1, 3), 1.1, 2.2, .08, 0, 1.1, .05); K.box(door, '#c9b48a', .06, .06, .06, -.4, 1.05, .1);
+    s3CutSuitcase(K, S, -4.8, 4.2, .3, '#2f3a4d'); s3CutSuitcase(K, S, -4.2, 4.5, -.2, '#7a2f3a', { h: .5 }); s3CutSuitcase(K, S, -5.4, 3.8, .8, '#3a3a40');
+    K.box(S, '#2a4a7a', .22, 1.9, .14, -5.8, .95, 4.6, { rz: .2 });
+    // a bookshelf, a plant, a deer-free antler-free wall: framed mountain photos instead
+    s3SetF(K, S, 'bookshelf', L + .3, -3.2, Math.PI / 2); s3SetF(K, S, 'plant', R - .5, B + .6);
+    [-1.6, 1.6].forEach(dx => { K.box(sh.walls.right.g, '#2b2630', 1.0, .7, .04, dx, 2.0, .03); K.mesh(sh.walls.right.g, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, 'mountains'), basic: true }), .9, .6, 1, dx, 2.0, .06, { cast: false }); });
+    // dressing: an iron chandelier over the table, a second monitor, chargers and cables, notebooks, a backpack, pillows,
+    // shelves of books and jars along the right wall, a stack of firewood, a side table with a lamp
+    { const ch = K.grp(S, tx, sh.h - 1.05, tz); K.cyl(ch, '#2b2630', .012, 1.05, 0, .52, 0, 4); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; K.box(ch, '#2b2630', .26, .03, .03, Math.cos(a) * .5, 0, Math.sin(a) * .5, { ry: -a + Math.PI / 2 }); }
+      for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; K.cyl(ch, '#e8d8b8', .028, .1, Math.cos(a) * .5, .06, Math.sin(a) * .5, 6); K.sph(ch, '#ffe2a0', .035, Math.cos(a) * .5, .14, Math.sin(a) * .5, { basic: true, cast: false }); } }
+    s3SetDisplay(K, S, 'sheet', .8, .48, tx - tw / 2 - .3, 1.15, tz - .3, Math.PI / 2, { stand: .38 });
+    for (let i = 0; i < 5; i++) { const cx = tx - 1.3 + i * .62; K.box(S, '#18181c', .012, .012, .7, cx, .45, tz - .15, { rx: 1.2, cast: false }); K.box(S, '#18181c', .012, .012, .9, cx + .1, .015 + .045, tz + .35 + (i % 2) * .2, { ry: .4 + i * .3, cast: false }); }
+    [[-1.6, .8, '#c0453f'], [.4, -.9, '#2f4a5e'], [1.1, .7, '#e0a020']].forEach(([dx, dz, cc]) => { K.box(S, cc, .21, .015, .29, tx + dx, .81, tz + dz * .4, { ry: dx, cast: false }); });
+    { const bp = K.grp(S, tx + 1.9, 0, tz + 1.15, .4); K.cham(bp, '#3a4a3a', .34, .44, .2, 0, .22, 0); K.cham(bp, '#2f3d2f', .26, .16, .08, 0, .18, .13); s3Bake(K, bp); }
+    [[2.6, 4.0], [3.6, 4.0], [4.6, 4.0]].forEach(([x, z], i) => K.cham(S, ['#c9b48a', '#7a2f3a', '#3a5a6a'][i], .42, .38, .12, x, .78, z - .22, { rx: -.25 }));
+    { const sv = K.grp(sh.walls.right.g, 3.2, 0, .02); for (let j = 0; j < 4; j++) { K.box(sv, '#5a3e2a', 1.8, .04, .32, 0, .6 + j * .55, .16); let x = -.85; while (x < .8) { const bw = .04 + (s3hash(`b${j}${x.toFixed(2)}`) % 5) * .012, bh = .26 + (s3hash(`h${j}${x.toFixed(2)}`) % 7) * .025; K.box(sv, ['#7a2f3a', '#2f4a5e', '#c9b48a', '#3f5a3a', '#e8e4dc', '#4a3a5a'][s3hash(`c${j}${x.toFixed(2)}`) % 6], bw, bh, .22, x + bw / 2, .62 + j * .55 + bh / 2, .15, { cast: false }); x += bw + .008; if ((s3hash(`g${j}${x.toFixed(2)}`) % 9) === 0) { K.cyl(sv, '#cfd8d0', .06, .2, x + .1, .72 + j * .55, .15, 8, { cast: false }); x += .22; } } } s3Bake(K, sv); }
+    { const fw = K.grp(sh.walls.left.g, -.2, 0, .25); for (let j = 0; j < 4; j++) for (let i = 0; i < 5 - (j % 2); i++) { const lg = K.cyl(fw, ['#6a4a30', '#7a5a3a', '#5a3e2a'][(i + j) % 3], .07, .5, -.3 + i * .15 + (j % 2) * .075, .08 + j * .13, 0, 7, { cast: false }); lg.rotation.x = Math.PI / 2; } s3Bake(K, fw); }
+    { const st = K.grp(S, 1.9, 0, 4.3); K.box(st, tableM, .5, .55, .5, 0, .275, 0); K.cyl(st, '#2b2630', .015, .4, 0, .75, 0, 6); K.cone(st, '#e8d8b8', .17, .24, 0, 1.02, 0, 10); s3Bake(K, st); }
+    // the front wall is never bare: a window onto the pines, a coat rail with jackets and a scarf, framed photos, sconces
+    { const fwg = sh.walls.front.g; s3CutWindowWall(K, fwg, 'mountains', -1.2, 1.9, 3.2, 1.9, { mull: 2, frame: '#4a3222' }); K.box(fwg, '#4a3222', 3.5, .08, .3, -1.2, .92, .12);
+      K.box(fwg, '#3a2a20', 1.8, .08, .08, 2.4, 1.75, .06); [['#2f3a4d', 1.8], ['#7a2f3a', 2.25], ['#c9b48a', 2.75], ['#3a4a3a', 3.1]].forEach(([cc, x], i) => { K.cham(fwg, cc, .36, .7 - i * .05, .12, x, 1.36 + i * .025, .12); K.box(fwg, s3dark(cc, .2), .1, .1, .1, x, 1.7, .1); });
+      K.box(fwg, '#b8463a', .12, .8, .04, 2.05, 1.3, .2);
+      [[-4.6, 2.2], [-3.6, 1.7], [-5.4, 1.6]].forEach(([x, y], i) => { K.box(fwg, '#2b2630', .62 - i * .1, .46 - i * .06, .03, x, y, .03); K.mesh(fwg, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, i % 2 ? 'lake' : 'mountains'), basic: true }), .54 - i * .1, .38 - i * .06, 1, x, y, .05, { cast: false }); });
+      [-3.2, .6].forEach(x => { K.box(fwg, '#2b2630', .08, .2, .08, x, 2.6, .06); K.cone(fwg, '#f0e0c0', .11, .18, x, 2.78, .14, 8, { basic: true, cast: false }); }); }
+    // light: the key comes in from the lake windows' side of the room; glow on the glass, warm pools on the floor, occlusion
+    Wd.cutKeyDir = [.55, .62, .56];
+    s3CutGlow(K, bw, 0, 1.95, .1, 12.6, 3.3, 'rgba(255,236,210,.16)', null);
+    s3CutGlow(K, S, 0, 0, 0, 1, 1, 'rgba(0,0,0,0)', [[-3, B + 1.6, 2.4, 2.6], [0, B + 1.8, 2.6, 3], [3, B + 1.6, 2.4, 2.6]]);
+    s3CutAO(K, sh);
+    s3CutBlob(K, S, tx, tz, tw + 1.2, 2.6); s3CutBlob(K, S, 3.6, 4.0, 3.2, 1.6); s3CutBlob(K, S, 5.6, 2.4, 1.6, 2.4); s3CutBlob(K, S, 4.4, -2.4, 3.2, 1.6); s3CutBlob(K, S, 3.6, 2.5, 1.8, 1.1, .7);
+    sh.done();
+    if (Wd.scene.fog) { Wd.scene.fog.near = 30; Wd.scene.fog.far = 90; }
+    Wd.scene.background = new K.T3.Color(night ? '#1c2234' : '#c9d4da');
+    const tb = P('table', [tx, tz + 2.2], Math.PI, { aliases: ['laptops', 'desk', 'work', 'dining', 'spreadsheets', 'everyone', 'retreat'], r: 4, view: .25 });
+    stand(tb, [[tx - 2.4, tz + .2, Math.PI / 2], [tx + 2.6, tz + .9, -Math.PI / 2 - .4], [tx - 1.8, tz + 1.6, Math.PI * .8]]);
+    P('window', [0, B + 1.6], Math.PI, { aliases: ['view', 'lake', 'mountains', 'glass'], r: 3.5, view: .1 });
+    P('fireplace', [L + 1.6, 1.5], -Math.PI / 2, { aliases: ['fire', 'hearth', 'stone'], view: .8 });
+    P('couch', [3.6, 2.0], 0, { aliases: ['sofa', 'lounge', 'living room', 'rug', 'coffee table'], r: 3, view: -.3 });
+    P('kitchen', [4.4, -1.2], Math.PI, { aliases: ['island', 'counter', 'coffee', 'mugs'], view: .3 });
+    P('door', [-4.6, 3.4], 0, { aliases: ['entrance', 'luggage', 'suitcases', 'bags', 'arrive', 'entry'], r: 3, view: .4 });
+    P('screen', [tx + tw / 2 - .2, tz + .9], -Math.PI / 2, { aliases: ['monitor', 'chart', 'tv'], view: .5 });
+    P('speaker spot', [-3.0, 1.0], -.45, { aliases: ['center', 'middle', 'room', 'house'], r: 3 });
+    return { home: [-2.4, 2.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-3, 3], zs: [1.2, 1.6], y: 0 } };
+  };
+
+  S3SET_BUILD.ski_slope = (K, set) => {
+    const { Wd, P, stand, txt } = s3SetCtx(K, set), sc = Wd.scene, S = K.grp(sc), amb = s3SetAmb(Wd);
+    const snowM = s3CutSurf(K, 'snow', '#eef2f6', 60, 60), slopeM = s3CutSurf(K, 'snow', '#e6ecf2', 20, 40);
+    K.box(S, snowM, 400, .1, 400, 0, -.05, 0, { cast: false });
+    // the slope rises behind (−z), a groomed run between the trees
+    const sl = K.grp(S, 0, 0, -10); sl.rotation.x = .22; K.box(sl, slopeM, 60, .2, 90, 0, -.1, -45, { cast: false });
+    // distant peaks
+    for (let i = 0; i < 9; i++) { const x = -90 + i * 22 + (i % 2) * 6, h = 40 + (i * 37 % 25); K.cone(S, '#b8c4d0', 22, h, x, h / 2 - 4, -150 - (i % 3) * 15, 7, { basic: true, cast: false, recv: false }); K.cone(S, '#f4f6f8', 9, h * .42, x, h - 4 - h * .21, -150 - (i % 3) * 15 + 1, 7, { basic: true, cast: false, recv: false }); }
+    // pines along both sides of the run, a few in front
+    const r = rng(Wd.seed * 17 + 3);
+    for (let i = 0; i < 60; i++) { const sd = i % 2 ? 1 : -1, z = 8 - i * 1.6 - r() * 2, x = sd * (9 + r() * 14); const y = z < -10 ? Math.tan(.22) * (-10 - z) : 0; const g = s3CutPine(K, S, x, z, .9 + r() * .9, true); g.position.y = y; }
+    for (let i = 0; i < 6; i++) s3CutPine(K, S, -14 + i * 5.5 + r() * 2, 14 + r() * 4, 1 + r() * .4, true);
+    // chairlift: towers up the slope, two cables, chairs that travel; one chair parked low at the loading ramp (sittable)
+    const lx = 4.2, z0 = 2, z1 = -70, H0 = 4.2, yAt = z => (z < -10 ? Math.tan(.22) * (-10 - z) : 0);
+    for (let z = z0 - 6; z > z1; z -= 14) { const y = yAt(z), tg = K.grp(S, lx, y, z); K.cyl(tg, '#6a7078', .22, H0 + 2.6, 0, (H0 + 2.6) / 2, 0, 8); K.box(tg, '#6a7078', 3.2, .2, .3, 0, H0 + 2.4, 0); [-1.3, 1.3].forEach(sx => K.cyl(tg, '#2b2630', .12, .12, sx, H0 + 2.25, 0, 8)); s3Bake(K, tg); s3Reg(Wd, tg, { solid: false }); }
+    const cab = (sx) => { const len = Math.hypot(z1 - z0, yAt(z1) - yAt(z0)) + 2, m = K.box(S, '#1f1f24', .04, .04, len, lx + sx, 0, 0, { cast: false }); const zc = (z0 + z1) / 2; m.position.set(lx + sx, (yAt(z0) + yAt(z1)) / 2 + H0 + 2.2, zc); m.rotation.x = Math.atan2(yAt(z1) - yAt(z0), -(z1 - z0)); };
+    cab(-1.3); cab(1.3);
+    const chair = (p, cushion) => { const g = K.grp(p); K.box(g, '#2b2630', .05, 2.0, .05, 0, -1.0, 0); K.box(g, cushion, 1.5, .1, .5, 0, -2.05, .08); K.box(g, cushion, 1.5, .55, .08, 0, -1.8, -.16); K.box(g, '#2b2630', 1.5, .04, .04, 0, -1.55, .42); [-.75, .75].forEach(sx => K.box(g, '#2b2630', .04, .5, .04, sx, -1.8, .3)); return g; };
+    const nCh = 10, chairs = [];
+    for (let i = 0; i < nCh; i++) { const sx = i % 2 ? 1.3 : -1.3, g = chair(S, i % 3 ? '#2f4a7a' : '#7a2f3a'); s3SetLive(g); chairs.push({ g, sx, ph: i / nCh }); }
+    const place = (c, u) => { const up = c.sx > 0, z = up ? lerp(z0, z1, u) : lerp(z1, z0, u); c.g.position.set(lx + c.sx, yAt(z) + H0 + 2.2, z); c.g.rotation.y = up ? Math.PI : 0; };
+    chairs.forEach(c => place(c, c.ph));
+    if (amb > 0) Wd.anims.push(t => chairs.forEach(c => place(c, s3SetU(Wd, t, 60, c.ph))));
+    // loading station with a parked chair (seat height 0.5 m on a low platform)
+    const st = K.grp(S, lx, 0, z0 + 3); K.box(st, '#6a7078', 4.4, .3, 3, 0, .15, 0); K.box(st, s3CutSurf(K, 'wood', '#6e5040', 3, 1), 4.4, 3.4, .3, 0, 1.7, -1.6); K.box(st, '#7a2f3a', 4.8, .3, 3.4, 0, 3.5, 0); s3Bake(K, st); s3Reg(Wd, st, { solid: false });
+    const parked = chair(S, '#2f4a7a'); parked.position.set(lx - 1.3, 2.55, z0 + 1.2); parked.rotation.y = 0;
+    s3Seat(Wd, lx - 1.3 - .35, z0 + 1.28, 0, .5, { place: 'chairlift' }); s3Seat(Wd, lx - 1.3 + .35, z0 + 1.28, 0, .5, { place: 'chairlift' });
+    // lodge: an A-frame with warm windows, a deck, skis in a rack
+    const lg = K.grp(S, -9, 0, 6, .5), woodM = s3CutSurf(K, 'wood', '#7a5434', 3, 2);
+    K.box(lg, woodM, 8, 3.2, 6, 0, 1.6, 0); K.mesh(lg, K.G.prism(), '#e8ecf0', 9, 3.6, 6.6, 0, 3.2, 0);
+    for (let i = 0; i < 3; i++) K.box(lg, Wd.lit > .2 ? '#ffd98a' : '#3a4a5a', 1.3, 1.2, .06, -2.5 + i * 2.5, 1.7, 3.02, { basic: Wd.lit > .2, cast: false });
+    K.box(lg, s3CutSurf(K, 'wood', '#5a3e2a', 4, 1), 9, .2, 2.2, 0, .5, 4.1); s3Bake(K, lg); s3Reg(Wd, lg);
+    const rack = K.grp(S, -4.6, 0, 8.6, .5); K.box(rack, '#5a3e2a', 3, .1, .1, 0, 1.2, 0); for (let i = 0; i < 8; i++) K.box(rack, pick2(['#c0392b', '#2a6fb0', '#e0a020', '#2b2630'], i), .08, 1.7, .03, -1.3 + i * .37, .85, .08, { rz: .05 }); s3Bake(K, rack);
+    // distant skiers coming down the run (loop-safe), a snowcat track, a patrol hut
+    { const sk = []; for (let i = 0; i < 9; i++) { const g = K.grp(S); K.box(g, pick2(['#c0392b', '#2a6fb0', '#e0a020', '#2f2f36', '#1f7a6a'], i), .35, .6, .25, 0, .75, 0); K.box(g, '#2b2630', .3, .45, .2, 0, .25, 0); K.sph(g, '#e0c0a0', .12, 0, 1.18, 0); K.box(g, '#2b2630', .08, .04, 1.6, -.12, .02, 0); K.box(g, '#2b2630', .08, .04, 1.6, .12, .02, 0); s3SetLive(g); sk.push({ g, ph: i / 9, x0: -6 + (i * 37 % 12), sw: 2 + (i % 3) }); }
+      const pl = (c, u) => { const z = lerp(-70, -6, u), x = c.x0 + Math.sin(u * TAU * 3 + c.ph * 9) * c.sw; c.g.position.set(x, z < -10 ? Math.tan(.22) * (-10 - z) : 0, z); c.g.rotation.y = Math.cos(u * TAU * 3 + c.ph * 9) * .6; };
+      sk.forEach(c => pl(c, c.ph)); if (amb > 0) Wd.anims.push(t => sk.forEach(c => pl(c, s3SetU(Wd, t, 40, c.ph)))); }
+    { const ph = K.grp(S, 12, 0, -2, -.6); K.box(ph, s3CutSurf(K, 'wood', '#7a2f2a', 2, 1), 3, 2.6, 2.4, 0, 1.3, 0); K.mesh(ph, K.G.prism(), '#eef2f6', 3.4, 1, 2.8, 0, 2.6, 0); K.box(ph, '#f4f2ea', 1.2, .5, .05, 0, 2, 1.21, { cast: false }); s3Bake(K, ph); s3Reg(Wd, ph); }
+    // orange safety net, trail sign (plain text)
+    for (let i = 0; i < 8; i++) K.box(S, '#e8762a', .06, 1.1, .06, 9 + i * 1.6, .55, 4 - i * .4);
+    K.box(S, '#e8762a', 12.5, .5, .02, 14.6, .8, 2.6, { ry: .25, cast: false });
+    K.box(S, '#5a3e2a', .1, 2, .1, 1.5, 1, 7); K.sign(S, txt('sign', 'EASY STREET', 14), 1.3, .4, 1.5, 1.9, 7.07, { bg: '#2f7a4a', fg: '#ffffff', size: .55 });
+    // falling snow flecks drifting (cheap, loop-safe)
+    if (amb > 0 && set.weather !== 'clear') { const n = 160, geo = K.G.box(), m = new K.T3.InstancedMesh(geo, K.M('#ffffff', { basic: true }), n), mx = new K.T3.Matrix4(), rr = rng(9); const seeds = Array.from({ length: n }, () => [rr() * 30 - 15, rr() * 12, rr() * 30 - 15, rr()]); s3SetLive(m); m.userData.rxSkip = 0; S.add(m);
+      Wd.anims.push(t => { seeds.forEach(([x, y, z, ph], i) => { const u = s3SetU(Wd, t, 8, ph), yy = ((y - u * 12) % 12 + 12) % 12; mx.makeScale(.03, .03, .03).setPosition(x + Math.sin(TAU * u + i) * .4, yy, z); m.setMatrixAt(i, mx); }); m.instanceMatrix.needsUpdate = true; }); }
+    if (sc.fog) { sc.fog.near = 18; sc.fog.far = 95; sc.fog.color && sc.fog.color.set('#d8e0e8'); }
+    sc.background = new K.T3.Color(Wd.tod.stars ? '#1c2234' : '#d3dce4');
+    Wd.groundY = (x, z) => (z < -10 ? Math.tan(.22) * (-10 - z) : 0);
+    P('chairlift', [lx - 1.3, z0 + 4.2], Math.PI, { aliases: ['lift', 'chair', 'loading', 'ride'], r: 3, view: .2 });
+    const sp = P('slope', [0, -2], Math.PI, { aliases: ['run', 'piste', 'mountain', 'snow', 'hill', 'ski', 'skiing'], r: 6, view: .1 });
+    stand(sp, [[-2, 1, Math.PI], [1.5, -.5, Math.PI * .9], [-3.5, -3, Math.PI], [2.5, 3, -Math.PI / 2], [-1, 4, 0], [5.5, 7, Math.PI]]);
+    P('lodge', [-6.5, 10.5], -Math.PI / 2 - .5, { aliases: ['cabin', 'deck', 'base'], r: 4, view: .5 });
+    P('ski rack', [-4.6, 9.6], Math.PI, { aliases: ['rack', 'skis'] });
+    P('trees', [-9, -4], Math.PI / 2, { aliases: ['pines', 'forest', 'woods'], r: 4 });
+    return { home: [0, 4], yaw: Math.PI, lanes: { kind: 'loop', xs: [-5, 2], zs: [2.5, 3.5], y: 0 } };
+  };
+
+  S3SET_BUILD.golf_course = (K, set) => {
+    const { Wd, P, stand, txt } = s3SetCtx(K, set), sc = Wd.scene, S = K.grp(sc), amb = s3SetAmb(Wd);
+    K.box(S, s3CutSurf(K, 'grass', '#5a7a3e', 80, 80), 400, .1, 400, 0, -.05, 0, { cast: false });
+    const fw = K.grp(S, 0, 0, -20); K.box(fw, s3CutSurf(K, 'stripes', '#76a04a', 4, 18), 22, .02, 70, 0, .01, 0, { cast: false }); s3Bake(K, fw);
+    // green with a pin and a waving flag
+    const gr = K.grp(S, 2, 0, -40); K.mesh(gr, K.G.circ(28), s3CutSurf(K, 'grass', '#86b452', 6, 6), 16, 13, 1, 0, .025, 0, { rx: -Math.PI / 2, cast: false }); K.mesh(gr, K.G.circ(12), '#1f1f24', .14, .14, 1, 1, .03, 0, { rx: -Math.PI / 2, cast: false });
+    K.cyl(gr, '#f4f2ea', .02, 2.2, 1, 1.1, 0, 6); const flag = K.grp(gr, 1, 1.95, 0); K.box(flag, '#d4382e', .55, .34, .01, .28, 0, 0, { cast: false }); s3SetLive(flag);
+    if (amb > 0) Wd.anims.push(t => { flag.rotation.y = .3 * s3SetSin(Wd, t, 1.7); flag.scale.x = 1 + .06 * s3SetSin(Wd, t, .9, .3); });
+    // bunker and pond
+    K.mesh(S, K.G.circ(20), s3CutSurf(K, 'sand', '#d8c49a', 3, 3), 7, 3.6, 1, -5, .03, -30, { rx: -Math.PI / 2, cast: false });
+    const pond = K.mesh(S, K.G.circ(24), s3CutSurf(K, 'water', '#5f7f8a', 4, 3), 14, 7, 1, 11, .03, -12, { rx: -Math.PI / 2, cast: false, basic: false });
+    K.mesh(S, K.G.ring(.92, 24), '#4a6a3a', 14.6, 7.4, 1, 11, .035, -12, { rx: -Math.PI / 2, cast: false });
+    // tee box with markers, a bench and a ball washer
+    K.box(S, s3CutSurf(K, 'stripes', '#7aa64c', 2, 2), 5, .06, 4, 0, .03, 6, { cast: false }); [-1, 1].forEach(sd => K.sph(S, '#f4f2ea', .08, sd * 1.2, .1, 5));
+    s3Bench(K, S, -3.6, 7.4, Math.PI / 2); K.box(S, '#2b2630', .06, .9, .06, 3.2, .45, 6.4); K.box(S, '#2f5a3a', .22, .3, .16, 3.2, .95, 6.4);
+    // trees: rows of rounds and pines, morning haze
+    const r = rng(Wd.seed * 23 + 1);
+    for (let i = 0; i < 26; i++) { const sd = i % 2 ? 1 : -1, z = 12 - i * 3.6, x = sd * (13 + r() * 8); if (r() < .6) s3CutRoundTree(K, S, x, z, .9 + r() * .5); else s3CutPine(K, S, x, z, 1 + r() * .5); }
+    for (let i = 0; i < 12; i++) s3CutRoundTree(K, S, -40 + i * 7 + r() * 3, -75 - r() * 6, 1.2 + r() * .4, '#5a6e4a');
+    // clubhouse in the distance (plain, white with a dark roof)
+    const ch = K.grp(S, -26, 0, -26, .6); K.box(ch, s3CutSurf(K, 'plaster', '#ece8de', 3, 1), 14, 4, 8, 0, 2, 0); K.mesh(ch, K.G.prism(), '#3a3f48', 15, 2.4, 9, 0, 4, 0); for (let i = 0; i < 5; i++) K.box(ch, '#4a5a68', 1.2, 1.6, .06, -5 + i * 2.5, 2, 4.03, { cast: false }); s3Bake(K, ch); s3Reg(Wd, ch);
+    // golf carts: one by the tee (sittable), one on the path
+    const cart = (x, z, ry, col, sit) => {
+      const g = K.grp(S, x, 0, z, ry), body = s3CutM(K, col), dk = '#2b2630';
+      K.cham(g, body, 1.2, .5, 2.3, 0, .55, 0); K.box(g, dk, 1.1, .12, .9, 0, .86, .15); K.box(g, s3dark(col, .1), 1.1, .5, .12, 0, 1.12, -.25);
+      [[-.55, .9], [.55, .9], [-.55, -1.0], [.55, -1.0]].forEach(([a, b]) => K.box(g, dk, .05, 1.35, .05, a, 1.55, b));
+      K.box(g, col, 1.3, .06, 2.2, 0, 2.24, 0); K.mesh(g, K.G.box(), s3SetGlass(K, '#cfe0ea', .3), 1.1, .6, .03, 0, 1.75, .92, { cast: false, rx: -.1 });
+      [[-.58, .3, .75], [.58, .3, .75], [-.58, .3, -.75], [.58, .3, -.75]].forEach(([a, y, b]) => { const w = K.cyl(g, '#1f1f24', .26, .18, a, y, b, 12); w.rotation.z = Math.PI / 2; });
+      const bag = K.grp(g, 0, .7, -1.05); K.cyl(bag, '#2f4a7a', .16, .9, 0, .4, 0, 10).rotation.x = -.25; for (let i = 0; i < 4; i++) K.cyl(bag, '#c9ccd2', .02, .35, -.06 + i * .04, .95, -.1, 6);
+      s3Bake(K, g); s3Reg(Wd, g, { solid: false, occ: !sit });   // a rider sits inside the box: never hide the cart for them
+      if (sit) { [-.28, .28].forEach(lx => { const [wx, wz] = s3L2W(x, z, ry, lx, .05); s3Seat(Wd, wx, wz, ry, .82, { place: 'cart' }); }); }
+      return g;
+    };
+    cart(3.2, 9.2, Math.PI * .92, '#f2f0ea', true); cart(-8, -6, .2, '#e8e4dc', false); cart(-9.4, -2.4, .3, '#f2f0ea', false);
+    // golf bags on stands by the tee, a second flag, a starter's hut, trees behind the tee, a yardage post, a rake in the bunker
+    [[2.4, 4.4, '#2f4a7a'], [-2.6, 5.0, '#7a2f3a'], [5.4, 6.0, '#2b2630']].forEach(([x, z, cc], i) => { const bg = K.grp(S, x, 0, z, i); K.cyl(bg, cc, .14, .85, 0, .5, 0, 10).rotation.x = .25; K.cyl(bg, '#f4f2ea', .145, .06, 0, .9, .1, 10).rotation.x = .25; for (let j = 0; j < 5; j++) K.cyl(bg, '#c9ccd2', .015, .4, -.06 + j * .03, 1.05, .14, 5); K.box(bg, '#2b2630', .02, .6, .02, -.12, .3, -.2, { rx: -.35 }); K.box(bg, '#2b2630', .02, .6, .02, .12, .3, -.2, { rx: -.35 }); s3Bake(K, bg); });
+    { const g2 = K.grp(S, -12, 0, -52); K.mesh(g2, K.G.circ(24), s3CutSurf(K, 'grass', '#86b452', 4, 4), 10, 8, 1, 0, .025, 0, { rx: -Math.PI / 2, cast: false }); K.cyl(g2, '#f4f2ea', .02, 2.2, 0, 1.1, 0, 6); K.box(g2, '#e0a020', .5, .32, .01, .25, 1.95, 0, { cast: false }); }
+    { const hut = K.grp(S, -6.5, 0, 9.5, .4); K.box(hut, s3CutSurf(K, 'wood', '#e8e4dc', 2, 1), 2.4, 2.4, 2, 0, 1.2, 0); K.mesh(hut, K.G.prism(), '#3a5a3a', 2.8, .8, 2.4, 0, 2.4, 0); K.box(hut, '#3a4a5a', 1.2, .7, .05, 0, 1.5, 1.01, { cast: false }); s3Bake(K, hut); s3Reg(Wd, hut); }
+    for (let i = 0; i < 10; i++) { const x = -18 + i * 4 + r() * 2, z = 16 + r() * 6; if (r() < .5) s3CutRoundTree(K, S, x, z, 1 + r() * .4); else s3CutPine(K, S, x, z, 1 + r() * .4); }
+    K.box(S, '#f4f2ea', .1, .7, .1, -2.2, .35, -8); K.box(S, '#c0392b', .14, .14, .14, -2.2, .74, -8);
+    K.box(S, s3CutSurf(K, 'paving', '#a8a49a', 2, 30), 2.4, .03, 60, -7.5, .02, -12, { cast: false, ry: .12 });
+    if (sc.fog) { sc.fog.near = 22; sc.fog.far = 110; sc.fog.color && sc.fog.color.set('#c8d2c8'); }
+    sc.background = new K.T3.Color(Wd.tod.stars ? '#1c2234' : '#c9d3cc');
+    P('cart', [3.6, 7.6], Math.PI * .92 + Math.PI, { aliases: ['golfcart', 'buggy', 'golf cart'], r: 3, view: .2 });
+    const tee = P('tee', [0, 4.6], Math.PI, { aliases: ['teebox', 'drive', 'swing', 'course', 'golf'], r: 4, view: .1 });
+    stand(tee, [[-1.6, 5.4, Math.PI], [1.8, 5.6, Math.PI], [-2.8, 7.4, Math.PI / 2], [4.6, 7.2, -Math.PI / 2]]);
+    P('green', [1.4, -35], Math.PI, { aliases: ['flag', 'hole', 'putt', 'pin'], r: 6 });
+    P('pond', [6, -9], Math.PI / 2, { aliases: ['water', 'lake', 'hazard'], r: 5 });
+    P('bunker', [-4, -27], Math.PI, { aliases: ['sand', 'trap'], r: 4 });
+    P('clubhouse', [-20, -20], -Math.PI / 2, { aliases: ['club', 'house'], r: 8 });
+    P('bench', [-3.6, 7.4], -Math.PI / 2, { aliases: ['seat'] });
+    return { home: [0, 3.6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-6, -5], zs: [6, -20], y: 0 } };
+  };
+
+  S3SET_BUILD.frat_living = (K, set) => {
+    const { Wd, P, stand, lines, txt } = s3SetCtx(K, set), amb = s3SetAmb(Wd);
+    const sh = s3SetShell(K, set, { w: 12, d: 10, h: 3.0, floor: '#6a5a4a', wall: '#c8c0ae', base: '#4a3a2e' }), S = sh.S, { B, L, R, F } = sh;
+    K.box(S, s3CutSurf(K, 'carpet', '#6a5e52', 6, 5), sh.w - .02, .02, sh.d - .02, 0, .035, 0, { cast: false });
+    ['back', 'left', 'right', 'front'].forEach(k => { const wl = sh.walls[k]; if (!wl) return; K.box(wl.g, s3CutSurf(K, 'plaster', '#c8c0ae', 3, 1), wl.len, sh.h, .03, 0, sh.h / 2, .015, { cast: false }); K.box(wl.g, s3CutSurf(K, 'wood', '#6a4a32', wl.len / 1.2, 1), wl.len, .9, .05, 0, .45, .03, { cast: false }); });
+    const bw = sh.walls.back.g, lw = sh.walls.left.g;
+    // posters (plain text only), a banner, a window at night
+    const pst = lines('posters', ['CLASS OF SOMETIME', 'NO SLEEP CLUB', 'ORGO? NO'], 3, 18);
+    pst.forEach((s, i) => K.sign(bw, s, 1.1, .75, -4 + i * 1.6, 1.9, .05, { bg: ['#2f3a4d', '#7a2f3a', '#e0a020'][i % 3], fg: '#f4f2ea', size: .32 }));
+    K.sign(bw, txt('banner', 'WELCOME BACK', 20), 3.4, .5, 2.8, 2.55, .05, { bg: '#f4f2ea', fg: '#2f4a7a', size: .55 });
+    s3SetViewWin(K, lw, 'night', 0, 1.7, 2.4, 1.4, { frame: '#e8e4dc' });
+    // couch, TV with a game paused, coffee table with cans (plain), a desk where someone is studying
+    s3CutSofa(K, S, -2.6, 3.0, Math.PI, '#4a4f5a', 2.6, 'couch');
+    const tv = K.grp(S, -2.6, 0, B + .5); K.box(tv, '#2b2630', 2.0, .5, .5, 0, .25, 0); s3SetDisplay(K, tv, 'sky', 1.7, .95, 0, 1.15, .05, 0); s3Bake(K, tv);
+    const ct = K.grp(S, -2.6, 0, 1.7); K.box(ct, '#5a4030', 1.2, .05, .6, 0, .4, 0); K.box(ct, '#5a4030', 1.1, .38, .5, 0, .2, 0); s3Bake(K, ct);
+    for (let i = 0; i < 5; i++) K.cyl(S, ['#c0392b', '#c9ccd2', '#2f4a7a'][i % 3], .033, .12, -3.0 + i * .2, .48, 1.6 + (i % 2) * .15, 8);
+    // pong table with a triangle of red cups at each end
+    const pt = K.grp(S, 2.6, 0, -.4, Math.PI / 2); K.box(pt, s3CutSurf(K, 'wood', '#d8c8a8', 4, 1), 2.4, .05, .62, 0, .74, 0); [-1.05, 1.05].forEach(a => [-.25, .25].forEach(b => K.box(pt, '#3a3a40', .04, .72, .04, a, .36, b))); s3Bake(K, pt);
+    [-1, 1].forEach(sd => { let k = 0; for (let row = 0; row < 4; row++) for (let c = 0; c <= row; c++) { s3CutCup(K, S, 2.6 + (c - row / 2) * .085, .765, -.4 + sd * (1.05 - row * .075), '#c0392b'); k++; } });
+    // kitchen counter (right back) with cups, pizza boxes, a speaker tower pulsing
+    const kc = K.grp(S, 4.4, 0, B + .45); K.box(kc, '#5a4a3e', 3, .9, .7, 0, .45, 0); K.box(kc, '#d8d2c4', 3.1, .05, .75, 0, .92, 0); s3Bake(K, kc);
+    for (let i = 0; i < 8; i++) s3CutCup(K, S, 3.2 + i * .28, .95, B + .4 + (i % 2) * .12, '#c0392b');
+    [0, 1, 2].forEach(i => K.box(S, '#d8c49a', .45, .05, .45, 5.4, .97 + i * .055, B + .5, { ry: i * .2 }));
+    const spk = K.grp(S, R - .5, 0, 1.2); K.box(spk, '#1f1f24', .5, 1.1, .45, 0, .55, 0); const cone = K.cyl(spk, '#3a3a40', .17, .04, 0, .4, .23, 12); cone.rotation.x = Math.PI / 2; s3SetLive(cone);
+    if (amb > 0) Wd.anims.push(t => { const b = Math.max(0, s3SetSin(Wd, t, .5)); cone.scale.set(1 + .06 * b, 1, 1 + .06 * b); });
+    // desk with a laptop and a lamp (the one person studying)
+    const dsk = K.grp(S, L + .6, 0, -2.6, Math.PI / 2); K.box(dsk, '#7a5a3e', 1.3, .05, .65, 0, .74, 0); [[-.6, -.28], [.6, -.28], [-.6, .28], [.6, .28]].forEach(([a, b]) => K.box(dsk, '#4a3a2e', .04, .72, .04, a, .36, b)); s3Bake(K, dsk);
+    s3CutLaptop(K, S, L + .7, .77, -2.6, Math.PI / 2, 'flash'); { const lp = K.grp(S, L + .45, .77, -3.1); K.cyl(lp, '#2b2630', .01, .35, 0, .17, 0, 6); K.cone(lp, '#e0a020', .09, .12, .04, .36, 0, 8); K.sph(lp, '#ffe2a0', .03, .05, .31, 0, { basic: true, cast: false }); }
+    s3CutChair(K, S, L + 1.2, -2.6, -Math.PI / 2, '#3a3a40', 'desk');
+    // string lights along the ceiling edges (flicker), a dim warm wash
+    const bulbs = [], bm = ['#ffd27a', '#ff8a6a', '#8ad0ff', '#b6ff8a'].map(c => { const m = new K.T3.MeshBasicMaterial({ color: new K.T3.Color(c) }); return m; });
+    for (let i = 0; i < 28; i++) { const u = i / 27, x = L + .3 + u * (sh.w - .6), y = sh.h - .25 - .12 * Math.sin(Math.PI * ((u * 4) % 1)); const b = K.mesh(S, K.G.sph(6), bm[i % 4], .07, .07, .07, x, y, B + .3, { cast: false }); bulbs.push(b); }
+    if (amb > 0) Wd.anims.push(t => bm.forEach((m, i) => m.color.setScalar(1).multiplyScalar(.75 + .25 * Math.max(0, s3SetSin(Wd, t, .8, i * .25)))));
+    // a ceiling, and dressing on every wall: shelves with bottles and trophies, jackets on hooks, a dartboard, a bean bag,
+    // a second couch, pizza boxes, a recycling bin of cans, a rug under the coffee table
+    { const cl = K.grp(Wd.scene, 0, sh.h, 0); K.box(cl, s3CutSurf(K, 'plaster', '#d8d2c4', 4, 4), sh.w + .4, .1, sh.d + .4, 0, .05, 0, { cast: false }); for (let x = -4; x <= 4; x += 4) K.box(cl, '#4a3a2e', .14, .16, sh.d, x, -.08, 0, { cast: false }); s3Bake(K, cl); }
+    { const fw = sh.walls.front.g; for (let j = 0; j < 3; j++) { K.box(fw, '#5a4030', 2.2, .04, .26, -2.6, 1.2 + j * .5, .14); for (let i = 0; i < 9; i++) K.cyl(fw, ['#2f6a3a', '#7a4a2a', '#c9ccd2', '#2f4a7a'][(i + j) % 4], .035, .22 + (i % 3) * .04, -3.5 + i * .22, 1.33 + j * .5 + (i % 3) * .02, .14, 7, { cast: false }); }
+      K.cyl(fw, '#e0b04a', .06, .3, -1.7, 2.37, .14, 8); K.box(fw, '#3a2a20', 1.6, .06, .06, 1.4, 1.75, .05); [['#7a2f3a', .9], ['#2f3a4d', 1.4], ['#c9b48a', 1.9]].forEach(([cc, x]) => K.cham(fw, cc, .38, .7, .12, x, 1.36, .12));
+      K.cyl(fw, '#1f1f24', .3, .04, -.4, 1.7, .03, 16).rotation.x = Math.PI / 2; K.cyl(fw, '#c0392b', .2, .045, -.4, 1.7, .04, 16).rotation.x = Math.PI / 2; K.cyl(fw, '#f2efe8', .09, .05, -.4, 1.7, .05, 12).rotation.x = Math.PI / 2; }
+    { const rw = sh.walls.right.g; K.sign(rw, txt('flag', 'HOUSE CUP 2ND PLACE', 22), 2.6, .7, -1.5, 2.0, .05, { bg: '#2f4a7a', fg: '#f4f2ea', size: .3 }); for (let i = 0; i < 4; i++) K.box(rw, ['#e0a020', '#c0392b', '#3a5a6a', '#e8e4dc'][i], .5, .65, .02, 1.4 + i * .6, 1.9 + (i % 2) * .15, .04, { cast: false }); }
+    s3CutSofa(K, S, -5.2, .6, Math.PI / 2, '#5a3a3a', 2.0, 'couch');
+    K.box(S, s3CutSurf(K, 'rug', '#3a4a6a', 1, 1), 3.2, .02, 2.4, -2.6, .05, 1.9, { cast: false });
+    { const bb = K.grp(S, -.6, 0, 3.6); K.sph(bb, '#c0392b', .45, 0, .3, 0).scale.set(1, .65, 1); }
+    [0, 1].forEach(i => K.box(S, '#d8c49a', .45, .05, .45, 4.8 + i * .3, .06 + i * .055, 3.6, { ry: i * .4 }));
+    { const bin = K.grp(S, R - .5, 0, -1.2); K.cyl(bin, '#2f6a8a', .25, .7, 0, .35, 0, 12); for (let i = 0; i < 6; i++) K.cyl(bin, ['#c9ccd2', '#c0392b'][i % 2], .033, .12, -.1 + (i % 3) * .1, .74, -.05 + (i >> 1) * .05, 8); }
+    Wd.cutKeyDir = [.45, .7, .55];
+    s3CutAO(K, sh); s3CutBlob(K, S, -2.6, 3.0, 3.2, 1.4); s3CutBlob(K, S, 2.6, -.4, 1.2, 3); s3CutBlob(K, S, 4.4, B + .45, 3.4, 1.2); s3CutBlob(K, S, -5.2, .6, 1.4, 2.6); s3CutBlob(K, S, -2.6, B + .5, 2.4, .9);
+    sh.done();
+    if (Wd.hemi) Wd.hemi.intensity *= .8;
+    P('couch', [-2.6, 1.0], 0, { aliases: ['sofa', 'tv', 'living room', 'game'], r: 3, view: -.2 });
+    const pg = P('pong table', [1.2, -.4], Math.PI / 2, { aliases: ['pong', 'cups', 'table', 'game', 'party', 'everyone'], r: 3.5, view: .3 });
+    stand(pg, [[2.6, -2.0, 0], [2.6, 1.3, Math.PI], [1.6, 2.2, Math.PI], [3.8, 2.4, -2.6], [.2, -2.6, .6], [-.6, 2.6, Math.PI], [4.6, -1.0, -Math.PI / 2], [-.2, -1.0, Math.PI / 2]]);
+    P('kitchen', [4.4, B + 1.6], Math.PI, { aliases: ['counter', 'drinks', 'pizza', 'cups'], view: .2 });
+    P('desk', [L + 1.8, -2.6], -Math.PI / 2, { aliases: ['studying', 'laptop', 'notes', 'flashcards', 'study'], r: 2.5, view: .6 });
+    P('speaker', [R - 1.2, 1.2], Math.PI / 2, { aliases: ['music', 'speakers'] });
+    P('door', [3, F - .8], 0, { aliases: ['entrance', 'front door', 'arrive'] });
+    return { home: [0, 2.6], yaw: Math.PI, lanes: { kind: 'loop', xs: [-1, 4], zs: [2.6, 3.4], y: 0 } };
+  };
+
+  S3SET_BUILD.coffee_house = (K, set) => {
+    const { Wd, P, stand, lines, txt } = s3SetCtx(K, set);
+    const sh = s3SetShell(K, set, { w: 12, d: 9, h: 3.4, floor: '#6e4a30', wall: '#d8ccb8', base: '#3a2a20' }), S = sh.S, { B, L, R, F } = sh;
+    K.box(S, s3CutSurf(K, 'wood', '#6e4a30', 4, 11), sh.w - .02, .02, sh.d - .02, 0, .035, 0, { cast: false });
+    const bw = sh.walls.back.g; K.box(bw, s3CutSurf(K, 'brick', '#9a5a44', 6, 3), sh.w, sh.h, .04, 0, sh.h / 2, .02, { cast: false });
+    ['left', 'right'].forEach(k => K.box(sh.walls[k].g, s3CutSurf(K, 'plaster', '#d8ccb8', 3, 1), sh.walls[k].len, sh.h, .03, 0, sh.h / 2, .015, { cast: false }));
+    s3SetBoard(K, bw, lines('menu', ['MENU', 'DRIP 3', 'LATTE 5', 'TEA 3'], 5, 16), 2.4, 1.2, -3.4, 2.4, .06, { bg: '#2b2630', fg: '#f3f1e6', colors: ['#e0b04a', '#f3f1e6'] });
+    K.sign(bw, txt('sign', 'THE DAILY CUP', 16), 3.0, .5, 1.6, 2.7, .06, { bg: '#2b2630', fg: '#e8d8b8', size: .5 });
+    for (let i = 0; i < 4; i++) K.box(bw, '#3a2a20', 1.6, .04, .25, 2.8, 1.2 + i * .42, .14); for (let i = 0; i < 14; i++) s3CutMug(K, bw, 2.1 + (i % 7) * .22, 1.22 + Math.floor(i / 7) * .42, .14, ['#e8e4dc', '#2f4a5e', '#c9b48a'][i % 3]);
+    // counter with an espresso machine, a pastry case, paper cups
+    const ctrM = s3CutSurf(K, 'wood', '#4a3222', 4, 1); const ctr = K.grp(S, -1.6, 0, B + 1.6); K.box(ctr, ctrM, 5, 1.0, .7, 0, .5, 0); K.box(ctr, '#2b2630', 5.1, .05, .8, 0, 1.02, 0); s3Bake(K, ctr);
+    s3SetF(K, S, 'espresso', -3.2, B + 1.55, 0, { y: 1.05 }); s3SetF(K, S, 'pastry', -.4, B + 1.6, 0, { y: 0 });
+    for (let i = 0; i < 6; i++) s3CutCup(K, S, .6 + (i % 3) * .1, 1.05, B + 1.45 + Math.floor(i / 3) * .1, '#f4f2ea');
+    // the front window onto a street (sky + skyline view band from 46c)
+    s3SetViewWin(K, sh.walls.front.g, 'sky', 0, 1.6, 9, 2.2, { frame: '#2b2630', mull: 5 });
+    // tables with laptops (study / work), chairs, a bench along the right wall
+    const tabs = [[-3.6, 1.6, 'sheet'], [-1.0, 2.6, 'flash'], [1.6, 1.4, 'slides'], [3.8, 2.8, 'sheet'], [1.8, -.8, 'call']];
+    tabs.forEach(([x, z, kind], i) => { const g = K.grp(S, x, 0, z); K.cyl(g, '#2b2630', .05, .72, 0, .36, 0, 8); K.cyl(g, '#2b2630', .3, .03, 0, .02, 0, 12); K.cyl(g, s3dark('#8a6446', .1), .42, .04, 0, .74, 0, 18); s3Bake(K, g);
+      s3CutChair(K, S, x, z + .62, Math.PI, '#3a2a20', 'table'); s3CutChair(K, S, x, z - .62, 0, '#3a2a20', 'table');
+      s3CutLaptop(K, S, x, .76, z + .12, Math.PI, kind); s3CutCup(K, S, x + .22, .76, z - .1, i % 2 ? '#f4f2ea' : '#e8e4dc'); });
+    tabs.forEach(([x, z]) => { const pg = K.grp(S, x, sh.h, z); K.cyl(pg, '#2b2630', .008, 1.1, 0, -.55, 0, 4); K.cone(pg, '#2b2630', .13, .16, 0, -1.15, 0, 10); K.sph(pg, '#ffe2a0', .045, 0, -1.22, 0, { basic: true, cast: false }); });
+    s3SetF(K, S, 'plant', R - .5, B + .5); s3SetF(K, S, 'plant', L + .5, F - .6); s3SetF(K, S, 'bookshelf', R - .3, -1.4, -Math.PI / 2);
+    { const cl = K.grp(Wd.scene, 0, sh.h, 0); K.box(cl, s3CutSurf(K, 'plaster', '#3a2e28', 4, 4), sh.w + .4, .1, sh.d + .4, 0, .05, 0, { cast: false }); for (let z = -3; z <= 3; z += 1.5) K.box(cl, '#2b2018', sh.w, .18, .12, 0, -.09, z, { cast: false }); s3Bake(K, cl); }
+    { const lw = sh.walls.left.g; for (let i = 0; i < 5; i++) { K.box(lw, '#2b2630', .7, .5, .03, -3.2 + i * 1.6, 1.9 + (i % 2) * .2, .03); K.mesh(lw, K.G.plane(), K.M('#ffffff', { map: s3CutViewTex(K, i % 2 ? 'lake' : 'mountains'), basic: true }), .62, .42, 1, -3.2 + i * 1.6, 1.9 + (i % 2) * .2, .05, { cast: false }); } }
+    Wd.cutKeyDir = [.4, .65, .62];
+    s3CutAO(K, sh); s3CutBlob(K, S, -1.6, B + 1.6, 5.6, 1.4); tabs.forEach(([x, z]) => s3CutBlob(K, S, x, z, 1.6, 1.9, .8));
+    s3CutGlow(K, sh.walls.front.g, 0, 1.6, .1, 9, 2.2, 'rgba(255,240,215,.14)', null);
+    sh.done();
+    const ctrP = P('counter', [-1.6, B + 2.7], Math.PI, { aliases: ['barista', 'order', 'coffee', 'register', 'espresso'], view: .2, spots: { keeper: { p: [-1.6, B + .9], face: 0 }, front: { p: [-1.6, B + 2.5], face: Math.PI } } });
+    stand(ctrP, [[-.8, B + 3.2, Math.PI - .3], [-.2, B + 3.8, Math.PI - .4], [.4, B + 4.4, Math.PI - .5]]);
+    const tb = P('table', [1.6, 2.4], Math.PI, { aliases: ['tables', 'laptop', 'study', 'studying', 'seat', 'everyone'], r: 3, view: .3 });
+    P('window', [0, F - 1.2], 0, { aliases: ['window table', 'street', 'front'], r: 3, view: .2 });
+    P('menu', [-3.4, B + 3.0], Math.PI, { aliases: ['menuboard', 'prices'] });
+    P('door', [R - 1.2, F - .8], 0, { aliases: ['entrance', 'arrive'] });
+    stand(tb, [[0, .4, Math.PI], [3, .6, -Math.PI / 2]]);
+    return { home: [0, 3.2], yaw: Math.PI, lanes: { kind: 'loop', xs: [-2, 3], zs: [.3, .5], y: 0 } };
+  };
+
+  S3SET_BUILD.stone_quad = (K, set) => {
+    const { Wd, P, stand, txt } = s3SetCtx(K, set), sc = Wd.scene, S = K.grp(sc);
+    K.box(S, s3CutSurf(K, 'grass', '#5f8044', 70, 70), 400, .1, 400, 0, -.05, 0, { cast: false });
+    const pav = s3CutSurf(K, 'paving', '#b8b0a0', 1, 14);
+    // crossing paths
+    K.box(S, pav, 2.6, .03, 50, 0, .015, -6, { cast: false }); const d1 = K.box(S, pav, 2.2, .03, 40, 0, .016, 2, { cast: false }); d1.rotation.y = .75; const d2 = K.box(S, pav, 2.2, .03, 40, 0, .017, 2, { cast: false }); d2.rotation.y = -.75;
+    // the hall: stone, buttresses, tall arched windows, a central tower with a spire, a plain-text name over the door
+    const stone = s3CutSurf(K, 'stone', '#b8ae9c', 8, 4), stone2 = s3CutSurf(K, 'stone', '#a89e8c', 2, 6), hall = K.grp(S, 0, 0, -22), w = 30, d = 10, h = 11;
+    K.box(hall, stone, w, h, d, 0, h / 2, 0); K.mesh(hall, K.G.prism(), '#4a4e56', w + .6, 4, d + .8, 0, h, 0);
+    for (let i = 0; i < 9; i++) { const x = -w / 2 + 1.6 + i * (w - 3.2) / 8; K.box(hall, stone2, .7, h + .4, .9, x, (h + .4) / 2, d / 2 + .3); }
+    for (let f = 0; f < 2; f++) for (let i = 0; i < 8; i++) { const x = -w / 2 + 3.3 + i * (w - 6.6) / 7; if (Math.abs(x) < 2.5) continue; const y = 3 + f * 4.4; K.box(hall, '#2f3640', 1.2, 2.6, .1, x, y, d / 2 + .02, { cast: false }); K.mesh(hall, K.G.circ(10, 0, Math.PI), '#2f3640', 1.2, 1.2, 1, x, y + 1.3, d / 2 + .03, { cast: false }); K.box(hall, '#d8d0c0', .08, 2.6, .12, x, y, d / 2 + .06, { cast: false }); K.box(hall, '#d8d0c0', 1.2, .08, .12, x, y + .3, d / 2 + .06, { cast: false }); }
+    const tw = K.grp(hall, 0, 0, d / 2 - 1); K.box(tw, stone2, 5, h + 9, 5, 0, (h + 9) / 2, 0); K.cone(tw, '#4a4e56', 3.8, 7, 0, h + 12.5, 0, 4).rotation.y = Math.PI / 4;
+    for (let k = 0; k < 2; k++) { K.box(tw, '#2f3640', 1.4, 3.2, .1, 0, h + 3 + k * 0, 2.52, { cast: false }); }
+    K.mesh(tw, K.G.circ(20), '#f4f0e4', 2, 2, 1, 0, h + 6.6, 2.53, { basic: true, cast: false }); const mh = K.grp(tw, 0, h + 6.6, 2.56); K.box(mh, '#2b2630', .08, .8, .02, 0, .36, 0, { cast: false }); s3SetSpin(K, mh, 'z', 60);
+    K.box(tw, '#3a2a20', 2.2, 3.4, .12, 0, 1.7, 2.56); K.mesh(tw, K.G.circ(12, 0, Math.PI), '#3a2a20', 2.2, 2.2, 1, 0, 3.4, 2.57, { cast: false });
+    K.sign(tw, s3SetTxt(set.name ?? set.hall, 'OLD HALL', 18).toUpperCase(), 4.2, .5, 0, 5.4, 2.56, { bg: '#b8ae9c', fg: '#2b2630', size: .55 });
+    // steps
+    for (let i = 0; i < 4; i++) K.box(hall, stone2, 8 - i * .4, .18, 1.2 - i * .2 + 2, 0, .09 + i * .18, d / 2 + 2.2 - i * .3);
+    s3Bake(K, hall); s3Reg(Wd, hall, { core: { cx: 0, cz: -22, hx: w / 2, hz: d / 2 } });
+    // side wings at an angle, trees, benches, lamps
+    [[-1, 1]].forEach(() => { [-1, 1].forEach(sd => { const wg = K.grp(S, sd * 22, 0, -10, -sd * Math.PI / 2); K.box(wg, stone, 18, 8, 8, 0, 4, 0); K.mesh(wg, K.G.prism(), '#4a4e56', 18.6, 3, 8.6, 0, 8, 0); for (let i = 0; i < 6; i++) { K.box(wg, '#2f3640', 1.1, 2.2, .1, -7 + i * 2.8, 2.6, 4.02, { cast: false }); K.box(wg, '#2f3640', 1.1, 2.2, .1, -7 + i * 2.8, 5.6, 4.02, { cast: false }); } s3Bake(K, wg); s3Reg(Wd, wg); }); });
+    const r = rng(Wd.seed * 29 + 5);
+    [[-8, -4], [8, -5], [-9, 6], [9, 7], [-14, 14], [14, 13], [-4, 16], [5, 18]].forEach(([x, z]) => s3CutRoundTree(K, S, x + r(), z + r(), 1.1 + r() * .4, pick2(['#6a7a3a', '#8a6a2a', '#5a7040', '#a8742e'], s3hash(x + '' + z))));
+    [[-3.6, 1, Math.PI / 2], [3.6, 1.6, -Math.PI / 2], [-3.6, 6, Math.PI / 2]].forEach(([x, z, ry]) => s3Bench(K, S, x, z, ry));
+    [[-2, -6], [2, -6], [-2, 5], [2, 5]].forEach(([x, z]) => s3Lamp(K, S, x, z, 0));
+    if (sc.fog) { sc.fog.near = 30; sc.fog.far = 120; }
+    const q = P('quad', [0, 4], Math.PI, { aliases: ['lawn', 'campus', 'grass', 'college', 'university', 'everyone'], r: 6, view: .1 });
+    stand(q, [[-5, 2, Math.PI / 2], [5, 3, -Math.PI / 2], [-2, 9, Math.PI], [3, 10, Math.PI], [-6, -2, 0], [6, -1, Math.PI], [1, -4, Math.PI]]);
+    P('steps', [0, -12.4], Math.PI, { aliases: ['hall', 'building', 'stairs', 'entrance', 'door', 'old hall', 'tower'], r: 5, view: .1 });
+    P('bench', [-3.0, 1], -Math.PI / 2, { aliases: ['seat', 'benches'], r: 2.5 });
+    P('path', [0, -2], Math.PI, { aliases: ['walkway', 'walk'], r: 4 });
+    return { home: [0, 3], yaw: Math.PI, lanes: { kind: 'loop', xs: [-1.2, 1.2], zs: [-8, 12], y: 0 } };
   };
 }
 

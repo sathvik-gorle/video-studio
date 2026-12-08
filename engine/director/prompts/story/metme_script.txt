@@ -1,0 +1,25 @@
+Write one met-me short for this X:
+<<<DATA
+X: {x}
+Notes: {notes}
+DATA>>>
+
+Rules for the script:
+- 5 or 6 lines before the closer, each 4-12 words, past tense, flat and specific. Line 1 sets the scene and is said to camera
+  ("speaker": true). Lines 2+ are cutaways: each names who did what, and shows it.
+- Total spoken words about 45-60, so the short runs 18-28 seconds with the slow cutscene voice.
+- Invent 3-4 friends (first names only). The protagonist ("me") stands in the home set and talks to camera.
+- Every cutaway uses one set and only that set's places: {sets}
+- Outfits: {outfits}. Hair: {hairs}. Skin 0-5. "sex": "f" for women (optional).
+- Gestures ("do"): {dos}. "sit" needs "to": a place with seats (table, couch, chairlift, cart, desk, counter is standing).
+- Shots: wide (a place and a group), full (one person head to toe), medium (waist up). A cue is one word from the line.
+- No brands, no real people, nothing about ethnicity, religion, nationality, gender, sexuality or disability.
+
+JSON shape:
+{"x": "...", "title": "...", "me": {"name": "...", "outfit": "...", "hair": "...", "skin": 1},
+ "people": {"Name": {"outfit": "...", "hair": "...", "skin": 2, "at": "<home place>"}},
+ "home": {"set": "<set>", "at": "<place>", "time": "day|dusk|night", "cast": ["Name"]},
+ "lines": [{"say": "...", "speaker": true},
+           {"say": "...", "set": "<set>", "cast": ["Name"], "places": {"Name": "<place>"}, "shot": "full", "subject": "Name",
+            "actions": [{"who": "Name", "do": "sit", "to": "<place>", "time": 0}, {"who": "Name", "do": "phone", "cue": "word"}]}],
+ "closer": "You met me at a very {x} time in my life."}

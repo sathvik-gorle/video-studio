@@ -346,3 +346,77 @@ A shot gets a problem string for each of these:
 Over-the-shoulder and third-person shots, and authored back angles beyond 100°, are exempt from the facing rules. The
 near shoulder of an over-the-shoulder shot is exempt from every rule. Vertical output never letterboxes: a 4:3 `frame`
 or `letterbox` HUD item is ignored at 9:16.
+
+## Cutscene look and the met-me short (46h-cutscene.js, 46i-cutscene-sets.js, director/metme.py)
+
+A realistic game-cutscene picture for scene3d, added alongside the other looks. Nothing changes for specs that don't ask
+for it.
+
+**Video fields**
+
+- `"letterbox": "6:5"` (or `true`, `"cutscene"`, `"16:9"`, `"4:3"`, a number, or `{"aspect": "6:5", "y": .5}`) puts the
+  picture in a band of that aspect inside a *vertical* frame, with black above and below. 6:5 at 1080x1920 is 1080x900 at
+  y 510. It can also be set on one scene3d visual. (This is separate from the 4:3 `frame` / HUD `letterbox`, which still
+  doesn't apply at 9:16.)
+- `"captionLook": "cutscene"` gives white Helvetica-style captions with a soft shadow. `"cutscene-serif"` gives an italic
+  serif.
+- `"captionY": .665` sets the caption band centre as a fraction of the frame height; this value sits just under a 6:5
+  band.
+- `"endHold": 4` declares a deliberate hold after the last word, for QA. Use it while a sting rings out.
+- `"music": {"mood": "sting"}` makes the same sting inside `studio music` (room tone, then the sting from the last
+  scene's start); it ducks like a tune.
+- met-me uses a `"4:5"` band (1080x1350 at y 285), `"captionY": .76` (inside the lower picture) and speaker shots with
+  `"angle": 30`, alternating `"side"` and `"zoom": 1.3` (waist-up, three-quarter).
+
+**scene3d fields**
+
+- `"look": "cinematic"` (aliases: `cine`, `film`, `metme`, `cutscenehd`): soft, lightly fogged, graded, linear-filtered.
+- `"castStyle": "cinematic"`, the default in a cinematic world, gives a realistic rig about 7.5 heads tall:
+  - lofted body, with knees and elbows skinned on the CPU;
+  - finger hands and a sculpted head with face decals and lip sync;
+  - procedural low-res textures.
+- Per-person fields on the cinematic rig:
+
+| Field | Values |
+| --- | --- |
+| `outfit` | suit, blazer, quarterzip, vest, track, ski, polo, oxford, sweater, hoodie, tee, dress |
+| `hair` | short, side, slick, messy, buzz, curly, long, bob, ponytail, bun, bald |
+| `glasses` | `true`, `"sun"`, `"goggles"` |
+| `hat` | beanie, helmet, cap |
+| `skin` | 0–5 |
+| `sex` | `"f"` |
+
+- Held props are scaled to the rig.
+- New gesture: `pockets` (hands in pockets).
+- In cinematic worlds, the shot solver no longer counts a waist crop in medium, address or close shots as a framing
+  fault.
+
+**Sets**
+
+| Set | Places |
+| --- | --- |
+| `mountain_house` | table, window, fireplace, couch, kitchen, door, screen, speaker spot |
+| `ski_slope` | chairlift (sittable), slope, lodge, ski rack, trees |
+| `golf_course` | cart (sittable), tee, green, pond, bunker, clubhouse, bench |
+| `frat_living` | couch, pong table, kitchen, desk, speaker, door |
+| `coffee_house` | counter, table, window, menu, door |
+| `stone_quad` | quad, steps, bench, path; `set.name` is the plain-text hall name |
+
+All designs are original: no brands, logos or crests.
+
+**met-me** (`studio auto --style met-me "Wharton"`, or `python -m director.metme --demo wharton --out <dir> --make`)
+
+- Input is a script: the X, the protagonist, invented friends, a home set, 3–9 lines and the closer.
+- It compiles to a cutscene spec:
+  - line 1 is a to-camera address;
+  - each further line cuts away to what it names, in its own set if needed;
+  - a short speaker beat leads alternate cutaways (`"beat"`, `"cue"`);
+  - the closer, "You met me at a very X time in my life.", gets an address push-in.
+- Audio:
+  - voice preset `cutscene-monologue`;
+  - music is `assets/sting.wav` from `engine/music_sting.py`. It is generated after `studio tts` from the real
+    closing-line time: quiet room tone, then an original pluck/pad/drums sting from the closing line.
+- Content rules are enforced on the X and every line:
+  - invented first names;
+  - no brands or real people;
+  - the X is never an ethnicity, religion, nationality, gender, sexuality or disability.

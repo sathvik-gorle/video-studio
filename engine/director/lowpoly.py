@@ -32,6 +32,85 @@ try:   # named voice presets per style (voice/presets.py); absent in a stripped 
 except ImportError:
     VP = None
 
+# voice hints read from a cast entry (kind / role / voice / name): sex, and an age or status that maps onto preset metadata
+_F_WORDS = r"\b(she|her|woman|women|female|girl|lady|mom|mum|mother|grandma|granny|aunt|queen|waitress|actress)\b"
+_M_WORDS = r"\b(he|him|man|men|male|guy|boy|bro|dad|father|grandpa|uncle|king|waiter|actor)\b"
+_F_NAMES = {"ruth", "maya", "mia", "emma", "olivia", "ava", "sophia", "grace", "rose", "anna", "lily", "zoe", "chloe", "ella", "nora", "ida", "mae",
+            "flo", "viv", "lou", "june", "mary", "sarah", "susan", "linda", "karen", "amy", "kate", "jenny", "priya", "aisha", "sofia", "lucy", "ivy",
+            "hazel", "clara", "alice", "beth", "nell", "tess", "gwen", "jade", "nina", "rita", "vera", "edna", "mabel", "dot", "peg", "betty", "fran"}
+_M_NAMES = {"theo", "brick", "kevin", "kyle", "preston", "brayden", "tobias", "rex", "kip", "gus", "ned", "bo", "pat", "max", "leo", "sam", "tom", "jack",
+            "ben", "dan", "joe", "bob", "frank", "hank", "carl", "earl", "walt", "chad", "brad", "tyler", "josh", "mike", "steve", "dave", "greg", "marcus"}
+
+
+def voice_hints(c):
+    """{"sex": "f"|"m"|None, "age": "elder"|"young"|None, "boss": bool, "hero": bool} from a cast entry."""
+    txt = " ".join(str(c.get(k) or "") for k in ("kind", "preset", "role", "voice", "sex", "age", "about")).lower().replace("_", " ")
+    nm = str(c.get("name") or "").lower()
+    sex = None
+    if str(c.get("sex") or "").lower()[:1] in ("f", "m"):
+        sex = str(c["sex"]).lower()[:1]
+    elif re.search(_F_WORDS, txt) and not re.search(_M_WORDS, txt):
+        sex = "f"
+    elif re.search(_M_WORDS, txt):
+        sex = "m"
+    elif nm in _F_NAMES:
+        sex = "f"
+    elif nm in _M_NAMES:
+        sex = "m"
+    age = "elder" if re.search(r"\b(elder|old|grandma|grandpa|granny|senior|retired|aged|elderly)\b", txt) else \
+        "young" if re.search(r"\b(kid|child|young|teen|student|intern|junior|rookie|friend|sidekick)\b", txt) else None
+    boss = bool(re.search(r"\b(boss|investor|ceo|mayor|dean|banker|landlord|villain|chief|president|judge|professor|founder|tycoon)\b", txt))
+    kind = [re.sub(r"(er|s)$", "", w) for w in re.findall(r"[a-z]{4,}", str(c.get("kind") or c.get("preset") or "").lower())]
+    return {"sex": sex, "age": age, "boss": boss, "hero": c.get("role") == "hero", "kind": kind}
+
+
+def pick_cast_voices(style, cast, narrator=None):
+    """Character voice presets that fit each cast entry (kind / role / voice hint / name -> sex, age, status) against the
+    presets' own metadata (sex, f0, about), every speaker distinct from the others and from the narrator (VP.too_close).
+    cast: [{"name", "kind"?, "role"?, "voice"?, "sex"?}] in speaking order -> {name: preset}."""
+    if VP is None:
+        return {}
+    sv = VP.STYLE_VOICES.get(style) or {}
+    pref = list(sv.get("cast") or [])
+    pool = pref + [k for k, v in VP.PRESETS.items() if v.get("f0") and v.get("sex") and v.get("engine") != "phonon" and k not in pref
+                   and not k.startswith(("narrator", "town-narrator", "explainer", "lecture", "mockumentary", "ps2-narrator"))]
+    out, taken = {}, [narrator] if narrator else []
+
+    def score(k, h):
+        m = VP.PRESETS[k]
+        ab = (m.get("about") or "").lower() + " " + k
+        s = 0.0
+        if h["sex"]:
+            s += 4 if m.get("sex") == h["sex"] else -8
+        if h["age"] == "elder":
+            s += 4 if re.search(r"elder|old|slow", ab) else 2 if re.search(r"low|composed|calm", ab) else (-1 if re.search(r"young|bouncy|excitable|bright", ab) else 0)
+        elif re.search(r"elder", ab):
+            s -= 2   # a strongly typed voice only for the type it is
+        if h["age"] == "young":
+            s += 3 if re.search(r"young|intern|kid|teen|bouncy|excitable", ab) else (-2 if re.search(r"elder|boss|very low", ab) else 0)
+        if h["boss"]:
+            s += 5 if re.search(r"boss|investor", ab) else 2 if re.search(r"low|composed|deep", ab) else (-1 if re.search(r"intern|nervous|bouncy", ab) else 0)
+        elif re.search(r"boss", ab):
+            s -= 2
+        if any(w in ab for w in h["kind"]):   # the kind itself names the voice ("hustler" -> the hustle bro, "intern")
+            s += 4
+        if h["hero"] and re.search(r"protagonist|lead|bro|monologue", ab):
+            s += 1
+        if k in pref:
+            s += 1.5 - 0.3 * pref.index(k)
+        return s
+    # the most specific cast entries choose first (a female elder before an unhinted shopkeeper); output keeps cast order
+    hints = {c["name"]: voice_hints(c) for c in cast}
+    spec = lambda c: -sum(bool(hints[c["name"]][k]) for k in ("sex", "age", "boss"))
+    for c in sorted(cast, key=spec):
+        h = hints[c["name"]]
+        ranked = sorted(pool, key=lambda k: -score(k, h))
+        pick = next((k for k in ranked if not any(VP.too_close(k, t) for t in taken)), None) or next((k for k in ranked if k not in taken), ranked[0])
+        out[c["name"]] = pick
+        taken.append(pick)
+    return {c["name"]: out[c["name"]] for c in cast}
+
+
 HOME = Path(os.environ.get("STUDIO_HOME", Path.home() / "VideoStudio")).expanduser()
 PROMPTS = Path(__file__).resolve().parent / "prompts" / "lowpoly"
 HUD_KINDS = S3.HUD_DEFAULT
@@ -502,8 +581,12 @@ class LowPoly:
         if sv and not (self.o.get("voice") or self.series or any(forced)):
             if sv.get("narrator"):
                 spec["voice"] = {"preset": sv["narrator"], **({"speed": float(self.o["speed"])} if self.o.get("speed") else {})}
-            for nm, pre in zip(list(cast_voices), sv.get("cast") or []):
-                cast_voices[nm] = {"preset": pre}
+            # each speaker's preset fits their cast entry (sex, age, status) and stays distinct from the others and the narrator
+            by = {S3.clean_text(c.get("name"), 2)[:18]: c for c in src_cast}
+            picked = pick_cast_voices(self.style, [dict(by.get(nm) or {}, name=nm) for nm in cast_voices], sv.get("narrator") if narrated else None)
+            for nm in list(cast_voices):
+                if picked.get(nm):
+                    cast_voices[nm] = {"preset": picked[nm]}
             if cast_voices:
                 spec["cast"] = cast_voices
         for k, s in enumerate(scenes):

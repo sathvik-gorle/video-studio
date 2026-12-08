@@ -137,6 +137,33 @@ class Gates(unittest.TestCase):
         v, ok = by_name(studio.scene_gates(rep([stretch(1, yaw=140, who="Rex")], [])))["framing"]  # face report yaw too
         self.assertFalse(ok); self.assertIn("Rex", v)
 
+    def test_still_shot_is_not_frozen(self):
+        r = rep([], [shot(0, ln=3.0, dead=2.9, still=True)])                       # the runtime marks it
+        v, ok = by_name(studio.scene_gates(r))["motion"]
+        self.assertTrue(ok, v)
+        spec = {"scenes": [{"visual": {"type": "scene3d", "shots": [{"shot": "medium", "still": True}]}}]}   # or the spec does
+        v, ok = by_name(studio.scene_gates(rep([], [shot(0, ln=3.0, dead=2.9)]), spec))["motion"]
+        self.assertTrue(ok, v)
+        v, ok = by_name(studio.scene_gates(rep([], [shot(0, ln=3.0, dead=2.9)])))["motion"]   # without it: frozen
+        self.assertFalse(ok)
+
+    def test_narrator_lines_never_speak_with_the_back(self):
+        nar = dict(stretch(1, yaw=160, who="narrator"), narrator=True)
+        v, ok = by_name(studio.scene_gates(rep([nar, dict(stretch(2, yaw=150, who="Maya"), narrator=True)], [])))["framing"]
+        self.assertTrue(ok, v)
+        v, ok = by_name(studio.scene_gates(rep([stretch(2, yaw=150, who="Maya")], [])))["framing"]
+        self.assertFalse(ok)
+
+    def test_camera_inside_geometry_and_no_subject_fail(self):
+        a = dict(fshot(1, chars=[char()]), cameraInside=True, problems=["camera inside geometry: a wall"])
+        b = dict(fshot(2, typ="wide", chars=[]), noSubject=True, problems=["no subject visible"])
+        v, ok = by_name(studio.scene_gates(rep([], [], [a, b])))["framing"]
+        self.assertFalse(ok)
+        self.assertIn("scene 2", v); self.assertIn("camera inside geometry", v)
+        self.assertIn("scene 3", v); self.assertIn("no subject visible", v)
+        v, ok = by_name(studio.scene_gates(rep([], [], [dict(a, cameraInside=False), dict(b, noSubject=False)])))["framing"]
+        self.assertTrue(ok, v)
+
     def test_missing_reports_are_skipped_not_failed(self):
         r = {"scenes": [0], "face": None, "motion": None, "frame": None, "notes": ["face report not available"]}
         lines = studio.scene_gates(r)

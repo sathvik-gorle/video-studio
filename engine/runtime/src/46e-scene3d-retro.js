@@ -473,14 +473,17 @@ const S3_HUD = {
     return lt => { const [pin, pout, vis] = s3HudEnv(lt, C.t0, C.dur, .25, .25); setOp(el, vis > 0 ? 1 : 0); setTf(band, `scaleY(${(s3HudStp(pin, 4) * (1 - s3HudStp(pout, 4))).toFixed(3)})`); };
   },
   money(lay, it, C) {
-    const from = s3HudCl(it.from, -1e12, 1e12, 0), to = s3HudCl(it.to ?? it.value, -1e12, 1e12, from), pre = String(it.prefix ?? '$').slice(0, 4), cnt = s3HudCl(it.count, .2, 10, 1.2);
-    const el = s3HudTx(h('div', 's3h-money o', lay), pre + fmtNum(from)); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
-    const dl = to !== from && it.delta !== false ? s3HudTx(h('div', 's3h-delta o', lay), (to > from ? '+' : '-') + pre + fmtNum(Math.abs(to - from))) : null;
+    // a prefix up to 12 characters ("NET WORTH: $"); cents when either end has them ($0.25 -> $0.30), or "decimals": 0..2
+    const from = s3HudCl(it.from, -1e12, 1e12, 0), to = s3HudCl(it.to ?? it.value, -1e12, 1e12, from), pre = String(it.prefix ?? '$').slice(0, 12), cnt = s3HudCl(it.count, .2, 10, 1.2);
+    const dec = Math.round(s3HudCl(it.decimals, 0, 2, [from, to].some(v => Math.abs(v - Math.round(v)) > 1e-9) ? 2 : 0));
+    const fm = v => { const a = Math.abs(v), r = dec ? a.toFixed(dec) : String(Math.round(a)), [i, f] = r.split('.'); return (v < 0 && +r ? '-' : '') + fmtNum(+i) + (f ? '.' + f : ''); };
+    const el = s3HudTx(h('div', 's3h-money o', lay), pre + fm(from)); if (s3HudHexOk(it.color)) el.style.setProperty('--hc', it.color);
+    const dl = to !== from && it.delta !== false ? s3HudTx(h('div', 's3h-delta o', lay), (to > from ? '+' : '-') + pre + fm(Math.abs(to - from))) : null;
     if (dl && to < from) dl.style.setProperty('--hc', '#ff5a4e');
     return lt => {
       const [pin, , vis] = s3HudEnv(lt, C.t0 - .15, C.dur + .15, .15, .2); setOp(el, s3HudStp(vis, 3));
-      const val = Math.round(from + (to - from) * E.outCubic(P(lt, C.t0, cnt)));
-      const txt = pre + fmtNum(val); if (el.textContent !== txt) el.textContent = txt;
+      const k = Math.pow(10, dec), val = Math.round((from + (to - from) * E.outCubic(P(lt, C.t0, cnt))) * k) / k;
+      const txt = pre + fm(val); if (el.textContent !== txt) el.textContent = txt;
       setTf(el, pin < 1 ? `translateX(${((1 - s3HudStp(pin, 4)) * 40).toFixed(1)}px)` : 'none');
       if (dl) { const p = P(lt, C.t0, .9); setOp(dl, p > 0 && p < 1 ? 1 - s3HudStp(P(lt, C.t0 + .6, .3), 3) : 0); setTf(dl, `translateY(${(-s3HudStp(p, 6) * 50 * UNIT).toFixed(1)}px)`); }
     };

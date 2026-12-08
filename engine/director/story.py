@@ -30,6 +30,7 @@ from . import stage3d as S3
 PROMPTS = Path(__file__).resolve().parent / "prompts" / "story"
 BEAT_KINDS = ["hook", "setup", "escalation", "turn", "payoff", "button"]
 MAX_STATIC_S = 4.0       # a shot longer than this must change action, camera or text inside it
+MOVE_VERBS = ("walk", "run", "sprint", "sneak", "enter", "exit")
 MAX_LINE_S = 7.5         # longer lines are split into two shots
 SPEECH_WPS = 3.2         # words per second of speech alone (Kokoro at ~1.1): shot-duration estimate
 PRONOUN_START = re.compile(r"^\s*(he|she|they|him|her|them|his|it)\b", re.I)
@@ -196,15 +197,24 @@ class Catalog:
         x = str(place or "").strip().lower()
         if not x or self.family == "duo":
             return x or None
-        pool = [p.lower() for p in self.places.get(st or "", [])]
-        if not pool or x in pool or x in [c["name"].lower() for c in self.cast]:
+        if x in [c["name"].lower() for c in self.cast]:
             return x
-        m = difflib.get_close_matches(x, pool, n=1, cutoff=0.6)
-        if m:
-            self.notes.append(f"{where}place '{place}' -> '{m[0]}'")
-            return m[0]
-        self.notes.append(f"{where}place '{place}' kept as a position note (not a named place in {st})")
-        return x
+        # the runtime's own place rules (exact, alias, contained name); never a fuzzy guess: check_shots reports an unknown place
+        y = self.resolve_place(x, st)
+        if y and y != x:
+            self.notes.append(f"{where}place '{place}' -> '{y}'")
+        return y or x
+
+    def set_dict(self, st):
+        return S3.map_set(st, self.vocab, self.preset) if self.vocab is not None else {"kind": st}
+
+    def valid_places(self, st):
+        return [n for n, _ in S3.set_places(self.set_dict(st), self.vocab)]
+
+    def resolve_place(self, x, st):
+        if self.family == "duo":
+            return x
+        return S3.resolve_place(self.set_dict(st), x, self.vocab)
 
     # -- value normalisation (map or drop, always recorded)
     def _pick(self, kind, val, pool, syn=None, where=""):
@@ -422,6 +432,17 @@ def check_shots(shots, cat, card=None, beats=None, speed=1.1):
                     bad(n, "narrator_person", "the narrator speaks in first person: give the line to the character on screen, or say it in third person")
             elif who.lower() not in onscreen:
                 bad(n, "speaker", f"{who or 'nobody'} speaks but is not on screen")
+        if cat.family != "duo" and sh.get("set"):
+            for c in sh.get("on_screen") or []:
+                for key in ("at", "to"):
+                    pl = str(c.get(key) or "").strip()
+                    if not pl or pl.lower() in names or pl.lower() == "camera":
+                        continue
+                    if key == "to" and (c.get("do") not in MOVE_VERBS or pl.lower() in {str(q.get("name") if isinstance(q, dict) else q).lower() for q in sh.get("props") or []}):
+                        continue
+                    if not cat.resolve_place(pl, sh["set"]):
+                        bad(n, "place", f"{c.get('name')} {'is at' if key == 'at' else 'goes to'} '{pl}', which is not a place in "
+                                        f"{sh['set']}: use one of {', '.join(cat.valid_places(sh['set']))}")
         vis = _visible_words(sh, cat)
         shown |= vis
         for c in acts:
@@ -537,8 +558,14 @@ def normalize_shots(raw_shots, cat, card=None):
         cam = s.get("camera") if isinstance(s.get("camera"), dict) else {"framing": s.get("camera")}
         camera = {"framing": cat.norm_framing(cam.get("framing"), wh), "move": cat.norm_move(cam.get("move"), wh)}
         subj = cast_by.get(str(cam.get("subject") or "").lower())
+        if not subj and cam.get("subject") and st:   # a place of the set can be the subject (an establishing wide of the plaza)
+            subj = cat.resolve_place(_s(cam.get("subject"), 4), st)
+            if not subj:
+                cat.notes.append(f"{wh}camera subject '{_s(cam.get('subject'), 4)}' dropped (not in the cast or a place in {st})")
         if subj:
             camera["subject"] = subj
+        if isinstance(cam.get("angle"), (str, int, float)) and str(cam["angle"]).strip():
+            camera["angle"] = _s(str(cam["angle"]), 2).lower()
         intent = str(cam.get("intent") or "").strip().lower().replace(" ", "_").replace("-", "_")
         if intent in INTENTS:
             camera["intent"] = intent
@@ -565,6 +592,8 @@ def normalize_shots(raw_shots, cat, card=None):
             shot_["sfx"] = sx
         if s.get("duck") is True:
             shot_["duck"] = True
+        if s.get("still") is True:   # the stillness is the joke: the QA frozen gate lets this shot hold
+            shot_["still"] = True
         try:
             secs = float(s.get("secs"))
             if 0.5 <= secs <= 12:
@@ -1091,61 +1120,78 @@ def place_ink_props(spec, props_per_beat, cat, hero):
 
 
 def compile_lowpoly(card, beats, shots, cat, hud_kinds=()):
-    """-> (stage3d script, premise props for place_props). Items are acted on in their shots (a character's own "item", else the
-    shot's item props by the speaker); a character whose place changes inside a set walks there; text goes to the HUD kind the
-    shot names (else a sticker / the format's default card); "sfx" and "duck" ride along (apply_story_extras puts the duck on
-    the staged scenes). World props, piles, sprays, vehicles and animals go to stage3d.place_props."""
+    """-> (stage3d script, premise props). The shot script is followed exactly ("scripted": stage3d.stage_scripted stages one
+    scene per line, its shot, its actions and nothing else): each scene carries where everyone stands ("at", canonical place
+    names), who is on screen, the shot's framing and the shot's props. Defaults only fill what the script leaves empty. A
+    character whose place changes inside a set walks there (cut on action when it is far: "arrive"); text goes to the HUD
+    kind the shot names (else a sticker / the format's default card); "sfx" and "duck" ride along (apply_story_extras puts the
+    duck on the staged scenes). A silent shot is a second shot of the line before it."""
     scenes = []
     hud_kinds = list(hud_kinds or [])
-    place_of, cur_set, holder_of = {}, None, {}
-    stage_places = {}
+    names = [c["name"] for c in card.get("cast") or [] if c.get("name")]
+    lname = {n.lower(): n for n in names}
+    place_of, cur_set = {}, None
+    pace = {"walk": 1.3, "run": 3.0, "sprint": 4.0, "sneak": 0.8, "enter": 1.3, "exit": 1.3}
 
-    def walkable(st):   # places stage3d can aim a walk at in this set (others would be dropped there: no pointless walks)
-        if st not in stage_places:
-            try:
-                stage_places[st] = {p.lower() for p in S3.places_for(S3.map_set(st, cat.vocab, cat.preset))} if cat.vocab else set()
-            except Exception:
-                stage_places[st] = set()
-        return stage_places[st]
+    def canon(x, st):
+        x = str(x or "").strip()
+        if not x or x.lower() in lname or x.lower() == "camera":
+            return None
+        try:
+            return cat.resolve_place(x, st) if cat.vocab is not None else x.lower()
+        except Exception:
+            return None
+
+    def reach(verb, secs):   # metres a move covers on screen in this shot (the rest is a cut on action)
+        return round(min(12.0, max(1.0, secs * pace.get(verb, 1.3) * 0.9)), 1)
     for s in shots:
         ln = s.get("line")
         if s.get("set") != cur_set:
-            cur_set, place_of, holder_of = s.get("set"), {}, {}
-        places = {p.lower() for p in cat.places.get(cur_set or "", [])} & walkable(cur_set)
-        acts = []
+            cur_set, place_of = s.get("set"), {}
+        secs = float(s.get("secs") or 3.0)
+        on = [c["name"] for c in s["on_screen"]]
+        acts, at = [], {}
         for c in s["on_screen"]:
-            at = str(c.get("at") or "").lower()
-            if at in places and place_of.get(c["name"]) not in (None, at) and c.get("do") not in ("walk", "run", "sprint", "sneak", "enter", "exit"):
-                acts.append({"who": c["name"], "do": "walk", "to": at})       # the move is visible, never a teleport
-            if at in places:
-                place_of[c["name"]] = at
-            if not c.get("do"):
+            nm, verb = c["name"], c.get("do")
+            raw = str(c.get("at") or "").strip()
+            pl = canon(raw, cur_set) if raw else None
+            if raw:
+                at[nm] = pl or lname.get(raw.lower()) or raw
+            moving = verb in MOVE_VERBS
+            if pl and place_of.get(nm) not in (None, pl) and not moving:
+                # the move is visible, never a teleport; someone already there is walked up to (conversational distance)
+                mate = next((n for n in on if n != nm and place_of.get(n) == pl), None)
+                acts.append({"who": nm, "do": "walk", "to": mate or pl, "arrive": reach("walk", secs)})
+            if pl and not moving:
+                place_of[nm] = pl
+            elif pl and nm not in place_of:
+                place_of[nm] = pl
+            if not verb:
                 continue
-            a = {"who": c["name"], "do": c["do"]}
+            a = {"who": nm, "do": verb}
             if c.get("to"):
-                a["to"] = c["to"]
+                a["to"] = lname.get(str(c["to"]).lower(), c["to"])
             if c.get("item"):
                 a["item"] = c["item"]
-            emote = c.get("emote") or ((ln or {}).get("emote") if (ln or {}).get("who") == c["name"] else None)
+            emote = c.get("emote") or ((ln or {}).get("emote") if (ln or {}).get("who") == nm else None)
             if emote:
                 a["expr"] = emote
-            if c["do"] in ("walk", "run", "sprint", "sneak") and not a.get("to") and at in places:
-                a["to"] = at
+            if moving:
+                if not a.get("to") and pl:
+                    a["to"] = pl
+                a["arrive"] = reach(verb, secs)
+                dest = a.get("to")
+                place_of[nm] = canon(dest, cur_set) or place_of.get(lname.get(str(dest or "").lower())) or place_of.get(nm)
             acts.append(a)
-        for a in acts:   # who holds what after this shot (a give hands it over)
-            if a.get("item"):
-                holder_of[a["item"]] = a["to"] if a.get("do") == "give" and a.get("to") else a["who"]
-        held = {a.get("item") for a in acts if a.get("item")}
-        for p in s.get("props") or []:
-            if p.get("mode") == "item" and p["value"] not in held and p["value"] not in holder_of:
-                holder = (ln or {}).get("who") if (ln or {}).get("who") not in (None, "narrator") else (acts[0]["who"] if acts else None)
-                if holder:
-                    acts.insert(0, {"who": holder, "do": "show", "item": p["value"]})
-                    holder_of[p["value"]] = holder
         cam = s.get("camera") or {}
-        sc = {"set": s.get("set"), "lines": [{"who": ln["who"], "say": ln["say"]}] if ln else [], "actions": acts[:4],
-              "shot": {"type": cam.get("framing"), "subject": cam.get("subject") or (acts[0]["who"] if acts else None), "camera": cam.get("move"),
-                       **({"intent": cam["intent"]} if cam.get("intent") else {}), **({"angle": cam["angle"]} if cam.get("angle") else {})}}
+        still = bool(s.get("still")) or (bool(s["on_screen"]) and cam.get("move") == "static"
+                                         and all(c.get("do") in ("still", "freeze") for c in s["on_screen"]))
+        shot = {"type": cam.get("framing"), "subject": cam.get("subject"), "camera": cam.get("move"),
+                **({"intent": cam["intent"]} if cam.get("intent") else {}), **({"angle": cam["angle"]} if cam.get("angle") else {}),
+                **({"still": True} if still else {})}
+        sc = {"set": s.get("set"), "lines": [{"who": ln["who"], "say": ln["say"]}] if ln else [], "at": at, "on": on,
+              "actions": acts, "shots": [shot], "props": [dict(p) for p in s.get("props") or [] if isinstance(p, dict)],
+              **({"sees": s["sees"]} if s.get("sees") else {}), **({"text": s["text"]} if s.get("text") else {})}
         if s.get("text"):
             tk = s.get("text_kind") or ""
             if tk == "sticker" or (not tk and not hud_kinds):
@@ -1162,10 +1208,16 @@ def compile_lowpoly(card, beats, shots, cat, hud_kinds=()):
         if not sc["lines"]:
             if not scenes:
                 continue
-            scenes[-1]["actions"] = (scenes[-1]["actions"] + acts)[:5]   # a silent shot rides on the previous line
+            prev = scenes[-1]   # a silent shot rides on the previous line as its second shot
+            prev["actions"] = prev["actions"] + acts
+            prev["shots"] = prev["shots"] + sc["shots"]
+            for k, x in at.items():
+                prev["at"].setdefault(k, x)
+            prev["on"] = prev["on"] + [n for n in on if n not in prev["on"]]
+            prev["props"] = prev["props"] + [p for p in sc["props"] if p not in prev["props"]]
             for k in ("sfx", "duck", "sticker", "hud"):
-                if sc.get(k) and not scenes[-1].get(k):
-                    scenes[-1][k] = sc[k]
+                if sc.get(k) and not prev.get(k):
+                    prev[k] = sc[k]
             continue
         scenes.append(sc)
     seen, props = set(), []
@@ -1174,9 +1226,11 @@ def compile_lowpoly(card, beats, shots, cat, hud_kinds=()):
             if p.get("mode") in ("world", "pile", "spray", "vehicle", "animal") and p["name"].lower() not in seen:
                 seen.add(p["name"].lower())
                 props.append(dict(p, who=next((c["name"] for c in s["on_screen"]), None)))
-    cast = [{"name": c["name"], "preset": c.get("kind") or "npc", "role": "hero" if i == 0 else "support", **({"voice": c["voice"]} if c.get("voice") else {})}
+    cast = [{"name": c["name"], "preset": c.get("kind") or "npc", "role": "hero" if (c.get("role") == "hero" or (i == 0 and not any(
+             x.get("role") == "hero" for x in card.get("cast") or []))) else (c.get("role") or "support"),
+             **{k: c[k] for k in ("kind", "voice", "sex", "age") if c.get(k)}}
             for i, c in enumerate(card.get("cast") or [])]
-    out = {"title": card.get("title"), "cast": cast, "set": shots[0].get("set") if shots else None, "scenes": scenes}
+    out = {"title": card.get("title"), "scripted": True, "cast": cast, "set": shots[0].get("set") if shots else None, "scenes": scenes}
     if card.get("crowd_rule"):
         out["crowd_rule"] = card["crowd_rule"]
     return out, props
@@ -1244,6 +1298,7 @@ def check_project(pd, style, seconds=None, speed=None, quiet=False):
     lst = Lm.status(Lm.count([s["line"] for s in shots if s.get("line")]), target)
     rep = {"premise": check_premise(card, cat), "beats": bprobs, "shots": det, "length": lst, "kit_mappings": list(dict.fromkeys(cat.notes)),
            "seconds_est": round(sum(s.get("secs") or shot_seconds(s, speed) for s in shots), 1)}
+    rep["notes"] = [frame_note(p)] if frame_note(p) else []
     if not quiet:
         print(f"premise: {rep['premise'] or 'ok'}")
         print(f"beats:   {bprobs or 'ok'} ({len(beats)} beats)")
@@ -1254,7 +1309,18 @@ def check_project(pd, style, seconds=None, speed=None, quiet=False):
         print("kit:     " + ("every value is in the kit" if not cat.notes else f"{len(cat.notes)} mappings:"))
         for n in dict.fromkeys(cat.notes):
             print(f"   {n}")
+        for n in rep["notes"]:
+            print(n)
     return rep, (card, beats, shots, cat, p, premise, seconds, speed)
+
+
+def frame_note(p):
+    """Low-poly shorts are vertical: a preset "frame" (4:3) is ignored there by design. -> the one note, or None."""
+    fr = (p or {}).get("frame")
+    if not fr:
+        return None
+    return (f"note: this format's frame {fr} is ignored in a vertical video, by design (the picture fills the 9:16 frame; no bars). "
+            "The look still applies.")
 
 
 class _AgentLLM:
@@ -1347,7 +1413,29 @@ def _main(argv):
     path, rep = compile_project(pd, a.style, a.seconds, a.speed, a.format)
     n = len(rep["shots"])
     print(f"compiled -> {path}" + (f"  ({n} remaining problems: run `check`)" if n else "") + (f"; {len(rep['kit_mappings'])} kit mappings" if rep["kit_mappings"] else ""))
+    for x in rep.get("notes") or []:
+        print(x)
     return 0
+
+
+# ---------- met-me (director/metme.py): the staged pipeline's shot list → a met-me script → the cutscene spec ----------
+def compile_metme(x, me, home, shots, people=None, title=None):
+    """Optional hook: turn reviewed shots ({"say", "subject"?, "set"?, "framing"?, ...}) into a metme script and compile it.
+    The first shot is the to-camera setup; metme adds the closer and enforces the content rules (ValueError on a breach)."""
+    from . import metme
+    lines = []
+    for i, s in enumerate(shots or []):
+        if not isinstance(s, dict) or not _s(s.get("say")):
+            continue
+        ln = {k: s[k] for k in ("set", "cast", "places", "subject", "actions", "cue", "beat", "camera") if k in s}
+        ln["say"] = _s(s["say"], 160)
+        fr = s.get("shot") or s.get("framing")
+        if fr in metme.SHOTS:
+            ln["shot"] = fr
+        if i == 0 or s.get("speaker"):
+            ln["speaker"] = True
+        lines.append(ln)
+    return metme.make_spec({"x": x, "title": title, "me": me, "people": people or {}, "home": home, "lines": lines})
 
 
 if __name__ == "__main__":
