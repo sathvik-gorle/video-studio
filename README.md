@@ -70,6 +70,8 @@ Comedy shorts start from *your* premise: the studio doesn't invent jokes from no
 - browse your library;
 - leave feedback.
 
+Prefer a double-clickable Mac app? `desktop/install.sh` builds `Video Studio.app` into `~/Applications` (see [desktop/README.md](desktop/README.md)).
+
 It only listens on your own machine. What you save there (in `~/VideoStudio/prefs.json`) is applied by both Claude and the local director.
 
 ## Local mode (no Claude)
