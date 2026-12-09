@@ -23,6 +23,18 @@ Extensions: every engine/ext/*.py with a `register(subparsers)` adds its own sub
 import argparse, hashlib, json, math, os, re, shutil, subprocess, sys, time, wave
 from pathlib import Path
 
+# Apps started from Finder get a bare PATH (/usr/bin:/bin:…): add the usual per-user and Homebrew tool folders so the
+# `claude` CLI, ffmpeg, node, ollama and uv are found the same way as from a terminal. Existing entries keep priority.
+def _widen_path():
+    have = os.environ.get("PATH", "").split(os.pathsep)
+    extra = [str(Path.home() / ".local" / "bin"), str(Path.home() / ".claude" / "local"), "/opt/homebrew/bin", "/usr/local/bin"]
+    more = [d for d in extra if d not in have and os.path.isdir(d)]
+    if more:
+        os.environ["PATH"] = os.pathsep.join([x for x in have if x] + more)
+
+
+_widen_path()
+
 HOME = Path(os.environ.get("STUDIO_HOME", Path.home() / "VideoStudio")).expanduser()
 PROJECTS = HOME / "projects"
 MODELS = HOME / "models"
