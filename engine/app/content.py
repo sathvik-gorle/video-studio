@@ -54,19 +54,12 @@ TAG_RE = re.compile(r"^[^\s#<>\"'`\\]{1,60}$")
 IMG_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 EDITS = "release/edits.json"
 
-# What the user must do, per platform (condensed from docs/PUBLISHING.md). Shown verbatim in the Connections panel.
+# Per platform: what the app does today, and (for later) what automating it would take. Shown in the Connections panel.
+# Publishing is parked: nothing here asks the user to run anything.
 CONNECT_STEPS = {
     "youtube": {
-        "today": "Uploads by API once you connect a Google account (private by default).",
-        "steps": [
-            "Go to console.cloud.google.com and create a project, e.g. “video-studio-uploads”.",
-            "APIs & Services → Library: enable YouTube Data API v3.",
-            "OAuth consent screen: user type External; add your own email under Test users.",
-            "Credentials → Create credentials → OAuth client ID → Desktop app → Download JSON.",
-            "In Terminal (not through the app, Claude or vs), run the connect command below and sign in.",
-            "Delete the downloaded JSON afterwards. While the consent screen is in Testing, reconnect about once a week.",
-        ],
-        "command": "~/VideoStudio/bin/studio publish connect youtube --client-file ~/Downloads/client_secret_XXXX.json",
+        "today": "Not available yet: connecting a YouTube account from the app is coming later. Until then you get a ready-to-post pack.",
+        "steps": [],
     },
     "tiktok": {"today": "Ready-to-post pack; you post in TikTok Studio and turn on “AI-generated content”.",
                "steps": ["To automate later: register at developers.tiktok.com, add Login Kit and Content Posting.",
@@ -82,11 +75,6 @@ CONNECT_STEPS = {
     "pinterest": {"today": "Ready-to-post pack.", "steps": ["Needs an approved Pinterest app; video Pins are reportedly not available in sandbox."]},
     "linkedin": {"today": "Ready-to-post pack.", "steps": ["Needs a LinkedIn app with w_member_social (Videos + Posts API)."]},
     "snapchat": {"today": "Ready-to-post pack.", "steps": ["No public Spotlight posting API was found."]},
-}
-TERMINAL_CMDS = {
-    "run": "~/VideoStudio/bin/studio publish run",
-    "status": "~/VideoStudio/bin/studio publish status",
-    "unattended": "~/VideoStudio/bin/studio publish unattended on",
 }
 
 
@@ -182,7 +170,7 @@ def queue_items(refresh=False):
         else:
             err = (e or out).strip()[-300:] or "publish queue list failed"
     else:
-        err = "studio publish is not installed"
+        err = "the posting queue isn't available in this version"
     with _q_lock:
         _q_cache.update(t=time.time(), items=items, err=err)
     return items, err
@@ -890,19 +878,19 @@ def plan_steps(kind, projects, platforms=None, when=None):
     steps = []
     if kind in ("prepare", "check"):
         if not info["installed"] or kind not in info["subcommands"]:
-            raise Bad(409, f"`studio release {kind}` is not installed yet")
+            raise Bad(409, f"{kind.capitalize()} isn't available in this version yet")
         for s in slugs:
             args = ["release", kind, s]
             rp = [REL_CODE[p] for p in plats if p in REL_CODE]
             if plats and not rp:
-                raise Bad(400, "studio release covers YouTube, TikTok, Instagram, Facebook and X")
+                raise Bad(400, "Prepare and Check cover YouTube, TikTok, Instagram, Facebook and X")
             if rp:
                 args += ["--platforms", ",".join(rp)]
             args.append("--json")
             steps.append((f"{kind} {s}", args, 900 if kind == "prepare" else 600, s))
     elif kind == "queue":
         if not publish_installed():
-            raise Bad(409, "`studio publish` is not installed")
+            raise Bad(409, "the posting queue isn't available in this version")
         if not plats:
             raise Bad(400, "pick at least one platform")
         if when is not None and when != "next-slot" and not WHEN_RE.match(str(when)):
@@ -938,7 +926,7 @@ def queue_action(qid, action, url=None):
 
 def dry_run():
     if not publish_installed():
-        raise Bad(409, "`studio publish` is not installed")
+        raise Bad(409, "the posting queue isn't available in this version")
     code, out, err = run("publish", "run", "--dry-run", timeout=120)
     lines = [ln for ln in _tidy(out + "\n" + err).splitlines() if ln.strip()]
     return {"ok": code == 0, "output": "\n".join(lines[-200:])}
@@ -995,7 +983,7 @@ def stats_report():
 def stats_import(text, fmt):
     info = release_info()
     if not info["installed"] or not info["stats_import"]:
-        raise Bad(409, "`studio release stats import` is not installed yet")
+        raise Bad(409, "importing stats isn't available in this version yet")
     if not isinstance(text, str) or not text.strip():
         raise Bad(400, "paste some numbers or a CSV first")
     if len(text.encode()) > MAX_STATS:

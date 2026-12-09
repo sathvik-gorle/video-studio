@@ -318,6 +318,24 @@ def cmd_trust(pd, on=True, yes=False):
     log(f"trusted {pd.name}: scripts run until video.json or a chapter file changes")
 
 
+def grant_trust(pd, digest):
+    """The app's review-and-confirm path (Review and allow scripts): trust exactly the spec digest the user was shown.
+    Refused under STUDIO_AGENT (agents/automation never trust) and when the spec changed since the review."""
+    if os.environ.get("STUDIO_AGENT"):
+        raise PermissionError("refused: an agent or automation can't allow scripts")
+    if not _trust_store_ok(pd):
+        raise PermissionError("the trust store would be inside the project")
+    if spec_digest(pd) != digest:
+        raise ValueError("the spec changed after it was reviewed")
+    key = _trust_key(create=True)
+    if not key:
+        raise PermissionError("the trust store isn't private to you")
+    db = _trust_db()
+    db[str(Path(pd).resolve())] = _trust_mac(key, pd, digest)
+    _trust_db_write(db)
+    return trust_state(pd)["trusted"]
+
+
 def resolve_spec(pd, spec=None):
     """Engine view of a spec: prefs.json defaults applied where the spec is silent, chapters flattened into
     `scenes` (each scene gets `chapter` and `_ch`), `_chapters` = [{title, first, count}], `_paged` = rendered per chapter."""

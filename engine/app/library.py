@@ -302,7 +302,7 @@ def cleanup(kind, active_projects=(), active_uploads=()):
     """Remove regenerable files only. Returns bytes freed."""
     freed = 0
     if kind in ("intermediates", "audio-cache"):
-        raise ValueError("project caches are cleaned with `studio clean`")
+        raise ValueError("project caches are cleaned from the Storage panel (Preview what would be removed)")
     elif kind == "app-cache":
         for p in core.CACHE.iterdir():
             freed += core.dir_size(p) if p.is_dir() else p.stat().st_size

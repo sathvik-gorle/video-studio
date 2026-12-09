@@ -99,17 +99,19 @@ Comedy shorts start from *your* premise: the studio doesn't invent jokes from no
 
 ## The Studio app
 
-`studio app` (or `/studio` in Claude Code, or `vs app`) opens a local web app at `http://127.0.0.1:8765`. In it you can:
-- pick themes, voices and per-mode presets;
-- start videos;
-- browse your library;
-- leave feedback.
+`studio app` (or `/studio` in Claude Code, or `vs app`) opens a local web app at `http://127.0.0.1:8765`. Prefer a double-clickable Mac app? `desktop/install.sh` builds `Video Studio.app` into `~/Applications` (see [desktop/README.md](desktop/README.md)).
 
-Prefer a double-clickable Mac app? `desktop/install.sh` builds `Video Studio.app` into `~/Applications` (see [desktop/README.md](desktop/README.md)).
+**Everything can be done in the app, with buttons — no terminal needed after the install.** In it you can:
+- start long-form videos and shorts, pick themes, voices, music and per-mode presets, and turn a voice memo into the prompt (Transcribe);
+- browse the library, open a finished video or its folder, copy paths, leave feedback and revise;
+- review the scripts in a project and allow them (Review and allow scripts — shows the exact code; one click per version of the video);
+- on **System**: run the health check (a checklist with plain-language fixes), save, test or remove your **Claude API key** and set the monthly budget, start Ollama and install recommended local models (size shown, confirm first), build the PS2 asset packs or install the AI look (sizes shown, confirm first, run as jobs), and preview and remove rebuildable render leftovers (finished videos, specs and sources are never deleted).
 
-It only listens on your own machine. What you save there (in `~/VideoStudio/prefs.json`) is applied by both Claude and the local director.
+The exact engine command behind a form is still there under "Advanced: show command" for anyone who wants it, and every command below keeps working from the CLI.
 
-**Three directors.** Under "Who directs" the app offers **Local model**, **Claude** (uses your Claude Code login through the `claude` CLI) and **Claude (API key)**, which calls the Anthropic API with your own key for every kind of video (`studio auto --llm api`; Opus 5.5 for planning and writing, Haiku 5.5 for small jobs; `llm.api_strong` / `llm.api_fast` in `prefs.json` change them). The card is enabled only when a key is found (set it with `python -m director.claude_writer --set-key`) and shows how much of the monthly budget is used, never the key. API calls count toward the same monthly budget as the comedy writer; when the key is rejected or the budget or per-run token cap is reached, the run prints one line and finishes on the local model. `--llm auto` never picks the API, so credits are spent only when you choose it here, in System → Default director, or with `llm.backend: "api"`.
+It only listens on your own machine (127.0.0.1, with a per-launch token on every change, Host/Origin checks, and a confirm step for anything large or destructive). The API key is typed into a password field once, stored in `~/VideoStudio/secrets` readable by you alone, and never shown again — only its last four characters. Allowing scripts is refused when the app was started by an agent (`STUDIO_AGENT`). What you save there (in `~/VideoStudio/prefs.json`) is applied by both Claude and the local director.
+
+**Three directors.** Under "Who directs" the app offers **Local model**, **Claude** (uses your Claude Code login through the `claude` CLI) and **Claude (API key)**, which calls the Anthropic API with your own key for every kind of video (`studio auto --llm api`; Opus 5.5 for planning and writing, Haiku 5.5 for small jobs; `llm.api_strong` / `llm.api_fast` in `prefs.json` change them). The card is enabled only when a key is found (save it on System → Claude API key, or from the CLI with `python -m director.claude_writer --set-key`) and shows how much of the monthly budget is used, never the key. API calls count toward the same monthly budget as the comedy writer; when the key is rejected or the budget or per-run token cap is reached, the run prints one line and finishes on the local model. `--llm auto` never picks the API, so credits are spent only when you choose it here, in System → Default director, or with `llm.backend: "api"`.
 
 ## Local mode (no Claude)
 

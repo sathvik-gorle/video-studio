@@ -21,9 +21,6 @@ async function copyText(text, what) {
   try { await navigator.clipboard.writeText(text || ""); toast((what || "Text") + " copied"); } catch (e) { toast("Couldn't copy — the clipboard needs focus", true); }
 }
 function copyBtn(get, what, cls = "btn ghost sm") { return h("button", { class: cls, type: "button", title: "Copy " + (what || "").toLowerCase(), onclick: () => copyText(get(), what) }, "Copy"); }
-function cmdBox(cmd, note) {
-  return h("div", { class: "cmdbox" }, h("pre", { class: "cmdline" }, cmd), h("div", { class: "cmdbox-acts" }, note ? h("span", { class: "tiny muted" }, note) : h("span"), copyBtn(() => cmd, "Command", "btn sm")));
-}
 function stateChip(pid, st, { full = false, href = null } = {}) {
   const s = REL_STATE[st.state] || { t: st.state, c: "" };
   let txt = s.t;
@@ -34,9 +31,8 @@ function stateChip(pid, st, { full = false, href = null } = {}) {
 }
 function relNote() {
   if (REL.release.installed) return null;
-  return h("div", { class: "note warn-note" }, h("b", null, "studio release isn't available. "),
-    "Prepare, Check and Stats need it. Until then the variants below come from ",
-    h("code", null, "studio publish meta"), ", and queueing, packs and the calendar work as usual.");
+  return h("div", { class: "note warn-note" }, h("b", null, "Prepare, Check and Stats aren't available in this version yet. "),
+    "The variants below come from the basic title and caption writer; queueing, packs and the calendar work as usual.");
 }
 
 /* ------------------------------------------------------------------ operations (prepare / check / queue add) */
@@ -84,17 +80,13 @@ function queueDialog(slugs, { when = "next-slot", platforms = ["youtube"] } = {}
       h("p", { class: "small" }, exact ? `Requested slot: ${fmtWhen(when)}.` : "Each platform gets its next free slot under its daily cap."),
       h("div", { class: "field" }, h("label", { class: "f" }, "Platforms"), pick),
       h("div", { class: "note info small" }, "Uploads stay ", h("b", null, "private"), " and nothing is posted from here. ",
-        exact ? "An exact time chosen in the app is treated as the next free slot (publish only takes exact times and public posts from a person at a terminal). The command for the exact time is shown afterwards." :
-          "Due items are posted when you run studio publish run yourself in Terminal; other platforms get a ready-to-post pack."),
+        exact ? "The video goes into the next free slot; pinning an exact time isn't available yet." :
+          "Automatic posting isn't available yet: every platform gets a ready-to-post pack you upload yourself."),
       h("div", { class: "acts" }, h("button", { class: "btn", type: "button", onclick: () => { d.close(); resolve(null); } }, "Cancel"),
         h("button", { class: "btn primary", type: "button", onclick: () => { const p = pick.get(); if (!p.length) return toast("Pick at least one platform", true); d.close(); resolve(p); } }, "Add to queue")));
     d.onclose = () => resolve(null);
     d.showModal();
   });
-}
-function terminalCmd(slug, plats, when) {
-  const q = /^[A-Za-z0-9._\-]+$/.test(slug) ? slug : `'${slug.replace(/'/g, "'\\''")}'`;
-  return `~/VideoStudio/bin/studio publish queue add ${q} --platforms ${plats.join(",")}` + (when && when !== "next-slot" ? ` --when ${when}` : "");
 }
 
 /* ================================================================== page */
@@ -105,8 +97,8 @@ async function pageRelease(tab, a, b) {
   const nav = h("nav", { class: "reltabs", "aria-label": "Content Studio" }, REL_TABS.map(([id, label]) =>
     h("a", { href: "#/release/" + id, "aria-current": (tab === id || (tab === "p" && id === "board")) ? "page" : null }, label)));
   const lede = { board: "Every finished video and where it stands on each platform. Pick some, then prepare, check or queue them.",
-    calendar: "The posting queue by week and slot. Nothing posts from here: due items go out when you run the publisher in Terminal.",
-    connections: "What each platform can do today and the steps only you can take.",
+    calendar: "The posting queue by week and slot. Nothing posts from here yet: each item becomes a ready-to-post pack.",
+    connections: "What each platform can do today. Connecting accounts isn't available yet.",
     stats: "Your own numbers, grouped by style, hook, length and platform — and the lessons they suggest." }[tab];
   if (tab === "p") {
     const det = await releaseDetail(a, b);
@@ -117,8 +109,8 @@ async function pageRelease(tab, a, b) {
   page.append(pageHead("05 — Release", "Content Studio", lede), nav);
   const conns = Object.values((REL.status && REL.status.connections) || {});
   if (!conns.some((c) => c && c.state === "connected")) page.append(h("div", { class: "note", style: { marginBottom: "18px" } },
-    h("b", null, "Publishing is not connected. "), "No platform account is linked, so nothing uploads from here: Prepare and Check make files on this Mac, and the queue hands you ready-to-post packs. Linking an account is a Terminal step — see ",
-    h("a", { href: "#/release/connections" }, "Connections"), "."));
+    h("b", null, "Publishing is not connected. "), "Posting to platforms isn't available yet, so nothing uploads from here: Prepare and Check make files on this Mac, and the queue hands you ready-to-post packs. ",
+    h("a", { href: "#/release/connections" }, "See what each platform gets"), "."));
   const body = h("div");
   page.append(body);
   const fn = { board: relBoard, calendar: relCalendar, connections: relConnections, stats: relStats }[tab];
@@ -170,13 +162,13 @@ async function relBoard() {
     const slugs = [...sel];
     const prepOk = relHas("prepare"), checkOk = relHas("check");
     put(bar, h("b", null, `${sel.size} selected`),
-      h("button", { class: "btn", type: "button", disabled: !prepOk, title: prepOk ? "studio release prepare: variants, cover, carousel, thread" : "studio release is not installed yet",
+      h("button", { class: "btn", type: "button", disabled: !prepOk, title: prepOk ? "Variants, cover, carousel, thread" : "Not available in this version yet",
         onclick: () => startOp("prepare", { projects: slugs }, ops, refresh) }, "Prepare"),
-      h("button", { class: "btn", type: "button", disabled: !checkOk, title: checkOk ? "studio release check: pre-flight checks" : "studio release is not installed yet",
+      h("button", { class: "btn", type: "button", disabled: !checkOk, title: checkOk ? "Pre-flight checks" : "Not available in this version yet",
         onclick: () => startOp("check", { projects: slugs }, ops, refresh) }, "Check"),
       h("button", { class: "btn primary", type: "button", onclick: async () => { const pl = await queueDialog(slugs); if (pl) startOp("queue", { projects: slugs, platforms: pl, when: "next-slot" }, ops, refresh); } }, "Add to queue…"),
       h("button", { class: "btn ghost", type: "button", onclick: () => { sel.clear(); draw(); } }, "Clear"),
-      !prepOk ? h("span", { class: "tiny muted" }, "Prepare and Check need studio release (not installed yet).") : null);
+      !prepOk ? h("span", { class: "tiny muted" }, "Prepare and Check aren't available in this version yet.") : null);
   }
   async function refresh() { try { const d = await api("/api/release/board"); data.projects = d.projects; draw(); } catch (e) { /* */ } }
   function draw() {
@@ -218,8 +210,8 @@ async function releaseDetail(slug, plat) {
   }
   wrap.append(pageHead(`Release · ${vertical ? "Short" : (MODE_LABEL[d.mode] || d.mode)}${d.duration ? " · " + fmtT(d.duration) : ""}`, d.title, null,
     h("a", { class: "btn ghost", href: "#/p/" + encodeURIComponent(slug) }, "Project"),
-    h("button", { class: "btn", type: "button", disabled: !prepOk, title: prepOk ? "Make per-platform variants, cover, carousel and thread" : "studio release is not installed yet", onclick: () => startOp("prepare", { projects: [slug] }, ops, reload) }, "Prepare"),
-    h("button", { class: "btn", type: "button", disabled: !checkOk, title: checkOk ? "Run the pre-flight checks" : "studio release is not installed yet", onclick: () => startOp("check", { projects: [slug] }, ops, reload) }, "Check"),
+    h("button", { class: "btn", type: "button", disabled: !prepOk, title: prepOk ? "Make per-platform variants, cover, carousel and thread" : "Not available in this version yet", onclick: () => startOp("prepare", { projects: [slug] }, ops, reload) }, "Prepare"),
+    h("button", { class: "btn", type: "button", disabled: !checkOk, title: checkOk ? "Run the pre-flight checks" : "Not available in this version yet", onclick: () => startOp("check", { projects: [slug] }, ops, reload) }, "Check"),
     h("button", { class: "btn", type: "button", onclick: revealPack }, "Reveal pack in Finder"),
     h("button", { class: "btn primary", type: "button", onclick: async () => { const pl = await queueDialog([slug], { platforms: [cur] }); if (pl) startOp("queue", { projects: [slug], platforms: pl, when: "next-slot" }, ops, reload); } }, "Add to queue…")));
   wrap.append(relNote() || "", ops);
@@ -274,13 +266,13 @@ async function releaseDetail(slug, plat) {
     const tagStr = () => (v.hashtags || []).map((t) => "#" + t).join(" ");
     const kids = [];
     kids.push(h("div", { class: "pstatus" }, stateChip(cur, st, { full: true }),
-      h("span", { class: "small muted" }, pv.source === "release" ? "variant from studio release" : pv.source === "publish meta" ? "variant from studio publish meta" : "not prepared yet — fields start empty"),
+      h("span", { class: "small muted" }, pv.source === "release" ? "prepared variant" : pv.source === "publish meta" ? "basic variant" : "not prepared yet — fields start empty"),
       !pv.source && prepOk ? h("button", { class: "btn sm", type: "button", onclick: () => startOp("prepare", { projects: [slug] }, ops, reload) }, "Prepare this video") : null,
       pv.edited.length ? h("span", { class: "small muted" }, "· edited here: " + pv.edited.join(", ").replace(/_/g, " ")) : null,
       st.url ? h("a", { class: "small", href: st.url, target: "_blank", rel: "noopener noreferrer" }, st.state === "uploaded" ? "view post ↗" : "upload page ↗") : null));
     if (st.state === "needs-you" && st.detail) kids.push(h("div", { class: "note small" }, st.detail));
     if (manual(cur)) kids.push(h("div", { class: "manualrow" },
-      h("span", { class: "small" }, cur === "youtube" ? "YouTube isn't connected: it gets a pack like the rest until you connect it in Terminal (see Connections)." : "Posted by you: the queue makes a ready-to-post pack and hands it over."),
+      h("span", { class: "small" }, cur === "youtube" ? "YouTube isn't connected (not available yet): it gets a ready-to-post pack like the rest." : "Posted by you: the queue makes a ready-to-post pack and hands it over."),
       h("a", { class: "btn sm", href: p.upload_page, target: "_blank", rel: "noopener noreferrer" }, "Upload page ↗"),
       h("button", { class: "btn sm", type: "button", onclick: revealPack }, "Reveal pack in Finder")));
     if (lim.title) kids.push(textField({ label: "Title", field: "title", value: v.title, limit: lim.title }));
@@ -351,7 +343,7 @@ async function releaseDetail(slug, plat) {
       d.carousel.length ? h("div", { class: "carousel" }, d.carousel.map((c, i) => h("figure", { class: "slide" },
         c.image ? h("img", { src: c.image, alt: `Slide ${i + 1}`, loading: "lazy" }) : h("div", { class: "slide-ph" }, String(i + 1)),
         c.text ? h("figcaption", { class: "small" }, c.text) : null)))
-        : h("p", { class: "small muted" }, prepOk ? "No carousel yet — Prepare makes 6–8 stills with text for Instagram saves." : "No carousel yet. studio release prepare makes one once it is installed."),
+        : h("p", { class: "small muted" }, prepOk ? "No carousel yet — click Prepare to make 6–8 stills with text for Instagram saves." : "No carousel yet. Prepare isn't available in this version."),
       d.carousel.some((c) => c.text) ? copyBtn(() => d.carousel.map((c, i) => `${i + 1}. ${c.text || ""}`).join("\n"), "Carousel text", "btn sm") : null);
   }
   function drawChecks() {
@@ -364,7 +356,7 @@ async function releaseDetail(slug, plat) {
       h("tbody", null, rows.map((r) => h("tr", null, h("td", null, h("span", { class: "badge " + ({ pass: "ok", warn: "warn", fail: "bad" }[r.status] || "") }, r.status)),
         h("td", null, r.name), h("td", { class: "mono small" }, r.value != null ? r.value + (r.unit ? " " + r.unit : "") : "—"),
         hasLim ? h("td", { class: "mono" }, r.limit || "—") : null, h("td", { class: "small" }, r.detail || "")))))
-      : h("p", { class: "small muted" }, checkOk ? `Not checked yet for ${label}. Check measures the hook, safe zones, loudness, loop seam, dead time and originality.` : "Checks run with studio release check, which is not installed yet."),
+      : h("p", { class: "small muted" }, checkOk ? `Not checked yet for ${label}. Check measures the hook, safe zones, loudness, loop seam, dead time and originality.` : "Checks aren't available in this version yet."),
     d.checks.checked_at ? h("p", { class: "tiny muted" }, "Checked " + d.checks.checked_at.replace("T", " ")) : null);
   }
   // queue entries for this video
@@ -458,13 +450,12 @@ async function relCalendar(body, start) {
     put(dl, h("h2", null, `Queue for ${fmtWhen(when)}`),
       h("div", { class: "field" }, h("label", { class: "f" }, "Video"), s),
       h("div", { class: "field" }, h("label", { class: "f" }, "Platforms"), pick),
-      h("div", { class: "note info small" }, "Stays private. From the app, publish places it in the next free slot under the daily cap; to pin this exact time, run the command shown afterwards in Terminal."),
+      h("div", { class: "note info small" }, "Stays private. It goes into the next free slot under the daily cap; pinning this exact time isn't available yet."),
       h("div", { class: "acts" }, h("button", { class: "btn", type: "button", onclick: () => dl.close() }, "Cancel"),
         h("button", { class: "btn primary", type: "button", onclick: () => {
           const pl = pick.get(); if (!pl.length) return toast("Pick a platform", true);
           dl.close();
           startOp("queue", { projects: [s.value], platforms: pl, when }, ops, () => location.reload());
-          ops.append(h("div", { class: "panel small" }, h("b", null, "For this exact time, run in Terminal:"), cmdBox(terminalCmd(s.value, pl, when))));
         } }, "Add to queue")));
     dl.showModal();
   }
@@ -473,11 +464,9 @@ async function relCalendar(body, start) {
     if (!it) return;
     const when = isoFor(day, slot);
     const dl = $("#dlg");
-    const cmd = `~/VideoStudio/bin/studio publish queue remove ${it.id}\n` + terminalCmd(it.project, [it.platform], when);
     put(dl, h("h2", null, `Move to ${fmtWhen(when)}?`),
-      h("p", { class: "small" }, `${it.platform} · ${it.title || it.project}. Publish only takes an exact time from a person at a terminal, so the app doesn't reschedule by itself. Run these two lines in Terminal:`),
-      cmdBox(cmd),
-      h("div", { class: "acts" }, h("button", { class: "btn primary", type: "button", onclick: () => dl.close() }, "Done")));
+      h("p", { class: "small" }, `${it.platform} · ${it.title || it.project}. Moving a queued item to an exact time isn't available yet. You can remove it from the queue and add it again; it then takes the next free slot.`),
+      h("div", { class: "acts" }, h("button", { class: "btn primary", type: "button", onclick: () => dl.close() }, "OK")));
     dl.showModal();
   }
   function draw() {
@@ -516,12 +505,11 @@ async function relCalendar(body, start) {
   }
   draw();
   put(dry, h("section", { class: "panel", style: { marginTop: "22px" } }, h("h2", null, "What would be posted"),
-    h("p", { class: "small muted" }, "A dry run of the publisher: it shows what the next run would do and changes nothing. The real run is started by you in Terminal."),
+    h("p", { class: "small muted" }, "A dry run of the publisher: it shows what the next run would do and changes nothing. Real posting isn't available yet."),
     h("div", { class: "row" }, h("button", { class: "btn", type: "button", onclick: async (e) => {
       e.target.disabled = true;
       try { const r = await api("/api/release/dry-run", { body: {} }); put(out, h("pre", { class: "log", style: { height: "auto", maxHeight: "300px" } }, r.output || "(nothing due)")); } catch (err) { fail(err); } finally { e.target.disabled = false; }
-    } }, "Preview next run (dry run)")),
-    h("div", { style: { marginTop: "10px" } }, h("label", { class: "f" }, "Post due items (you, in Terminal)"), cmdBox(REL.terminal.run))));
+    } }, "Preview next run (dry run)"))));
   const out = h("div", { style: { marginTop: "10px" } });
   dry.firstChild.append(out);
   return wrap;
@@ -532,10 +520,9 @@ async function relConnections() {
   await relState(true);
   const st = REL.status;
   const wrap = h("div");
-  wrap.append(...[h("div", { class: "note info" }, h("b", null, "The app never connects accounts and never posts. "),
-    "Signing in, switching on scheduled (unattended) posting and every real upload are started by you in Terminal. The app shows the exact commands; copy them from here. It does not read the secrets folder."),
-    !REL.publish ? h("div", { class: "note" }, "studio publish is not installed.") : null,
-    st.error ? h("div", { class: "note" }, "studio publish status failed: ", st.error) : null].filter(Boolean));
+  wrap.append(...[h("div", { class: "note info" }, h("b", null, "Publishing isn't available yet. "),
+    "Connecting platform accounts and posting from the app are not connected in this version. Every video gets a ready-to-post pack you upload yourself."),
+    st.error && REL.publish ? h("div", { class: "note" }, "The posting status couldn't be read: ", st.error) : null].filter(Boolean));
   const grid = h("div", { class: "conngrid" });
   for (const p of REL.platforms) {
     const c = st.connections[p.id] || { state: "unknown", note: "" };
@@ -549,7 +536,6 @@ async function relConnections() {
       c.state === "problem" ? h("div", { class: "note small" }, c.note) : null,
       steps.steps.length ? h("details", { open: p.id === "youtube" && c.state !== "connected" }, h("summary", { class: "small" }, p.id === "youtube" ? "Steps only you can do" : "To automate later"),
         h("ol", { class: "small steps" }, steps.steps.map((s) => h("li", null, s)))) : null,
-      steps.command && c.state !== "connected" ? cmdBox(steps.command, "Run in Terminal, not through the app or an agent.") : null,
       h("p", { class: "tiny muted" }, "AI label: ", p.ai_label)));
   }
   wrap.append(grid,
@@ -557,12 +543,7 @@ async function relConnections() {
       h("dl", { class: "sum-list wide" },
         h("dt", null, "Default privacy"), h("dd", null, st.default_privacy || "private"),
         h("dt", null, "Slots"), h("dd", { class: "mono" }, REL.slots.join(", ")),
-        h("dt", null, "Scheduled posting"), h("dd", null, st.unattended ? "on" : "off")),
-      h("label", { class: "f" }, "Post what is due (you, in Terminal)"), cmdBox(REL.terminal.run),
-      h("label", { class: "f", style: { marginTop: "12px" } }, "Check connections and the queue"), cmdBox(REL.terminal.status),
-      h("details", { style: { marginTop: "12px" } }, h("summary", { class: "small" }, "Scheduled posting without a terminal (off by default)"),
-        h("p", { class: "small" }, "Needs both: ", h("code", null, '"publish": {"unattended": true}'), " in ~/VideoStudio/prefs.json (edit it yourself — the app never writes publish settings), and this command run by you in Terminal. Agents are always refused."),
-        cmdBox(REL.terminal.unattended))));
+        h("dt", null, "Scheduled posting"), h("dd", null, "not available yet"))));
   return wrap;
 }
 
@@ -571,7 +552,7 @@ async function relStats() {
   const wrap = h("div");
   if (!REL.release.installed || !REL.release.subcommands.includes("stats")) {
     wrap.append(h("div", { class: "empty" }, h("b", null, "Not installed yet. "),
-      "Stats come from studio release stats, which another part of the studio is still building. When it lands, paste or import your numbers here and see what holds viewers by style, hook, length and platform."));
+      "Stats aren't available in this version yet. Once they are, you import your numbers here and see what holds viewers by style, hook, length and platform."));
     return wrap;
   }
   const res = h("div");
@@ -588,7 +569,7 @@ async function relStats() {
   } }, "Import");
   wrap.append(h("section", { class: "panel" }, h("h2", null, "Import numbers"),
     h("div", { class: "row", style: { marginBottom: "8px" } }, seg([["csv", "CSV"], ["paste", "key=value lines"]], fmt, (v) => (fmt = v), "Format"), fileBtn, fileName),
-    ta, h("div", { class: "row", style: { marginTop: "8px" } }, imp, !REL.release.stats_import ? h("span", { class: "tiny muted" }, "studio release stats import is not available in this version.") : null), impOut),
+    ta, h("div", { class: "row", style: { marginTop: "8px" } }, imp, !REL.release.stats_import ? h("span", { class: "tiny muted" }, "Importing isn't available in this version.") : null), impOut),
   res);
   async function drawReport() {
     put(res, h("p", { class: "small muted" }, "Loading the report…"));

@@ -453,7 +453,9 @@ class Jobs:
     def stage_list(self, j, st):
         """The stages to show: `studio auto`'s own pipeline (from its --from choices) or make's, plus any seen."""
         base = list(self.MAKE_STAGES)
-        if st.get("structured") or j["kind"] in ("auto", "batch"):
+        if j["kind"] in ("models", "ps2assets", "ailook", "musiclib"):  # setup jobs: no render pipeline to show
+            base = []
+        elif st.get("structured") or j["kind"] in ("auto", "batch"):
             m = re.search(r"--from \{([a-z,_\-]+)\}", core.flags("auto")["help"]) if j["kind"] in ("auto", "batch") else None
             base = ["pack" if x == "ingest" else x for x in m.group(1).split(",")] if m else []
         for s in st["stages"]:

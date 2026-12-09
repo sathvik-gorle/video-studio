@@ -19,7 +19,7 @@ import hmac, http.server, json, mimetypes, os, re, secrets, shutil, socket, subp
 import urllib.parse
 from pathlib import Path
 
-from . import content, core, library, longform, music, shorts
+from . import actions, content, core, library, longform, music, shorts
 from .jobs import Jobs
 from .samples import StyleFrames, ThemeFrames, Voices, style_spec
 
@@ -65,6 +65,8 @@ class App:
         self.ops = content.Ops()  # Content Studio operations (release prepare/check, publish queue add)
         self.drafts = {}         # draft id -> ingest state
         self.doctor = {"status": "idle", "output": "", "t": 0}
+        self.confirms = actions.Confirms()   # single-use review -> confirm tokens (trust, clean, installs, model pulls)
+        self.tasks = actions.Tasks()         # voice-memo transcriptions
         self.lock = threading.Lock()
 
     # ------------------------------------------------------------------ helpers
@@ -214,6 +216,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send(e.code, {"error": e.msg})
         except core.Refused as e:
             self._send(403, {"error": str(e)})
+        except actions.Refused as e:
+            self._send(e.code, {"error": e.msg})
         except (BrokenPipeError, ConnectionResetError):
             pass
         except BaseException as e:  # includes SystemExit from studio.die()
@@ -346,6 +350,8 @@ def r_projects(h, q):
 
 def r_project(h, q, slug):
     d = library.detail(slug, h.app.running_projects())
+    fin = library._final(core.project_path(slug))
+    d["final_path"] = str(fin) if fin else None   # for "Copy path" (the page never builds paths itself)
     d["jobs"] = [j for j in h.app.jobs.list() if j.get("project") == slug][:8]
     pd = core.project_path(slug)
     spec = core.read_json(pd / "video.json", {}) or {}
@@ -363,33 +369,38 @@ def r_project_status(h, q, slug):
     if "status" not in core.commands():
         return {"available": False}
     code, out, err = core.run_studio("status", slug, "--json", timeout=60)
+    i = out.find("{") if out.lstrip().startswith("{") else out.find("\n{") + 1  # engine warnings may come first
     try:
-        st = json.loads(out)
+        st = json.loads(out[i:])
     except Exception:
         return {"available": True, "error": (err or out).strip()[-300:]}
     sc = st.get("scripts") or {}
     st["available"] = True
-    if sc.get("state") not in (None, "trusted", "none") and (sc.get("html_js") or sc.get("manim_code")):
-        # the app never trusts scripts itself; it shows the command for the user's own terminal
-        st["trust_command"] = f"~/VideoStudio/bin/studio trust {slug}" if re.match(r"^[A-Za-z0-9._\-]+$", slug) \
-            else f"~/VideoStudio/bin/studio trust '{slug}'"
+    # scripts that won't run until the user reviews and allows them (Review and allow scripts on the project page)
+    st["needs_trust"] = bool(sc.get("state") not in (None, "trusted", "none") and (sc.get("html_js") or sc.get("manim_code")))
+    for c in st.get("chapters") or []:
+        if isinstance(c.get("render"), str) and "studio tts" in c["render"]:
+            c["render"] = "not voiced yet"
+    if isinstance(st.get("timeline"), str):
+        st["timeline"] = re.sub(r"`[^`]*`", "", st["timeline"]).strip()
     st.pop("project", None)
     if st.get("final"):
         st["final"] = Path(st["final"]).name
     return st
 
 
-def r_clean_preview(h, q):
-    args = ["clean", "--dry-run"]
-    proj = q.get("project")
-    if proj:
-        core.project_path(proj)
-        args += ["--project", proj]
-    code, out, err = core.run_studio(*args, timeout=300)
+def p_clean_preview(h, q):
+    """Storage: what `studio clean` would remove (dry run) + a confirmation token bound to exactly these choices."""
+    d = h._json_body()
+    args = actions.clean_args(d)
+    code, out, err = core.run_studio(*args, "--dry-run", timeout=300)
     if code != 0:
-        raise HTTPError(500, (err or out).strip()[-300:] or "studio clean --dry-run failed")
-    lines = out.strip().splitlines()
-    return {"report": "\n".join(lines[-400:]), "total": lines[-1] if lines else ""}
+        raise HTTPError(500, "the preview couldn't be made: " + ((err or out).strip().splitlines() or ["unknown error"])[-1][:200])
+    lines = [ln for ln in out.strip().splitlines() if not ln.startswith("[studio]")]
+    total = lines[-1] if lines else ""
+    m = re.search(r"total:\s*([0-9.]+\s*[KMGT]?B)", total)
+    return {"report": "\n".join(lines[-400:]), "total": total, "would_free": m.group(1) if m else None,
+            "token": h.app.confirms.issue("clean", {"args": args})}
 
 
 def r_styles(h, q):
@@ -484,12 +495,11 @@ def r_music_preview(h, q, tid):
 
 def r_system(h, q):
     a = h.app
-    mcli = ""
-    if "models" in core.commands():
-        code, out, err = core.run_studio("models", "list", timeout=25)
-        mcli = (out or err).strip()[:6000]
-    return {"doctor": a.doctor, "models": core.local_models(), "models_cli": mcli, "disk": library.disk(), "commands": sorted(core.commands()),
-            "directors": core.directors(), "home": str(core.HOME), "writer": core.writer_check()}
+    doc = dict(a.doctor)
+    doc["checks"] = actions.doctor_checks(doc.get("output"))
+    return {"doctor": doc, "models": core.local_models(), "ollama": actions.ollama_status(), "disk": library.disk(),
+            "commands": sorted(core.commands()), "directors": core.directors(), "home": str(core.HOME),
+            "writer": core.writer_check(), "key": actions.key_status(), "agent": actions.agent_env()}
 
 
 def r_draft(h, q, did):
@@ -513,7 +523,8 @@ def r_shorts_state(h, q):
     return {"caps": shorts.caps(), "styles": shorts.styles(), "looks": shorts.looks(), "series": [
         {k: x[k] for k in ("name", "title", "style", "look")} | {"episodes": len(x["episodes"])} for x in shorts.list_series()],
         "directors": {"local": d["local"], "claude": d["claude"], "api": d["api"]}, "fast": bool((p.get("defaults") or {}).get("shorts_fast")),
-        "fb_tags": shorts.FB_TAGS, "max_count": shorts.MAX_COUNT, "max_premise": shorts.MAX_PREMISE}
+        "fb_tags": shorts.FB_TAGS, "max_count": shorts.MAX_COUNT, "max_premise": shorts.MAX_PREMISE,
+        "ai_look": {"styles": list(shorts.AI_LOOK_STYLES), "reason": shorts.ai_look_reason()}}
 
 
 def _batch_projects(h, jid):
@@ -615,7 +626,7 @@ def r_release_state(h, q):
     st = content.status(refresh=q.get("refresh") == "1")
     pp = content._prefs_publish()
     return {"release": content.release_info(refresh=q.get("refresh") == "1"), "publish": content.publish_installed(),
-            "platforms": content.PLATFORMS, "status": st, "steps": content.CONNECT_STEPS, "terminal": content.TERMINAL_CMDS,
+            "platforms": content.PLATFORMS, "status": st, "steps": content.CONNECT_STEPS,
             "slots": content.slots(), "caps": content.caps(),
             "prefs": {"default_privacy": pp.get("default_privacy") if pp.get("default_privacy") in ("private", "unlisted", "public") else None,
                       "unattended_pref": pp.get("unattended") is True}}
@@ -644,47 +655,6 @@ def r_release_stats(h, q):
     return content.stats_report()
 
 
-GET_ROUTES = [
-    (re.compile(r"^/(?:index\.html)?$"), r_index),
-    (re.compile(r"^/api/release/state$"), r_release_state),
-    (re.compile(r"^/api/release/board$"), r_release_board),
-    (re.compile(r"^/api/release/week$"), r_release_week),
-    (re.compile(r"^/api/release/stats$"), r_release_stats),
-    (re.compile(r"^/api/release/ops/([0-9]{6}-[0-9a-f]{6})$"), r_release_op),
-    (re.compile(r"^/api/release/p/([^/]+)$"), r_release_detail),
-    (re.compile(r"^/cache/styles/([^/]+)/([^/]+)$"), r_cache_style),
-    (re.compile(r"^/api/shorts/state$"), r_shorts_state),
-    (re.compile(r"^/api/shorts/results$"), r_shorts_results),
-    (re.compile(r"^/api/shorts/preview$"), r_shorts_preview),
-    (re.compile(r"^/api/shorts/topics$"), r_shorts_topics),
-    (re.compile(r"^/api/shorts/speed$"), r_shorts_speed),
-    (re.compile(r"^/api/series$"), r_series_list),
-    (re.compile(r"^/api/series/([^/]+)$"), r_series),
-    (re.compile(r"^/static/([A-Za-z0-9_\-./]+)$"), r_static),
-    (re.compile(r"^/files/p/([^/]+)/(.+)$"), r_project_file),
-    (re.compile(r"^/cache/themes/([^/]+)/([^/]+)$"), r_cache_theme),
-    (re.compile(r"^/api/state$"), r_state),
-    (re.compile(r"^/api/catalog$"), r_catalog),
-    (re.compile(r"^/api/prefs$"), r_prefs),
-    (re.compile(r"^/api/directors$"), r_directors),
-    (re.compile(r"^/api/jobs$"), r_jobs),
-    (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)$"), r_job),
-    (re.compile(r"^/api/projects$"), r_projects),
-    (re.compile(r"^/api/projects/([^/]+)$"), r_project),
-    (re.compile(r"^/api/projects/([^/]+)/sources\.zip$"), r_sources_zip),
-    (re.compile(r"^/api/projects/([^/]+)/status$"), r_project_status),
-    (re.compile(r"^/api/system/clean-preview$"), r_clean_preview),
-    (re.compile(r"^/api/styles$"), r_styles),
-    (re.compile(r"^/api/themes/frames$"), r_theme_frames),
-    (re.compile(r"^/api/voices$"), r_voices),
-    (re.compile(r"^/api/voices/sample$"), r_voice_sample),
-    (re.compile(r"^/api/lessons$"), r_lessons),
-    (re.compile(r"^/api/music$"), r_music),
-    (re.compile(r"^/api/music/preview/([^/]+)$"), r_music_preview),
-    (re.compile(r"^/api/system$"), r_system),
-    (re.compile(r"^/api/drafts/([a-z0-9\-]+)$"), r_draft),
-    (re.compile(r"^/api/commands/([a-z]+)$"), r_command_help),
-]
 
 
 # ====================================================================== POST routes
@@ -914,7 +884,7 @@ def p_jobs_plan(h, q):
 def p_new_job(h, q):
     d = h._json_body()
     if "auto" not in core.commands(refresh=True):
-        raise HTTPError(409, "studio auto isn't available (run the doctor on the System page). "
+        raise HTTPError(409, "Making videos isn't set up on this Mac yet — open System and click Run check to see why. "
                              "You can still re-render existing projects from the Library.")
     jobs = []
     for argv, project, title, mode in plan_jobs(d, _job_projects(h)):
@@ -955,6 +925,16 @@ def p_project_action(h, q, slug, action):
     if action == "reveal":
         library.reveal(library._final(pd) or pd)
         return {"ok": True}
+    if action == "open":  # play the finished video in the Mac's default player
+        f = library._final(pd)
+        if not f:
+            raise HTTPError(409, "there is no finished video yet — click Re-render to make one")
+        subprocess.run(["open", str(f)], timeout=10, check=False)
+        return {"ok": True}
+    if action == "open-folder":  # the folder with the finished video (out/), else the project folder
+        out = pd / "out"
+        subprocess.run(["open", str(out if out.is_dir() and not out.is_symlink() else pd)], timeout=10, check=False)
+        return {"ok": True}
     if action == "trash":
         d = h._json_body()
         if d.get("confirm") != slug:
@@ -982,7 +962,7 @@ def p_project_action(h, q, slug, action):
             return start_revise(h, slug, pd, f"Change only chapter {n} (\u201c{c['title']}\u201d): {text} "
                                              f"Leave every other chapter exactly as it is so only chapter {n} re-renders.")
         if "auto" not in core.commands():
-            raise HTTPError(409, "studio auto is not installed yet")
+            raise HTTPError(409, "making shorts isn't set up yet — open System and click Run check")
         try:
             src, c = longform.chapter_source(pd, spec, n)
         except ValueError as e:
@@ -1101,7 +1081,7 @@ def feedback(h, slug, pd, d):
 
 def start_revise(h, slug, pd, text):
     if "revise" not in core.commands(refresh=True):
-        raise HTTPError(409, "studio revise is not installed yet")
+        raise HTTPError(409, "revising isn't set up yet — open System and click Run check")
     if h.app.jobs.running_for(slug):
         raise HTTPError(409, "a job for this project is already queued or running")
     fl = core.flags("revise")
@@ -1261,7 +1241,7 @@ def _analyze(st, srcs):
                 st["plan_md"] = pm.read_text(errors="replace")[:6000]
         else:
             st["stats"] = _rough_stats(srcs)
-            st["via"] = "rough count (studio ingest not installed yet)"
+            st["via"] = "rough count"
             st["project"] = None
         st["estimate"] = (round(st["plan"]["minutes"]) if st.get("plan") and st["mode"] != "short"
                           else estimate_minutes(st["mode"], st.get("depth"), st["stats"]))
@@ -1326,22 +1306,13 @@ def p_cleanup(h, q):
                 freed += core.dir_size(core.JOBS / j["id"])
                 a.jobs.delete(j["id"])
         return {"freed": freed}
-    if kind == "engine":  # `studio clean`: regenerable caches of finished/idle projects (finals, specs, sources kept)
+    if kind == "engine":  # `studio clean`: regenerable caches only (finals, specs and sources are never touched)
+        args = a.confirms.take("clean", d.get("token"))["args"]   # exactly what the preview showed
         if active:
-            raise HTTPError(409, "wait for the running job to finish before cleaning")
-        args = ["clean"]
-        proj = d.get("project") or None
-        if proj:
-            core.project_path(proj)
-            args += ["--project", proj]
-        older = d.get("older_than") or None
-        if older:
-            if not re.match(r"^[0-9]{1,4}d$", str(older)):
-                raise HTTPError(400, "older_than looks like 30d")
-            args += ["--older-than", older]
+            raise HTTPError(409, "wait for the running job to finish, then preview and remove again")
         code, out, err = core.run_studio(*args, timeout=600)
         if code != 0:
-            raise HTTPError(500, (err or out).strip()[-300:] or "studio clean failed")
+            raise HTTPError(500, "cleanup failed: " + ((err or out).strip().splitlines() or ["unknown error"])[-1][:200])
         return {"freed": None, "report": out.strip()[-8000:]}
     try:
         freed = library.cleanup(kind, active, active_uploads=set(a.drafts))
@@ -1379,7 +1350,7 @@ def p_shorts_plan(h, q):
 def p_shorts_batch(h, q):
     d = h._json_body()
     if "auto" not in core.commands(refresh=True):
-        raise HTTPError(409, "studio auto is not installed yet")
+        raise HTTPError(409, "making shorts isn't set up yet — open System and click Run check")
     pl = _plan(h, d, dry=False)
     st = pl["style"]
     n = pl["count"]
@@ -1508,6 +1479,203 @@ def p_release_stats_import(h, q):
     return content.stats_import(d.get("text"), d.get("format") or "csv")
 
 
+# ---------------------------------------------------------------------- in-app actions (were terminal commands)
+def _job_free(h, what):
+    if any(j["status"] in ("running", "queued") and j["kind"] == what for j in h.app.jobs.list()):
+        raise HTTPError(409, "that is already running — follow it in the Library's job list")
+
+
+def p_trust_review(h, q, slug):
+    """Step 1 of allowing scripts: the exact scenes and code, plus a single-use token bound to this spec digest."""
+    h._json_body()
+    r = actions.trust_review(slug)
+    r["agent"] = actions.agent_env()
+    r["token"] = None if r["agent"] or not r["scenes"] else h.app.confirms.issue("trust", {"slug": slug, "digest": r["digest"]})
+    r.pop("digest", None)
+    return r
+
+
+def p_trust(h, q, slug):
+    """Step 2: only with the review's token, for the same project and unchanged spec. Refused under STUDIO_AGENT."""
+    d = h._json_body()
+    if actions.agent_env():
+        raise HTTPError(403, "refused: scripts can only be allowed by you clicking in the app, not by an agent or automation")
+    data = h.app.confirms.take("trust", d.get("token"))
+    if data.get("slug") != slug:
+        raise HTTPError(403, "that confirmation was for another project")
+    return actions.trust_grant(slug, data["digest"])
+
+
+def p_untrust(h, q, slug):
+    h._json_body()
+    return actions.trust_revoke(slug)
+
+
+def r_key(h, q):
+    return actions.key_status()
+
+
+def p_key_save(h, q):
+    d = h._json_body()
+    r = actions.save_key(d.pop("key", None))
+    d.clear()
+    return r
+
+
+def p_key_remove(h, q):
+    h._json_body()
+    return actions.remove_key()
+
+
+def p_key_test(h, q):
+    h._json_body()
+    return actions.test_key()
+
+
+def p_key_fix(h, q):
+    h._json_body()
+    return actions.fix_key_permissions()
+
+
+def p_budget(h, q):
+    return actions.set_budget(h._json_body().get("usd"))
+
+
+def r_ollama(h, q):
+    return actions.ollama_status()
+
+
+def p_ollama_start(h, q):
+    h._json_body()
+    return actions.start_ollama()
+
+
+def p_models_review(h, q):
+    d = h._json_body()
+    r = actions.pull_review(str(d.get("name") or ""))
+    r["token"] = h.app.confirms.issue("pull", {"name": r["name"]})
+    return r
+
+
+def p_models_install(h, q):
+    d = h._json_body()
+    name = h.app.confirms.take("pull", d.get("token"))["name"]
+    _job_free(h, "models")
+    return h.app.jobs.create("models", core.studio_argv("models", "pull", name), f"Install local model · {name}")
+
+
+def r_addons(h, q):
+    return {"ps2assets": actions.ps2_status(), "ailook": actions.ailook_status()}
+
+
+def p_addon_review(h, q, which):
+    h._json_body()
+    if which == "ps2assets":
+        st = actions.ps2_status()
+        if not st["can_build"]:
+            raise HTTPError(409, st["reason"])
+        return {"which": which, "status": st, "downloads": False,
+                "what": [{"what": f"Convert the {k} pack on this Mac (Blender + Pillow), nothing downloaded", "size": f"{v / 1e6:.0f} MB of raw files read"}
+                         for k, v in st["sources"].items()],
+                "time": "about 10–30 minutes; uses Blender in the background through the memory guard",
+                "token": h.app.confirms.issue("addon", {"which": which})}
+    st = actions.ailook_status()
+    if st["installed"]:
+        raise HTTPError(409, "the AI look is already installed")
+    if not st["can_install"]:
+        raise HTTPError(409, st["install_blocked"] or "the AI look can't be installed from here")
+    return {"which": which, "status": st, "downloads": True, "what": actions.AILOOK_WHAT, "total": "about 16 GB download",
+            "free_gb": round(shutil.disk_usage(str(core.HOME)).free / 1e9, 1), "time": "about 20–60 minutes, depending on the connection",
+            "token": h.app.confirms.issue("addon", {"which": which})}
+
+
+def p_addon_start(h, q, which):
+    d = h._json_body()
+    data = h.app.confirms.take("addon", d.get("token"))
+    if data.get("which") != which:
+        raise HTTPError(403, "that confirmation was for something else")
+    _job_free(h, which)
+    if which == "ps2assets":
+        if not actions.ps2_status()["can_build"]:
+            raise HTTPError(409, actions.ps2_status()["reason"])
+        return h.app.jobs.create(which, actions.ps2_argv(), "Build PS2 asset packs")
+    return h.app.jobs.create(which, actions.ailook_argv(), "Install the AI look (~16 GB)")
+
+
+def p_transcribe(h, q):
+    d = h._json_body()
+    p = actions.audio_path(d.get("path"))
+    return h.app.tasks.start(lambda: actions.transcribe(p))
+
+
+def r_transcribe(h, q, tid):
+    v = h.app.tasks.view(tid)
+    if not v:
+        raise HTTPError(404, "no such transcription")
+    return v
+
+
+def p_music_build(h, q):
+    """Empty music library: make four original synth beds for the cutscene mood (numpy, local, nothing downloaded)."""
+    h._json_body()
+    _job_free(h, "musiclib")
+    return h.app.jobs.create("musiclib", [core.python_exe(), str(core.ENGINE / "music_library.py"), "build", "--mood", "cutscene",
+                                          "--source", "synth"], "Build original music beds")
+
+
+def r_doctor(h, q):
+    d = dict(h.app.doctor)
+    d["checks"] = actions.doctor_checks(d.get("output"))
+    return d
+
+
+GET_ROUTES = [
+    (re.compile(r"^/(?:index\.html)?$"), r_index),
+    (re.compile(r"^/api/release/state$"), r_release_state),
+    (re.compile(r"^/api/release/board$"), r_release_board),
+    (re.compile(r"^/api/release/week$"), r_release_week),
+    (re.compile(r"^/api/release/stats$"), r_release_stats),
+    (re.compile(r"^/api/release/ops/([0-9]{6}-[0-9a-f]{6})$"), r_release_op),
+    (re.compile(r"^/api/release/p/([^/]+)$"), r_release_detail),
+    (re.compile(r"^/cache/styles/([^/]+)/([^/]+)$"), r_cache_style),
+    (re.compile(r"^/api/shorts/state$"), r_shorts_state),
+    (re.compile(r"^/api/shorts/results$"), r_shorts_results),
+    (re.compile(r"^/api/shorts/preview$"), r_shorts_preview),
+    (re.compile(r"^/api/shorts/topics$"), r_shorts_topics),
+    (re.compile(r"^/api/shorts/speed$"), r_shorts_speed),
+    (re.compile(r"^/api/series$"), r_series_list),
+    (re.compile(r"^/api/series/([^/]+)$"), r_series),
+    (re.compile(r"^/static/([A-Za-z0-9_\-./]+)$"), r_static),
+    (re.compile(r"^/files/p/([^/]+)/(.+)$"), r_project_file),
+    (re.compile(r"^/cache/themes/([^/]+)/([^/]+)$"), r_cache_theme),
+    (re.compile(r"^/api/state$"), r_state),
+    (re.compile(r"^/api/catalog$"), r_catalog),
+    (re.compile(r"^/api/prefs$"), r_prefs),
+    (re.compile(r"^/api/directors$"), r_directors),
+    (re.compile(r"^/api/jobs$"), r_jobs),
+    (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)$"), r_job),
+    (re.compile(r"^/api/projects$"), r_projects),
+    (re.compile(r"^/api/projects/([^/]+)$"), r_project),
+    (re.compile(r"^/api/projects/([^/]+)/sources\.zip$"), r_sources_zip),
+    (re.compile(r"^/api/projects/([^/]+)/status$"), r_project_status),
+    (re.compile(r"^/api/styles$"), r_styles),
+    (re.compile(r"^/api/themes/frames$"), r_theme_frames),
+    (re.compile(r"^/api/voices$"), r_voices),
+    (re.compile(r"^/api/voices/sample$"), r_voice_sample),
+    (re.compile(r"^/api/lessons$"), r_lessons),
+    (re.compile(r"^/api/music$"), r_music),
+    (re.compile(r"^/api/music/preview/([^/]+)$"), r_music_preview),
+    (re.compile(r"^/api/system$"), r_system),
+    (re.compile(r"^/api/system/key$"), r_key),
+    (re.compile(r"^/api/system/ollama$"), r_ollama),
+    (re.compile(r"^/api/system/addons$"), r_addons),
+    (re.compile(r"^/api/system/doctor$"), r_doctor),
+    (re.compile(r"^/api/transcribe/([0-9a-f]{12})$"), r_transcribe),
+    (re.compile(r"^/api/drafts/([a-z0-9\-]+)$"), r_draft),
+    (re.compile(r"^/api/commands/([a-z]+)$"), r_command_help),
+]
+
+
 POST_ROUTES = [
     (re.compile(r"^/api/release/(prepare|check|queue)$"), p_release_action),
     (re.compile(r"^/api/release/queue/([0-9a-f]{6,16})/(remove|retry|done)$"), p_release_queue_item),
@@ -1525,7 +1693,23 @@ POST_ROUTES = [
     (re.compile(r"^/api/jobs$"), p_new_job),
     (re.compile(r"^/api/jobs/plan$"), p_jobs_plan),
     (re.compile(r"^/api/jobs/([A-Za-z0-9\-]+)/(cancel|resume|delete)$"), p_job_action),
-    (re.compile(r"^/api/projects/([^/]+)/(rerender|reveal|trash|feedback|revise|revise-chapter|chapter-short)$"), p_project_action),
+    (re.compile(r"^/api/projects/([^/]+)/(rerender|reveal|open|open-folder|trash|feedback|revise|revise-chapter|chapter-short)$"), p_project_action),
+    (re.compile(r"^/api/projects/([^/]+)/trust/review$"), p_trust_review),
+    (re.compile(r"^/api/projects/([^/]+)/trust$"), p_trust),
+    (re.compile(r"^/api/projects/([^/]+)/untrust$"), p_untrust),
+    (re.compile(r"^/api/system/key$"), p_key_save),
+    (re.compile(r"^/api/system/key/remove$"), p_key_remove),
+    (re.compile(r"^/api/system/key/test$"), p_key_test),
+    (re.compile(r"^/api/system/key/fix-permissions$"), p_key_fix),
+    (re.compile(r"^/api/system/budget$"), p_budget),
+    (re.compile(r"^/api/system/ollama/start$"), p_ollama_start),
+    (re.compile(r"^/api/system/models/review$"), p_models_review),
+    (re.compile(r"^/api/system/models/install$"), p_models_install),
+    (re.compile(r"^/api/system/addons/(ps2assets|ailook)/review$"), p_addon_review),
+    (re.compile(r"^/api/system/addons/(ps2assets|ailook)/start$"), p_addon_start),
+    (re.compile(r"^/api/system/clean/preview$"), p_clean_preview),
+    (re.compile(r"^/api/transcribe$"), p_transcribe),
+    (re.compile(r"^/api/music/build$"), p_music_build),
     (re.compile(r"^/api/uploads$"), p_upload),
     (re.compile(r"^/api/drafts/analyze$"), p_draft_analyze),
     (re.compile(r"^/api/lessons$"), p_lesson_add),

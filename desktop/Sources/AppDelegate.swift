@@ -220,6 +220,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
 
     @objc func newShort(_ sender: Any?) { navigate("#/shorts") }
     @objc func newVideo(_ sender: Any?) { navigate("#/new") }
+    @objc func goShorts(_ sender: Any?) { navigate("#/shorts") }
+    @objc func goMusic(_ sender: Any?) { navigate("#/music") }
+    @objc func goLibrary(_ sender: Any?) { navigate("#/library") }
+    @objc func goSystem(_ sender: Any?) { navigate("#/system") }
 
     private func navigate(_ route: String) {
         window.makeKeyAndOrderFront(nil)
@@ -241,8 +245,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
     @objc func zoomOut(_ sender: Any?) { if let w = web?.webView { w.pageZoom = max(0.6, w.pageZoom - 0.1) } }
     @objc func zoomReset(_ sender: Any?) { web?.webView.pageZoom = 1.0 }
 
+    /// Check Installation: the System page (Run check, with plain-language fixes) when the app is up;
+    /// the engine's own check in a sheet only when the page couldn't load.
     @objc func checkInstallation(_ sender: Any?) {
         guard Paths.engineInstalled else { showMissingEngine(); return }
+        if let w = web, window.contentView === w.webView { navigate("#/system"); return }
         let p = Process()
         p.executableURL = Paths.studioBin
         p.arguments = ["doctor"]
@@ -263,7 +270,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
         }
         let progress = NSAlert()
         progress.messageText = "Checking the installation…"
-        progress.informativeText = "Running studio doctor."
+        progress.informativeText = "Checking the video tools, renderer and voices."
         progress.addButton(withTitle: "Cancel")
         p.terminationHandler = { pr in
             Thread.sleep(forTimeInterval: 0.2)
@@ -272,12 +279,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             DispatchQueue.main.async {
                 if let s = self.window.attachedSheet { self.window.endSheet(s, returnCode: .stop) }
                 let ok = pr.terminationStatus == 0
-                let a = textAlert(title: ok ? "Installation looks good" : "Installation has problems (studio doctor exited \(pr.terminationStatus))",
+                let a = textAlert(title: ok ? "Installation looks good" : "Installation has problems",
                                   text: text.isEmpty ? "(no output)" : text)
                 a.beginSheetModal(for: self.window, completionHandler: nil)
             }
         }
-        do { try p.run() } catch { info("Could not run studio doctor", error.localizedDescription); return }
+        do { try p.run() } catch { info("Could not run the check", error.localizedDescription); return }
         AppLog.write("studio doctor started")
         progress.beginSheetModal(for: window) { r in
             if r == .alertFirstButtonReturn, p.isRunning { p.terminate() }
@@ -354,6 +361,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUs
             item("Paste and Match Style", #selector(NSTextView.pasteAsPlainText(_:)), "v", [.command, .option, .shift]),
             item("Delete", #selector(NSText.delete(_:))),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
+        ])
+        _ = sub("Go", [
+            item("New Video", #selector(newVideo(_:)), "1", target: self),
+            item("Shorts", #selector(goShorts(_:)), "2", target: self),
+            item("Music", #selector(goMusic(_:)), "3", target: self),
+            item("Library", #selector(goLibrary(_:)), "4", target: self),
+            item("System", #selector(goSystem(_:)), "5", target: self),
+            .separator(),
+            item("Open Projects Folder", #selector(openProjects(_:)), "o", [.command, .shift], target: self),
         ])
         _ = sub("View", [
             item("Reload", #selector(reload(_:)), "r", target: self),

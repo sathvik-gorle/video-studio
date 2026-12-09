@@ -417,7 +417,7 @@ def lessons():
                     items.append({"id": str(n["id"]), "niche": _niche_name(sec), "date": n.get("date", ""),
                                   "text": n.get("note") or n.get("text") or ""})
     edit = "edit" in flags("learn")["help"]
-    return {"source": "studio learn show --json", "items": items, "editable": edit, "ok": code == 0}
+    return {"source": "the studio's lesson store (~/VideoStudio/learnings.md)", "items": items, "editable": edit, "ok": code == 0}
 
 
 def _niche_name(s):
@@ -512,8 +512,8 @@ def directors():
         "no local model found yet" if not llm_models else "model found; runtime not running")
     return {
         "auto_installed": auto,
-        "local": {"ok": local_ok and auto, "note": local_note if auto else "studio auto not installed yet"},
-        "claude": {"ok": bool(claude) and auto, "note": ("uses your Claude Code login (claude CLI found)" if claude else "needs the claude CLI with a Claude Code login (not found)") if auto else "studio auto not installed yet"},
+        "local": {"ok": local_ok and auto, "note": local_note if auto else "video making isn't set up yet (System → Run check)"},
+        "claude": {"ok": bool(claude) and auto, "note": ("uses your Claude Code login (claude CLI found)" if claude else "needs the claude CLI with a Claude Code login (not found)") if auto else "video making isn't set up yet (System → Run check)"},
         "api": api_director(auto),
     }
 
@@ -531,7 +531,7 @@ def api_director(auto=True):
     """The "Claude (API key)" director (`--llm api`): ok only when a key is found and the monthly budget is not used up.
     The note says "key found · $X of $Y used this month" or why it is off; the key itself is never read into the result."""
     if not auto:
-        return {"ok": False, "note": "studio auto not installed yet"}
+        return {"ok": False, "note": "video making isn't set up yet (System → Run check)"}
     try:
         cw = _writer_module()
         key, _src, problem = cw.find_key()
@@ -543,8 +543,10 @@ def api_director(auto=True):
         return {"ok": False, "note": f"key check failed ({type(e).__name__})"}
     usage = f"${spent:.2f} of ${budget:.2f} used this month"
     if not found:
-        ok, note = False, (problem if problem and not str(problem).lower().startswith("no api key") else
-                           "no API key saved — add one in Terminal (the System page shows how); local models write meanwhile")
+        ok, note = False, ("the saved key file can be read by other users — click Fix permissions on the System page"
+                           if problem and "readable by other users" in str(problem) else
+                           problem if problem and not str(problem).lower().startswith("no api key") else
+                           "no API key saved — add one on the System page (Claude API key panel); local models write meanwhile")
     elif spent >= budget:
         ok, note = False, f"monthly budget reached · {usage}"
     else:
@@ -628,7 +630,7 @@ _writer_cache = {"t": 0.0, "v": None}
 
 def writer_check(max_age=30.0):
     """`python -m director.claude_writer --check` (key found or not, model, month spend; it never prints the key), parsed
-    for the System page. Read-only: the app has no field to type a key; it is set in a terminal with --set-key.
+    for the System page. The key itself is saved from the System page's Claude API key panel (app/actions.py).
     -> {"ok", "key_found", "fields": {label: value}, "output", "rc"}"""
     now = time.time()
     if _writer_cache["v"] is not None and now - _writer_cache["t"] < max_age:

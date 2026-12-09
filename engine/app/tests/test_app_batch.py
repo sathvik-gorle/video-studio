@@ -170,11 +170,13 @@ class WriterCheck(unittest.TestCase):
         self.assertEqual(w["fields"]["month spend"], "$1.20 of $40.00 (2026-12)")
         self.assertNotIn("ABCdef", w["output"])  # nothing key-shaped ever reaches the page
 
-    def test_system_page_has_no_key_field(self):
+    def test_key_panel_never_shows_the_key(self):
+        """The key is typed once into a password field and POSTed; the panel only ever shows "…last 4"."""
         js = (ENGINE / "app" / "static" / "app.js").read_text()
-        i = js.index("function writerPanel")
-        body = js[i:js.index("async function pageSystem")]
-        self.assertNotIn('h("input"', body)
+        body = js[js.index("function keyPanel"):js.index("async function reviewScripts")]
+        self.assertIn('type: "password"', body)
+        self.assertIn('api("/api/system/key", { body: { key: v } })', body)
+        self.assertIn('inp.value = ""', body)
         self.assertNotIn("textarea", body)
 
     def test_auto_writer_default(self):

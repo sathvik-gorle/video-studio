@@ -519,6 +519,15 @@ def plan(d, voices_known=None, directors=None, dry=False):
     if look is not None:
         if look not in looks():
             raise Bad("unknown look")
+    if d.get("ai_look"):  # the optional AI-look stage (engine/neural): `--look maxim-ai`, met-me and the PS2 cutscene only
+        if st["id"] not in AI_LOOK_STYLES:
+            raise Bad("the AI look is for the met-me and PS2 cutscene styles")
+        why = ai_look_reason()
+        if why:
+            raise Bad(why)
+        if not c["look"]:
+            raise Bad("this engine version can't apply the AI look")
+        look = "maxim-ai"
     series = d.get("series") or None
     if series is not None:
         if not c["series"]:
@@ -760,6 +769,16 @@ def _unique_project(style, premise, reserve=True):
     if not core.SLUG_RE.match(name) or name.startswith("-"):
         raise Bad("bad project name")
     return name
+
+
+AI_LOOK_STYLES = ("met-me", "ps2-cutscene")
+
+
+def ai_look_reason():
+    """'' when the AI-look stage is installed, else a plain reason (System → Add-ons installs it)."""
+    from . import actions
+    st = actions.ailook_status()
+    return "" if st["installed"] else "The AI look isn't installed yet — install it from System → Add-ons."
 
 
 def _display(argv):

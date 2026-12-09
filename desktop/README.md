@@ -1,6 +1,6 @@
 # Video Studio.app (macOS)
 
-A thin native window around the local Studio web app (`studio app`). Swift + AppKit + WKWebView, built with
+A thin native window around the local Studio web app. Swift + AppKit + WKWebView, built with
 `swiftc` from the Xcode Command Line Tools. No Xcode project, no dependencies.
 
 ## Build, install, test
@@ -15,9 +15,9 @@ Needs the engine installed first (`./install.sh` in the repo root, see the main 
 
 ## What it does
 
-- Looks for the engine in `~/VideoStudio` (`VIDEOSTUDIO_HOME` overrides it). If it is missing, it says how to install it.
+- Looks for the engine in `~/VideoStudio` (`VIDEOSTUDIO_HOME` overrides it). If it is missing, it shows the one install step (the only thing done outside the app).
 - If a Studio server is already running (`~/VideoStudio/app/server.json`), it attaches to it and leaves it running on quit.
-  Otherwise it runs `studio app --no-open` (127.0.0.1, port 8765 or the next free one), waits until it answers,
+  Otherwise it runs the Studio server (127.0.0.1, port 8765 or the next free one), waits until it answers,
   and stops it on quit. If the app crashes, a small watchdog stops the server too. Video jobs run in their own
   sessions and keep going either way.
 - The window only shows `http://127.0.0.1:<port>`; other http(s) links open in your browser; every other scheme is blocked.
@@ -27,7 +27,9 @@ Needs the engine installed first (`./install.sh` in the repo root, see the main 
 - Files dropped anywhere on the window go to the Long-form page's existing upload drop zone.
 - Posts "Video ready: <title>" when a job finishes (asks for notification permission the first time it sees a job);
   clicking it opens the project in the app.
-- Menus: New Short ⌘N, New Video ⇧⌘N, Reload ⌘R, Open Projects / Samples Folder, Check Installation (`studio doctor`), zoom.
+- Menus: New Short ⌘N, New Video ⇧⌘N; Go: New Video ⌘1, Shorts ⌘2, Music ⌘3, Library ⌘4, System ⌘5, Open Projects Folder ⇧⌘O;
+  Reload ⌘R, Open Samples Folder, Check Installation (opens System, where Run check lists problems and fixes), zoom.
+- Everything — the Claude key, local models, add-ons, cleanup, allowing a project's scripts — is done with buttons in the window.
 - Lifecycle log (no server output, no secrets): `~/Library/Logs/Video Studio/desktop.log`.
 
 ## Limits

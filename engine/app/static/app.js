@@ -46,6 +46,12 @@ function toast(msg, bad = false) {
   setTimeout(() => t.remove(), bad ? 7000 : 3500);
 }
 const fail = (e) => toast(e.message || String(e), true);
+/** The exact engine command, for people who want it: collapsed and closed by default. */
+function advancedCmd(el) { return h("details", { class: "advcmd" }, h("summary", { class: "tiny muted" }, "Advanced: show command"), el); }
+const SETUP_JOBS = ["models", "ps2assets", "ailook", "musiclib"];
+async function copyPath(path, what) {
+  try { await navigator.clipboard.writeText(path); toast((what || "Path") + " copied"); } catch (e) { toast("Couldn't copy — click the window first, then Copy path again", true); }
+}
 
 /* ------------------------------------------------------------------ formatting */
 const fmtT = (s) => { s = Math.max(0, Math.floor(s || 0)); const hh = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return hh ? `${hh}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}` : `${m}:${String(ss).padStart(2, "0")}`; };
@@ -291,7 +297,7 @@ async function pageNew() {
   const auto = has("auto");
   page.append(pageHead("02 — Long-form", "Long-form video", "Class reviews, paper explainers, slide walkthroughs and explainers. Hand over the material; the length comes from what is in it."));
   if (!auto) page.append(h("div", { class: "note", style: { marginBottom: "22px" } },
-    h("b", null, "studio auto isn't available. "), "Run the doctor on the System page to see why. You can still set everything up here and save it as a preset; ",
+    h("b", null, "Making videos isn't set up on this Mac yet. "), h("a", { href: "#/system" }, "Open System"), " and click Run check to see why. You can still set everything up here and save it as a preset; ",
     h("a", { href: "#/library" }, "existing projects"), " can already be re-rendered from the Library."));
 
   const left = h("div"), right = h("aside", { class: "summary" });
@@ -379,6 +385,7 @@ async function pageNew() {
     paste.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); addBtn.click(); } });
     const list = h("ul", { class: "srclist" },
       F.sources.map((s, i) => h("li", null, h("span", { class: "k" }, s.kind), h("span", { class: "p", title: s.value }, s.label),
+        /\.(m4a|mp3|wav|aiff?|caf|flac|ogg)$/i.test(s.value) ? h("button", { class: "btn ghost sm", type: "button", title: "Turn this voice memo into text in the prompt box", onclick: (e) => transcribe(s, e.currentTarget) }, "Transcribe into prompt") : null,
         h("button", { class: "btn ghost icon-btn", type: "button", "aria-label": "Remove " + s.label, onclick: () => { F.sources.splice(i, 1); F.analysis = null; autoAnalyze(); rerender(); } }, "×"))),
       Object.entries(uploads).map(([p, u]) => h("li", { "data-up": p }, h("span", { class: "k" }, u.error ? "error" : (u.pct || 0) + "%"), h("span", { class: "p" }, p), u.error ? h("span", { class: "small", style: { color: "var(--bad)" } }, u.error) : null)));
     const a = F.analysis;
@@ -387,6 +394,19 @@ async function pageNew() {
         h("span", { class: "muted small" }, [a.plan && a.plan.suggested ? `${a.plan.suggested[0]}–${a.plan.suggested[1]} min` : null, a.stats ? `${a.stats.pages || 0} pages` : null].filter(Boolean).join(" · ")),
         String(F.minutes) === "auto" ? h("span", { class: "muted small" }, "— used automatically") : h("button", { class: "btn ghost sm", type: "button", onclick: () => { F.minutes = "auto"; rerender(); } }, "Use it")) : null;
     put(srcBox, drop, h("div", { class: "row", style: { marginTop: "8px", alignItems: "stretch", flexWrap: "nowrap" } }, paste, addBtn), F.sources.length || Object.keys(uploads).length ? list : null, sugg);
+  }
+
+  async function transcribe(s, btn) {
+    btn.disabled = true; put(btn, "Transcribing…");
+    try {
+      let t = await api("/api/transcribe", { body: { path: s.value } });
+      while (t.status === "running") { await new Promise((r) => setTimeout(r, 1500)); t = await api("/api/transcribe/" + t.id); }
+      if (t.status === "error") throw new Error(t.error);
+      if (!t.text) throw new Error("No speech was found in that memo.");
+      F.prompt = (F.prompt.trim() ? F.prompt.trim() + "\n\n" : "") + t.text;
+      toast("Voice memo added to the prompt — read it over before making the video");
+      rerender();
+    } catch (e) { fail(e); if (document.contains(btn)) { btn.disabled = false; put(btn, "Transcribe into prompt"); } }
   }
 
   // ---- length
@@ -415,13 +435,13 @@ async function pageNew() {
       h("button", { class: "btn ghost", type: "button", onclick: () => { F.analysis = null; rerender(); } }, "Re-analyze"));
     else if (a && a.status === "error") est.append(h("span", { style: { color: "var(--bad)" } }, a.error || "Couldn't read the sources"));
     else est.append(h("button", { class: "btn", type: "button", disabled: !F.sources.length, onclick: analyze }, "Analyze sources"),
-      h("span", { class: "muted small" }, F.sources.length ? (has("ingest") ? "Reads the material with studio ingest and estimates a fitting length." : "studio ingest isn't installed yet — gives a rough count.") : "Add sources to see a length estimate."));
+      h("span", { class: "muted small" }, F.sources.length ? (has("ingest") ? "Reads the material and estimates a fitting length." : "Gives a rough count of the material.") : "Add sources to see a length estimate."));
     box.append(est);
     if (a && a.status === "done" && a.plan_md) box.append(h("details", { class: "planmd" }, h("summary", null, "The sizing plan (sources/plan.md)"), h("pre", null, a.plan_md)));
     return box;
   }
   let aaTimer = null;
-  function autoAnalyze() {  // the sizing plan (studio ingest --plan) runs in the background as soon as sources change
+  function autoAnalyze() {  // the sizing plan (ingest --plan) runs in the background as soon as sources change
     clearTimeout(aaTimer);
     if (!has("ingest")) return;
     aaTimer = setTimeout(() => { if (F.sources.length && (!F.analysis || F.analysis.status !== "running") && document.contains(left)) analyze(); }, 1200);
@@ -566,12 +586,14 @@ async function pageNew() {
           "One video per file / folder", F.sources.length > 1 ? h("span", { class: "muted" }, ` (${F.sources.length})`) : null),
         h("label", { class: "toggle small" }, h("input", { type: "checkbox", checked: !!F.also_short, onchange: (e) => { F.also_short = e.target.checked; saveDraft(F); renderSummary(); } }), "Also make a 45 s short from it")),
       start,
-      !auto ? h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "Start unlocks when studio auto is installed.") : null,
+      !auto ? h("p", { class: "small muted", style: { margin: "10px 0 0" } }, "Start unlocks once video making is set up — ", h("a", { href: "#/system" }, "open System"), " and click Run check.") : null,
       auto && premiseNeeded() && F.prompt.trim().length < 8 ? h("p", { class: "small", style: { margin: "10px 0 0" } }, "Write a one-line premise to start this style.") : null,
-      cmdBox));
+      planErr,
+      advancedCmd(cmdBox)));
     serverCmd();
   }
   const cmdBox = h("div", { class: "cmdline", title: "The exact command(s) the studio will run" });
+  const planErr = h("div");
   let cmdTimer = null, cmdSeq = 0;
   function jobBody() {
     const body = { ...F, sources: F.sources.map((s) => s.value) };
@@ -591,6 +613,7 @@ async function pageNew() {
         const r = await api("/api/jobs/plan", { body: jobBody() });
         if (seq !== cmdSeq) return;
         put(cmdBox, r.error ? h("span", { class: "muted" }, r.error) : r.commands.map((c) => h("div", { class: "cmd" }, c)));
+        put(planErr, r.error ? h("p", { class: "small", style: { margin: "10px 0 0", color: "var(--bad)" } }, r.error) : null);
       } catch (e) { put(cmdBox, cmdPreview()); }
     }, 350);
   }
@@ -641,7 +664,7 @@ async function pageJob(id) {
       j.project && j.status === "done" ? h("a", { class: "btn", href: "#/release/p/" + encodeURIComponent(j.project) }, "Release…") : null,
       j.project && j.status === "done" ? h("a", { class: "btn accent", href: "#/p/" + encodeURIComponent(j.project) }, "Watch & give feedback →") : j.project ? h("a", { class: "btn", href: "#/p/" + encodeURIComponent(j.project) }, "Project") : null));
     const seen = j.stages || [];
-    const list = j.stage_list && j.stage_list.length ? j.stage_list : ["tts", "build", "preview", "render", "music", "mix", "qa"];
+    const list = j.stage_list && j.stage_list.length ? j.stage_list : SETUP_JOBS.includes(j.kind) ? [] : ["tts", "build", "preview", "render", "music", "mix", "qa"];
     const curIdx = list.indexOf(j.stage);
     put(stagesEl, h("div", { class: "stages" }, list.map((s, i) => h("div", {
       class: "stage" + (j.status === "done" || (seen.includes(s) && i < curIdx) || (curIdx >= 0 && i < curIdx) ? " done" : "") + (s === j.stage && j.status === "running" ? " cur" : ""),
@@ -748,6 +771,7 @@ async function pageProject(slug) {
   const page = h("div", { class: "page", "data-title": p.title });
   const acts = [
     p.status === "ready" && p.video ? h("a", { class: "btn accent", href: "#/release/p/" + encodeURIComponent(slug), title: "Prepare, check and queue this video for each platform" }, "Release…") : null,
+    p.video ? h("button", { class: "btn", type: "button", title: "Play the finished video in the Mac's video player", onclick: () => api(`/api/projects/${encodeURIComponent(slug)}/open`, { body: {} }).catch(fail) }, "Open video") : null,
     h("button", { class: "btn", type: "button", onclick: () => api(`/api/projects/${encodeURIComponent(slug)}/reveal`, { body: {} }).catch(fail) }, "Show in Finder"),
     h("button", { class: "btn", type: "button", disabled: p.status === "rendering", onclick: rerender }, "Re-render"),
     h("button", { class: "btn danger", type: "button", onclick: trash }, "Move to Trash"),
@@ -762,6 +786,10 @@ async function pageProject(slug) {
   } else left.append(h("div", { class: "empty" }, p.status === "rendering" ? "Rendering — the video appears here when it's done." : "No final video yet.",
     p.jobs && p.jobs[0] ? h("div", { style: { marginTop: "10px" } }, h("a", { href: "#/job/" + p.jobs[0].id }, "Latest job →")) : null));
   left.append(h("div", { class: "meta-line" }, h("span", null, p.duration ? fmtDur(p.duration) : "—"), h("span", null, `${p.scenes || 0} scenes`), p.voice ? h("span", null, "voice " + p.voice) : null, h("span", null, p.slug)));
+  left.append(h("div", { class: "copyrow" },
+    h("button", { class: "btn ghost sm", type: "button", title: "Open the folder that holds the finished video", onclick: () => api(`/api/projects/${encodeURIComponent(slug)}/open-folder`, { body: {} }).catch(fail) }, "Open output folder"),
+    p.final_path ? h("button", { class: "btn ghost sm", type: "button", title: p.final_path, onclick: () => copyPath(p.final_path, "Video path") }, "Copy video path") : null,
+    h("button", { class: "btn ghost sm", type: "button", title: p.path, onclick: () => copyPath(p.path, "Project folder path") }, "Copy folder path")));
   // chapters
   const isLong = p.format !== "vertical" && p.mode !== "short";
   const chN = new Map((p.chapter_n || []).map((c) => [c.n, c]));
@@ -811,9 +839,11 @@ async function pageProject(slug) {
     const sc = st.scripts || {};
     put(statusEl, h("section", { style: { marginTop: "22px" } },
       h("h2", null, "Render state", h("span", { class: "muted small", style: { fontFamily: "var(--mono)", fontWeight: 400, marginLeft: "10px" } }, st.up_to_date ? "up to date" : stale.length ? `${stale.length} of ${st.chapters.length} chapters will re-render` : "assembly only")),
-      st.trust_command ? h("div", { class: "note warn-note" }, h("b", null, "Contains scripts — untrusted. "),
-        `${[sc.html_js ? `${sc.html_js} HTML/JS scene${sc.html_js > 1 ? "s" : ""}` : null, sc.manim_code ? `${sc.manim_code} Manim scene${sc.manim_code > 1 ? "s" : ""}` : null].filter(Boolean).join(" and ")} won't run until you trust this project. The app never does this for you — review the spec, then run in Terminal:`,
-        h("pre", { class: "cmdline", style: { marginTop: "8px", userSelect: "all" } }, st.trust_command)) : null,
+      st.needs_trust ? h("div", { class: "note warn-note" }, h("b", null, "Contains scripts — not allowed yet. "),
+        `${[sc.html_js ? `${sc.html_js} HTML/JS scene${sc.html_js > 1 ? "s" : ""}` : null, sc.manim_code ? `${sc.manim_code} Manim scene${sc.manim_code > 1 ? "s" : ""}` : null].filter(Boolean).join(" and ")} won't run until you allow them. Look at exactly what they do first; nothing runs unless you confirm.`,
+        h("div", { style: { marginTop: "10px" } }, h("button", { class: "btn", type: "button", onclick: () => reviewScripts(slug, () => route()) }, "Review and allow scripts…"))) :
+        sc.trusted ? h("p", { class: "small muted" }, "Scripts in this project are allowed (until the video's spec changes). ",
+          h("button", { class: "linkish", style: { display: "inline" }, type: "button", onclick: async () => { try { await api(`/api/projects/${encodeURIComponent(slug)}/untrust`, { body: {} }); toast("Scripts are no longer allowed"); route(); } catch (e) { fail(e); } } }, "Stop allowing them")) : null,
       h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "#"), h("th", null, "Chapter"), h("th", null, "Start"), h("th", { class: "num" }, "Units"), h("th", null, "Render"))),
         h("tbody", null, st.chapters.map((c) => h("tr", null, h("td", { class: "mono" }, c.n), h("td", null, c.title || "—"), h("td", { class: "mono" }, c.start), h("td", { class: "num mono" }, c.units || ""),
           h("td", null, h("span", { class: "badge " + (c.render === "cached" ? "ok" : "warn") }, c.render === "cached" ? "cached" : "will re-render")))))),
@@ -881,7 +911,7 @@ async function pageProject(slug) {
     h("div", { class: "field" }, h("label", { class: "f" }, "In your words"), h("textarea", { rows: 3, placeholder: "What worked, what didn't, what to do differently next time.", oninput: (e) => (fb.text = e.target.value) })),
     h("div", { class: "field" }, h("label", { class: "f" }, "Timestamped notes ", h("span", { class: "muted" }, "— pause anywhere and press M")), noteBtn, notesEl),
     h("label", { class: "toggle small", style: { marginBottom: "12px", display: "flex" } }, h("input", { type: "checkbox", disabled: !revInstalled, onchange: (e) => (fb.apply_now = e.target.checked) }),
-      revInstalled ? "Also revise this video now with this feedback" : h("span", { class: "muted" }, "Apply to this video now — studio revise isn't installed yet")),
+      revInstalled ? "Also revise this video now with this feedback" : h("span", { class: "muted" }, "Apply to this video now — revising isn't set up yet (System → Run check)")),
     submit, fbResult));
   async function sendFeedback() {
     submit.disabled = true;
@@ -1038,7 +1068,7 @@ async function pageVoices() {
   const V = S.voices;
   const page = h("div", { class: "page", "data-title": "Voices" });
   page.append(pageHead("09 — Voices", "Voices", "Every Kokoro voice, running locally. Press play to hear it say your sentence — samples are synthesized once by the engine and cached."));
-  if (!V.kokoro_installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, "The Kokoro model isn't installed in ~/VideoStudio/models — run the installer (engine/bootstrap.sh)."));
+  if (!V.kokoro_installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, "The Kokoro voice model isn't on this Mac, so samples can't play. It comes with the Video Studio installer; open System and click Run check for details."));
   const st = { text: "", speed: 1.0 };
   const defaults = new Set(Object.values((S.prefs && S.prefs.presets) || {}).map((p) => p.voice));
   const spd = h("span", { class: "mono muted" }, "1.00×");
@@ -1057,7 +1087,7 @@ async function pageVoices() {
   if (presets.some((p) => p.engine === "qwen")) page.append(h("section", { class: "vgroup" }, h("h3", null, "Natural voices (Qwen3-TTS, local)"),
     h("div", { class: "panel" },
       h("p", { class: "small", style: { marginTop: 0 } }, nat.installed ? "Installed — runs on this Mac, free, no network. About 6× slower than Kokoro."
-        : `Not available: ${nat.reason}. The natural-… presets use their Kokoro fallback until it's installed (see docs/research/shorts-voices.md).`),
+        : `Not available on this Mac yet (${String(nat.reason || "not installed").replace(/\s*\((?:run|see|install)[^)]*\)/gi, "").replace(/`[^`]*`/g, "").trim()}). The natural-… presets use their Kokoro fallback meanwhile.`),
       h("label", { class: "toggle" }, h("input", { type: "checkbox", checked: !!nat.prefer, disabled: !nat.installed, onchange: async (e) => {
         try { S.prefs = await api("/api/prefs", { body: { defaults: { voice_natural: e.target.checked } } }); nat.prefer = e.target.checked; toast(e.target.checked ? "Shorts styles will use natural voices" : "Shorts styles will use Kokoro voices"); } catch (err) { fail(err); } } }),
         " Use natural voices as the shorts-style defaults ", h("span", { class: "muted small" }, "(off = Kokoro presets)")))));
@@ -1107,8 +1137,8 @@ async function pageVoices() {
   for (const v of V.kokoro) (groups[v.lang] = groups[v.lang] || []).push(v);
   const order = Object.keys(groups).sort((a, b) => (b.includes("English") - a.includes("English")) || a.localeCompare(b));
   for (const g of order) page.append(h("section", { class: "vgroup" }, h("h3", null, g, g.includes("English") ? null : h("span", { style: { textTransform: "none", letterSpacing: 0, fontWeight: 400 } }, " — reads English text with an accent")), h("div", { class: "vlist" }, groups[g].map(row))));
-  page.append(h("section", { class: "vgroup" }, h("h3", null, "Premium voices (optional)"), V.premium.length ? h("div", { class: "vlist" }, V.premium.map((p) => h("div", { class: "vrow" }, h("span"), h("div", null, h("div", { class: "vn" }, p.label), h("div", { class: "vc" }, p.note + " — set in your shell, never stored by the app")), h("span")))) :
-    h("p", { class: "small muted" }, "None configured. Kokoro is free and local. If ELEVENLABS_API_KEY or OPENAI_API_KEY is set in the environment the engine can use those; the app never asks for or stores keys.")));
+  page.append(h("section", { class: "vgroup" }, h("h3", null, "Premium voices (optional)"), V.premium.length ? h("div", { class: "vlist" }, V.premium.map((p) => h("div", { class: "vrow" }, h("span"), h("div", null, h("div", { class: "vn" }, p.label), h("div", { class: "vc" }, p.note + " — picked up automatically, never stored by the app")), h("span")))) :
+    h("p", { class: "small muted" }, "None configured. Kokoro is free, local and needs nothing else. Premium voices (ElevenLabs, OpenAI) aren't set up from the app.")));
   function useVoice(id, speed) {
     const d = $("#dlg");
     const checks = MODES.map((m) => h("label", { class: "toggle", style: { display: "flex", padding: "3px 0" } }, h("input", { type: "checkbox", value: m.id }), m.label, h("span", { class: "muted small" }, " — now " + ((S.prefs.presets[m.id] || {}).voice || "—"))));
@@ -1132,7 +1162,9 @@ async function pageMusic() {
   const total = M.moods.reduce((n, m) => n + m.tracks.length, 0);
   if (!total) {
     page.append(h("div", { class: "empty" }, h("p", { style: { marginTop: 0 } }, "The music library is empty, so cutscene shorts use the built-in synth bed."),
-      h("p", { class: "small muted", style: { marginBottom: 0 } }, "Build original beds in a terminal: ", h("code", null, "python engine/music_library.py build --mood cutscene --source synth"), ` (library: ${M.library})`)));
+      h("div", { class: "row", style: { marginTop: "10px" } }, h("button", { class: "btn primary", type: "button", onclick: async () => {
+        try { const j = await api("/api/music/build", { body: {} }); toast("Building original beds — a few minutes"); location.hash = "#/job/" + j.id; } catch (e) { fail(e); } } }, "Build original beds"),
+        h("span", { class: "small muted" }, "Made on this Mac from scratch (no download), about 2–5 minutes."))));
     return page;
   }
   // per-style defaults (prefs.json music.default)
@@ -1176,7 +1208,8 @@ async function pageMusic() {
     d.showModal();
   }
   drawLists();
-  page.append(h("p", { class: "tiny muted" }, `Library: ${M.library} · credits for published videos: CREDITS.txt there · `, h("code", null, "studio music list"), " shows the same list in a terminal."));
+  page.append(h("p", { class: "tiny muted" }, `Library: ${M.library} · credits for published videos: CREDITS.txt there · `,
+    h("button", { class: "linkish", style: { display: "inline" }, type: "button", onclick: () => copyPath(M.library, "Library folder path") }, "copy folder path")));
   onLeave(() => { if (curAudio) curAudio.pause(); });
   return page;
 }
@@ -1278,60 +1311,180 @@ async function pageLearned() {
 }
 
 /* ================================================================== 07 SYSTEM */
-// Claude story writer status: the output of `python -m director.claude_writer --check` (never the key). Read-only on purpose:
-// there is no field to type a key here; it is set in a terminal with --set-key.
-function writerPanel(w) {
-  if (!w) return null;
-  const f = w.fields || {};
-  const row = (label, k) => (f[k] ? h("tr", null, h("th", null, label), h("td", null, f[k])) : null);
-  return h("section", { class: "panel" },
-    h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Story writer (Claude)"),
-      h("span", { class: "badge " + (w.key_found ? "ok" : "warn") }, h("span", { class: "dot " + (w.key_found ? "ok" : "warn") }), w.key_found ? "API key found" : "No API key — local models write the stories")),
-    h("table", { class: "t" }, h("tbody", null, row("Key", "key"), row("Mode", "mode"), row("Model", "model"), row("Month spend", "month spend"), row("Run cap", "run cap"), row("SDK", "sdk"))),
-    h("p", { class: "small muted", style: { marginBottom: 0 } }, "Shorts use ", h("code", null, "--writer auto"), " by default: Claude writes the comedy/cartoon story stages when a key works, otherwise the local models. To add a key, run ",
-      h("code", null, "python -m director.claude_writer --set-key"), " in a terminal from the engine folder (the app never asks for or shows the key)."),
-    w.ok ? null : h("details", { class: "qa", style: { marginTop: "10px" } }, h("summary", null, "check output"), h("pre", null, w.output || "")));
+// Claude API key: typed once into a password field, sent once by POST to /api/system/key and stored by the engine's
+// claude_writer.save_key (mode 600). No endpoint ever returns it; the page only ever shows "…last 4".
+function keyPanel(k, w) {
+  const f = (w && w.fields) || {};
+  const sdk = (f.sdk || "").includes("NOT INSTALLED") ? "not installed in the studio's Python" : f.sdk;
+  const msg = h("div");
+  const say = (text, bad) => put(msg, h("p", { class: "small", style: { margin: "10px 0 0", color: bad ? "var(--bad)" : null } }, text));
+  const inp = h("input", { type: "password", autocomplete: "off", spellcheck: false, placeholder: k.present ? "Paste a new key to replace the saved one" : "sk-ant-…",
+    "aria-label": "Claude API key", name: "studio-claude-key", style: { flex: "1 1 260px" } });
+  const save = h("button", { class: "btn primary", type: "button", onclick: async () => {
+    const v = inp.value.trim();
+    if (!v) return say("Paste the key into the field first.", true);
+    save.disabled = true;
+    try { const r = await api("/api/system/key", { body: { key: v } }); inp.value = ""; toast(`Key saved (…${r.last4})`); route(); }
+    catch (e) { inp.value = ""; say(e.message, true); } finally { save.disabled = false; }
+  } }, "Save");
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } });
+  const test = h("button", { class: "btn", type: "button", disabled: !k.present, onclick: async () => {
+    test.disabled = true; say("Testing…");
+    try { const r = await api("/api/system/key/test", { body: {} }); say(r.message, !r.ok); } catch (e) { say(e.message, true); } finally { test.disabled = false; }
+  } }, "Test (uses a few tokens)");
+  const remove = h("button", { class: "btn danger", type: "button", disabled: !k.present || k.source === "env", onclick: async () => {
+    if (!(await confirmDlg({ title: "Remove the saved Claude API key?", body: "The key file is deleted from this Mac. Shorts go back to the local models until you save a key again.", ok: "Remove key", danger: true }))) return;
+    try { await api("/api/system/key/remove", { body: {} }); toast("Key removed"); route(); } catch (e) { fail(e); }
+  } }, "Remove");
+  const budget = h("input", { type: "number", min: 0, max: 10000, step: 1, value: k.budget != null ? k.budget : 40, "aria-label": "Monthly budget in US dollars", style: { width: "110px" } });
+  const saveBudget = h("button", { class: "btn", type: "button", onclick: async () => {
+    try { const r = await api("/api/system/budget", { body: { usd: budget.value } }); toast(`Monthly budget: $${r.budget.toFixed(2)}`); } catch (e) { fail(e); }
+  } }, "Save budget");
+  return h("section", { class: "panel", id: "claude-key" },
+    h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Claude API key"),
+      h("span", { class: "badge " + (k.present ? "ok" : "warn") }, h("span", { class: "dot " + (k.present ? "ok" : "warn") }),
+        k.present ? `key saved (…${k.last4})` + (k.source === "env" ? " · from the environment" : "") : "no key — local models write the stories")),
+    h("p", { class: "small muted", style: { marginTop: 0 } }, "With a key, Claude writes the comedy and cartoon shorts and the “Claude (API key)” director works; without one the local models do it. The key is stored only on this Mac (readable by you alone) and is never shown again."),
+    k.problem ? h("div", { class: "note", style: { marginBottom: "10px" } }, k.problem,
+      k.perm_fixable ? h("div", { style: { marginTop: "8px" } }, h("button", { class: "btn", type: "button", onclick: async () => { try { await api("/api/system/key/fix-permissions", { body: {} }); toast("Permissions fixed"); route(); } catch (e) { fail(e); } } }, "Fix permissions")) : null) : null,
+    h("div", { class: "row", style: { flexWrap: "wrap" } }, inp, save, test, remove),
+    msg,
+    h("div", { class: "row", style: { marginTop: "16px", flexWrap: "wrap" } }, h("label", { class: "f", style: { margin: 0 } }, "Monthly budget (US$)"), budget, saveBudget,
+      h("span", { class: "small muted" }, `$${(k.spent || 0).toFixed(2)} used this month · Claude stops and the local models take over when it's reached`)),
+    f.model || sdk ? h("table", { class: "t", style: { marginTop: "14px" } }, h("tbody", null,
+      f.mode ? h("tr", null, h("th", null, "Writer"), h("td", null, f.mode)) : null,
+      f.model ? h("tr", null, h("th", null, "Model"), h("td", null, f.model)) : null,
+      f["run cap"] ? h("tr", null, h("th", null, "Per-short cap"), h("td", null, f["run cap"])) : null,
+      sdk ? h("tr", null, h("th", null, "Claude library"), h("td", null, sdk)) : null)) : null);
 }
+
+/** Review the exact scripts a project would run; allow them only on an explicit click (single-use token from the review). */
+async function reviewScripts(slug, after) {
+  let r;
+  try { r = await api(`/api/projects/${encodeURIComponent(slug)}/trust/review`, { body: {} }); } catch (e) { return fail(e); }
+  const d = $("#dlg");
+  const ack = h("input", { type: "checkbox", disabled: !r.token });
+  const ok = h("button", { class: "btn accent", type: "button", disabled: true }, "Allow these scripts");
+  ack.addEventListener("change", () => (ok.disabled = !ack.checked || !r.token));
+  ok.onclick = async () => {
+    ok.disabled = true;
+    try { await api(`/api/projects/${encodeURIComponent(slug)}/trust`, { body: { token: r.token } }); d.close(); toast("Scripts allowed for this version of the video"); after && after(); }
+    catch (e) { fail(e); }
+  };
+  put(d, h("h2", null, "Review the scripts in this project"),
+    h("p", { class: "small" }, `${r.scenes.length} scene${r.scenes.length === 1 ? "" : "s"} run code when the video is rendered${r.js ? ` — ${r.js} HTML/JavaScript` : ""}${r.manim ? ` — ${r.manim} Manim (Python)${r.sandbox ? ", run inside the Mac's sandbox" : ", and this Mac has no sandbox for it"}` : ""}. Only allow it if you wrote this or trust where it came from. Allowing covers exactly this version; any change to the video's spec needs a new review.`),
+    h("div", { class: "trustlist" }, r.scenes.map((s) => h("details", { class: "qa", open: r.scenes.length <= 2 },
+      h("summary", null, `Scene ${s.scene}${s.chapter ? " · " + s.chapter : ""} — ${s.kind}${s.type ? " (" + s.type + ")" : ""}`),
+      s.say ? h("p", { class: "tiny muted" }, "Says: “" + s.say + "”") : null,
+      s.html ? h("pre", null, s.html) : null,
+      h("pre", null, s.code), s.truncated ? h("p", { class: "tiny muted" }, "Shortened here; the full code is in the project's video.json.") : null))),
+    r.agent ? h("div", { class: "note" }, "This copy of the app was started by an agent or automation, so allowing scripts is switched off here. Open the app yourself to allow them.") : null,
+    h("label", { class: "toggle small", style: { display: "flex", marginTop: "12px" } }, ack, "I have looked at this code and want it to run when this video renders"),
+    h("div", { class: "acts" }, h("button", { class: "btn", type: "button", onclick: () => d.close() }, "Cancel"), ok));
+  d.showModal();
+}
+
+/** Review a large or slow add-on (sizes, what is downloaded or built), then start it as a job only on the confirm click. */
+async function addonDialog(which) {
+  let r;
+  try { r = await api(`/api/system/addons/${which}/review`, { body: {} }); } catch (e) { return fail(e); }
+  const yes = await confirmDlg({ title: which === "ailook" ? "Install the AI look?" : "Build the PS2 asset packs?",
+    body: h("div", null,
+      h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "What"), h("th", null, "Size"), r.what.some((x) => x.where) ? h("th", null, "Goes to") : null)),
+        h("tbody", null, r.what.map((x) => h("tr", null, h("td", null, x.what), h("td", null, x.size), x.where ? h("td", { class: "mono tiny" }, x.where) : null)))),
+      h("p", { class: "small" }, r.downloads ? `${r.total}. Free space now: ${r.free_gb} GB. ${r.time}. No account, token or payment.` : `Nothing is downloaded. ${r.time}.`),
+      h("p", { class: "small muted" }, "It runs as a job you can follow and cancel from the Library.")),
+    ok: which === "ailook" ? "Download and install" : "Build now" });
+  if (!yes) return;
+  try { const j = await api(`/api/system/addons/${which}/start`, { body: { token: r.token } }); toast("Started"); location.hash = "#/job/" + j.id; } catch (e) { fail(e); }
+}
+
+async function installModel(name) {
+  let r;
+  try { r = await api("/api/system/models/review", { body: { name } }); } catch (e) { return fail(e); }
+  const yes = await confirmDlg({ title: `Install ${r.name}?`, body: h("div", null,
+    h("p", { class: "small" }, `About ${r.gb} GB download through Ollama (role: ${r.role} — ${r.why}). Free space now: ${r.free_gb} GB.`),
+    !r.fits ? h("div", { class: "note" }, "There may not be enough free space for this model.") : null,
+    h("p", { class: "small muted" }, "It runs as a job you can follow and cancel from the Library.")), ok: `Download ${r.gb} GB` });
+  if (!yes) return;
+  try { const j = await api("/api/system/models/install", { body: { token: r.token } }); location.hash = "#/job/" + j.id; } catch (e) { fail(e); }
+}
+
+const FEATURE = { auto: "Make videos", ingest: "Read sources", feedback: "Feedback", revise: "Revise", learn: "Lessons", make: "Render", app: "App" };
 
 async function pageSystem() {
   const page = h("div", { class: "page", "data-title": "System" });
-  page.append(pageHead("12 — System", "System", "Health of the engine, the models on this Mac, and the space videos take up.",
+  page.append(pageHead("12 — System", "System", "Health of the studio, the Claude key, the models on this Mac, add-ons and the space videos take up.",
     h("button", { class: "btn", type: "button", onclick: async () => { await api("/api/refresh", { body: {} }).then((d) => (S.state = d)).catch(fail); route(); } }, "Re-check")));
   const body = h("div");
   page.append(body);
   let timer;
   const speedSlot = h("div");
   shortsState().catch(() => null).then(() => speedPanel()).then((el) => put(speedSlot, el));
+  const addonSlot = h("div");
+  async function drawAddons() {
+    try {
+      const a = await api("/api/system/addons");
+      const P = a.ps2assets, L = a.ailook;
+      put(addonSlot, h("section", { class: "panel" }, h("h2", null, "Add-ons"),
+        h("div", { class: "addon" }, h("div", null, h("b", null, "PS2 asset packs"), " ",
+          h("span", { class: "badge " + (P.built ? "ok" : "warn") }, P.built ? `${P.built} assets built · ${fmtBytes(P.built_bytes)}` : "not built"),
+          h("p", { class: "small muted", style: { margin: "4px 0 0" } }, "Realistic characters, props and skies for the PS2-style shorts, converted from the Rocketbox and Poly Haven packs already on this Mac.",
+            P.reason ? h("span", { style: { display: "block", marginTop: "4px" } }, P.reason) : null)),
+          h("button", { class: "btn", type: "button", disabled: !P.can_build, onclick: () => addonDialog("ps2assets") }, P.built ? "Rebuild…" : "Build…")),
+        h("div", { class: "addon" }, h("div", null, h("b", null, "AI look (experimental)"), " ",
+          h("span", { class: "badge " + (L.installed ? "ok" : "warn") }, L.installed ? "installed" : "not installed"),
+          h("p", { class: "small muted", style: { margin: "4px 0 0" } }, "Restyles the met-me and PS2 cutscene shorts with a local image model (about 10 extra minutes per short). Turn it on per short on the Shorts page.",
+            !L.installed && L.reason ? h("span", { style: { display: "block", marginTop: "4px" } }, L.reason) : null, L.install_blocked ? h("span", { style: { display: "block", marginTop: "4px" } }, L.install_blocked) : null)),
+          L.installed ? h("span", { class: "small muted" }, "ready") : h("button", { class: "btn", type: "button", disabled: !L.can_install, onclick: () => addonDialog("ailook") }, `Install… (~${L.size_gb} GB)`))));
+    } catch (e) { put(addonSlot, h("section", { class: "panel" }, h("h2", null, "Add-ons"), h("p", { class: "small muted" }, e.message))); }
+  }
+  drawAddons();
   async function draw() {
     const d = await api("/api/system");
     const key = ["auto", "ingest", "feedback", "revise", "learn", "make", "app"];
-    const cmdBadges = key.map((c) => h("span", { class: "badge " + (d.commands.includes(c) ? "ok" : "warn") }, h("span", { class: "dot " + (d.commands.includes(c) ? "ok" : "warn") }), "studio " + c + (d.commands.includes(c) ? "" : " — missing")));
+    const cmdBadges = key.map((c) => h("span", { class: "badge " + (d.commands.includes(c) ? "ok" : "warn") }, h("span", { class: "dot " + (d.commands.includes(c) ? "ok" : "warn") }), FEATURE[c] + (d.commands.includes(c) ? "" : " — missing")));
     const doc = d.doctor;
-    const docBtn = h("button", { class: "btn", type: "button", disabled: doc.status === "running", onclick: async () => { await api("/api/system/doctor", { body: {} }).catch(fail); draw(); } }, doc.status === "running" ? "Running…" : doc.t ? "Run again" : "Run studio doctor");
+    const docBtn = h("button", { class: "btn primary", type: "button", disabled: doc.status === "running", onclick: async () => { await api("/api/system/doctor", { body: {} }).catch(fail); draw(); } }, doc.status === "running" ? "Checking…" : doc.t ? "Run check again" : "Run check");
+    const checks = doc.checks || [];
+    const O = d.ollama || { recommended: [] };
+    const startOllama = h("button", { class: "btn", type: "button", disabled: !O.installed || O.running, onclick: async () => {
+      startOllama.disabled = true; put(startOllama, "Starting…");
+      try { const r = await api("/api/system/ollama/start", { body: {} }); toast(r.message); draw(); } catch (e) { fail(e); startOllama.disabled = false; put(startOllama, "Start Ollama"); }
+    } }, O.running ? "Ollama is running" : "Start Ollama");
     const T = d.disk.totals;
     const totalAll = T.final + T.intermediate + T.audio_cache + T.sources + T.other || 1;
     const colors = { final: "var(--ink)", intermediate: "var(--acc)", audio_cache: "var(--warn)", sources: "var(--ok)", other: "var(--line2)" };
     const labels = { final: "Final videos", intermediate: "Render intermediates", audio_cache: "Narration cache", sources: "Sources", other: "Other" };
+    // storage: preview (dry run) issues a single-use token; Remove sends exactly that token
+    const scope = { older_than: "" };
+    const cleanOut = h("div");
     const previewClean = async () => {
-      const pre = h("pre", { class: "doctor", style: { maxHeight: "46vh" } }, "Running studio clean --dry-run…");
-      const done = confirmDlg({ title: "Clean project caches", body: h("div", null,
-        h("p", { class: "small", style: { marginTop: 0 } }, "What ", h("code", null, "studio clean"), " would remove: render units and pages, stale narration phrases and assembled intermediates. Final videos, specs and sources are never touched; re-rendering rebuilds anything removed."), pre),
-        ok: "Clean up", danger: true });
-      api("/api/system/clean-preview").then((r) => { pre.textContent = r.report || "Nothing to clean."; }).catch((e) => { pre.textContent = e.message; });
-      if (!(await done)) return;
-      try { const r = await api("/api/system/cleanup", { body: { kind: "engine" } }); toast((r.report || "").split("\n").pop() || "Cleaned"); draw(); } catch (e) { fail(e); }
+      put(cleanOut, h("p", { class: "small muted" }, "Working out what can go…"));
+      let r;
+      try { r = await api("/api/system/clean/preview", { body: scope.older_than ? { older_than: scope.older_than } : {} }); } catch (e) { return put(cleanOut, h("p", { class: "small", style: { color: "var(--bad)" } }, e.message)); }
+      const rm = h("button", { class: "btn danger", type: "button", disabled: !r.would_free || /^0(\.0)?\s*B/.test(r.would_free), onclick: async () => {
+        if (!(await confirmDlg({ title: `Remove ${r.would_free || "these files"}?`, body: "Only the files in the preview are removed: render pieces and caches the studio can rebuild. Finished videos, specs and sources are never deleted.", ok: "Remove", danger: true }))) return;
+        rm.disabled = true;
+        try { const x = await api("/api/system/cleanup", { body: { kind: "engine", token: r.token } }); toast((x.report || "").split("\n").pop() || "Removed"); draw(); } catch (e) { fail(e); rm.disabled = false; }
+      } }, `Remove ${r.would_free || ""}`.trim());
+      put(cleanOut, h("div", { class: "row", style: { marginTop: "10px" } }, h("b", null, r.would_free ? `${r.would_free} can be freed` : "Nothing to remove"), rm),
+        h("details", { class: "qa", style: { marginTop: "8px" } }, h("summary", null, "What would be removed, per project"), h("pre", { style: { maxHeight: "40vh", overflow: "auto" } }, r.report || "Nothing.")));
     };
     const cleanBtn = (kind, label, desc) => h("button", { class: "btn", type: "button", onclick: async () => {
       if (!(await confirmDlg({ title: label + "?", body: desc, ok: "Clean up", danger: true }))) return;
       try { const r = await api("/api/system/cleanup", { body: { kind } }); toast(`Freed ${fmtBytes(r.freed)}`); draw(); } catch (e) { fail(e); }
     } }, label);
-    put(body, 
-      h("section", { class: "panel" }, h("h2", null, "Engine commands"), h("div", { class: "cmds" }, cmdBadges),
-        key.some((c) => !d.commands.includes(c)) ? h("p", { class: "small muted", style: { marginBottom: 0 } }, "A missing command hides the parts of the app that need it; run the doctor below to see why it is missing.") : null),
-      h("section", { class: "panel" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Doctor"), h("span", { class: "muted small" }, doc.t ? "last run " + ago(doc.t) : ""), h("span", { style: { marginLeft: "auto" } }, docBtn)),
-        h("pre", { class: "doctor" }, doc.output || (doc.status === "running" ? "Checking ffmpeg, the browser renderer, voice models…" : "Not run yet."))),
-      speedSlot,
-      writerPanel(d.writer),
+    put(body,
+      h("section", { class: "panel" }, h("div", { class: "row", style: { marginBottom: "10px" } }, h("h2", { style: { margin: 0 } }, "Check the studio"), h("span", { class: "muted small" }, doc.t ? "last run " + ago(doc.t) : ""), h("span", { style: { marginLeft: "auto" } }, docBtn)),
+        checks.length ? h("ul", { class: "checklist" }, checks.map((c) => h("li", { class: c.ok === true ? "ok" : c.ok === false ? "bad" : "info" },
+          h("span", { class: "ck", "aria-label": c.ok === true ? "ok" : c.ok === false ? "problem" : "info" }, c.ok === true ? "✓" : c.ok === false ? "✗" : "·"),
+          h("div", null, h("span", null, cap(c.name)), c.info ? h("span", { class: "muted small" }, " — " + c.info) : null, c.plain ? h("div", { class: "small muted" }, c.plain) : null))))
+          : h("p", { class: "small muted", style: { margin: 0 } }, doc.status === "running" ? "Checking the video tools, the browser renderer and the voice models…" : "Click Run check to test the video tools, the browser renderer and the voice models."),
+        doc.output ? h("details", { class: "qa", style: { marginTop: "10px" } }, h("summary", null, "Details"), h("pre", null, doc.output)) : null,
+        h("div", { class: "cmds", style: { marginTop: "12px" } }, cmdBadges),
+        key.some((c) => !d.commands.includes(c)) ? h("p", { class: "small muted", style: { marginBottom: 0 } }, "A missing part hides the screens that need it; Run check shows why it is missing.") : null),
+      keyPanel(d.key || {}, d.writer),
       h("section", { class: "panel" }, h("h2", null, "Directors and local models"),
         h("div", { class: "row", style: { marginBottom: "12px" } },
           h("span", { class: "badge " + (d.directors.local.ok ? "ok" : "warn") }, "Local model — " + d.directors.local.note),
@@ -1342,24 +1495,38 @@ async function pageSystem() {
             ((S.prefs && S.prefs.defaults) || {}).director || "local",
             async (v) => { try { S.prefs = await api("/api/prefs", { body: { defaults: { director: v } } }); toast("Default director saved"); } catch (e) { fail(e); } },
             { "aria-label": "Default director" })),
-        h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Runtime"), h("th", null, "Installed"), h("th", null, "Running"))),
-          h("tbody", null, d.models.runtimes.map((r) => h("tr", null, h("td", null, r.name), h("td", null, r.installed ? "yes" : "no"), h("td", null, r.running == null ? "—" : r.running ? "yes" : "no"))))),
-        h("table", { class: "t", style: { marginTop: "16px" } }, h("thead", null, h("tr", null, h("th", null, "Model"), h("th", null, "Where"), h("th", { class: "num" }, "Size"))),
-          h("tbody", null, d.models.models.length ? d.models.models.map((m) => h("tr", null, h("td", { class: "mono" }, m.name), h("td", null, m.runtime), h("td", { class: "num" }, m.size ? fmtBytes(m.size) : "—"))) : h("tr", null, h("td", { colspan: 3, class: "muted" }, "No models found.")))),
-        d.models_cli ? h("details", { class: "qa", style: { marginTop: "16px" } }, h("summary", null, "studio models list"), h("pre", null, d.models_cli)) : null),
-      h("section", { class: "panel" }, h("h2", null, "Disk"),
+        h("div", { class: "row", style: { marginBottom: "12px" } },
+          h("span", { class: "badge " + (O.running ? "ok" : "warn") }, h("span", { class: "dot " + (O.running ? "ok" : "warn") }), O.running ? "Ollama running" : O.installed ? "Ollama not running" : "Ollama not installed"),
+          startOllama, h("button", { class: "btn ghost", type: "button", onclick: () => { toast("Checking…"); draw(); } }, "Check status"),
+          !O.installed ? h("span", { class: "small muted" }, "Without Ollama the local model can't write; the Claude directors still work.") : null),
+        O.recommended.length ? h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Recommended model"), h("th", null, "Role"), h("th", { class: "num" }, "Download"), h("th", null, ""))),
+          h("tbody", null, O.recommended.map((m) => h("tr", null, h("td", { class: "mono" }, m.name, h("div", { class: "tiny muted", style: { fontFamily: "var(--sans)" } }, m.why)), h("td", null, m.role), h("td", { class: "num" }, `${m.gb} GB`),
+            h("td", { class: "num" }, m.installed ? h("span", { class: "badge ok" }, "installed") : O.can_pull ? h("button", { class: "btn sm", type: "button", disabled: !O.running, title: O.running ? "" : "Start Ollama first", onclick: () => installModel(m.name) }, "Install…") : h("span", { class: "small muted" }, "—")))))) : null,
+        h("details", { class: "qa", style: { marginTop: "16px" } }, h("summary", null, "Everything found on this Mac"),
+          h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Runtime"), h("th", null, "Installed"), h("th", null, "Running"))),
+            h("tbody", null, d.models.runtimes.map((r) => h("tr", null, h("td", null, r.name), h("td", null, r.installed ? "yes" : "no"), h("td", null, r.running == null ? "—" : r.running ? "yes" : "no"))))),
+          h("table", { class: "t", style: { marginTop: "16px" } }, h("thead", null, h("tr", null, h("th", null, "Model"), h("th", null, "Where"), h("th", { class: "num" }, "Size"))),
+            h("tbody", null, d.models.models.length ? d.models.models.map((m) => h("tr", null, h("td", { class: "mono" }, m.name), h("td", null, m.runtime), h("td", { class: "num" }, m.size ? fmtBytes(m.size) : "—"))) : h("tr", null, h("td", { colspan: 3, class: "muted" }, "No models found.")))))),
+      addonSlot,
+      speedSlot,
+      h("section", { class: "panel" }, h("h2", null, "Storage"),
         h("div", { class: "diskbar" }, Object.keys(labels).map((k) => h("i", { style: { width: (T[k] / totalAll * 100) + "%", background: colors[k] }, title: labels[k] }))),
         h("div", { class: "legend" }, Object.keys(labels).map((k) => h("span", { style: { "--c": colors[k] } }, `${labels[k]} ${fmtBytes(T[k])}`))),
         h("p", { class: "small muted" }, `Models ${fmtBytes(d.disk.models)} · Python environment ${fmtBytes(d.disk.venv)} · free on disk ${fmtBytes(d.disk.free)}`),
+        h("div", { class: "panel sunk", style: { margin: "12px 0" } },
+          h("b", null, "Clean up old projects"),
+          h("p", { class: "small muted", style: { margin: "4px 0 10px" } }, "Removes render pieces and caches the studio can rebuild. Finished videos, specs and sources are never deleted."),
+          h("div", { class: "row" }, seg([["", "Safe leftovers only"], ["30d", "+ caches of projects idle 30 days"], ["90d", "+ idle 90 days"]], scope.older_than, (v) => { scope.older_than = v; put(cleanOut); }, "How much"),
+            h("button", { class: "btn", type: "button", onclick: previewClean }, "Preview what would be removed")),
+          cleanOut),
         h("div", { class: "row", style: { margin: "12px 0 18px" } },
-          h("button", { class: "btn", type: "button", onclick: previewClean }, "Preview project cleanup…"),
           cleanBtn("app-cache", "Clear app previews", "Deletes cached theme frames and voice samples. They're re-rendered when you open Designs or Voices."),
           cleanBtn("uploads", "Clear uploaded copies", "Deletes copies of files uploaded through the app (not your originals, and not the copies inside projects)."),
           cleanBtn("jobs", "Clear finished job logs", "Deletes logs of finished, failed and cancelled jobs.")),
-        h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Project"), h("th", { class: "num" }, "Final"), h("th", { class: "num" }, "Intermediates"), h("th", { class: "num" }, "Narration"), h("th", { class: "num" }, "Sources"), h("th", { class: "num" }, "Total"))),
+        h("details", { class: "qa" }, h("summary", null, `Space per project (${d.disk.projects.length})`), h("table", { class: "t" }, h("thead", null, h("tr", null, h("th", null, "Project"), h("th", { class: "num" }, "Final"), h("th", { class: "num" }, "Intermediates"), h("th", { class: "num" }, "Narration"), h("th", { class: "num" }, "Sources"), h("th", { class: "num" }, "Total"))),
           h("tbody", null, d.disk.projects.length ? d.disk.projects.sort((a, b) => b.total - a.total).map((p) => h("tr", null, h("td", null, h("a", { href: "#/p/" + encodeURIComponent(p.slug) }, p.slug)),
             h("td", { class: "num" }, fmtBytes(p.final)), h("td", { class: "num" }, fmtBytes(p.intermediate)), h("td", { class: "num" }, fmtBytes(p.audio_cache)), h("td", { class: "num" }, fmtBytes(p.sources)), h("td", { class: "num" }, fmtBytes(p.total)))) :
-            h("tr", null, h("td", { colspan: 6, class: "muted" }, "No projects.")))),
+            h("tr", null, h("td", { colspan: 6, class: "muted" }, "No projects."))))),
         h("table", { class: "t", style: { marginTop: "16px" } }, h("thead", null, h("tr", null, h("th", null, "Cache"), h("th", null, "Path"), h("th", { class: "num" }, "Size"))),
           h("tbody", null, d.disk.caches.map((c) => h("tr", null, h("td", null, c.label), h("td", { class: "mono tiny" }, c.path), h("td", { class: "num" }, fmtBytes(c.size))))))),
     );

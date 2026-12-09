@@ -15,6 +15,8 @@ from pathlib import Path
 def _refused(argv):
     """Second line of the app's allowlist (core.check_engine_args is the first): a job may never connect an account,
     switch on unattended posting or post for real. Kept self-contained because the runner starts with `python -I`."""
+    if argv and argv[0].endswith("/memguard"):  # memguard [opts] -- <command>: judge the wrapped command
+        argv = argv[argv.index("--") + 1:] if "--" in argv else []
     if len(argv) < 3 or not argv[1].endswith("studio.py"):
         return False
     a = argv[2:]

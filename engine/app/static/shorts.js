@@ -13,7 +13,7 @@ function loadFactory() {
   let f = {};
   try { f = JSON.parse(localStorage.getItem(FACTORY_KEY)) || {}; } catch (e) { /* */ }
   return { style: "", premises: "", surprise: false, count: 3, look: "", series: "", newSeries: "", voice: "", cast: [], seconds: null, director: "local",
-    format: "", host: "", sidekick: "", mathTopics: [], musicTrack: "", ...f };
+    format: "", host: "", sidekick: "", mathTopics: [], musicTrack: "", aiLook: false, ...f };
 }
 function saveFactory(F) { localStorage.setItem(FACTORY_KEY, JSON.stringify(F)); }
 const CUTSCENE_STYLES = { "met-me": "met-me", "ps2-cutscene": "maxim" };   // styles that play a music-library bed -> prefs key
@@ -68,16 +68,16 @@ async function pageShorts() {
   const page = h("div", { class: "page wide", "data-title": "Shorts" });
   page.append(pageHead("03 — Shorts", "Shorts factory", "Pick a style, give it a premise or let it surprise you, and make a batch. Runs on this Mac: local director, Kokoro voices.",
     h("a", { class: "btn", href: "#/series" }, "Series →")));
-  if (!C.installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "studio auto isn't available. "), "Run the doctor on the System page to see why; the factory needs it to make shorts."));
+  if (!C.installed) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "Making shorts isn't set up on this Mac yet. "), h("a", { href: "#/system" }, "Open System"), " and click Run check to see why."));
   const capBadge = (ok, label, wait) => h("span", { class: "badge " + (ok ? "ok" : ""), title: ok ? "available" : wait }, h("span", { class: "dot " + (ok ? "ok" : "") }), label);
   const hasLowpoly = ss.styles.some((s) => s.family === "lowpoly");
   page.append(h("div", { class: "capstrip" }, h("span", { class: "small muted" }, "Engine:"),
-    capBadge(hasLowpoly && ss.styles.some((s) => s.family === "lowpoly" && s.accepted), "low-poly presets", "waiting for docs/research/lowpoly-presets.json + director"),
-    capBadge(C.count, "batch in one run", "studio auto --count not there yet — the app runs one auto per short"),
-    capBadge(C.premise_auto, "premise auto", "studio auto --premise auto not there yet — Surprise me uses the style's seed premises"),
-    capBadge(C.series, "series", "studio auto --series not there yet"),
-    capBadge(ss.looks.length > 0, "looks" + (ss.looks.length ? ` (${ss.looks.join(", ")})` : ""), "scene3d look values not in the catalog yet"),
-    capBadge(!!C.fast, "fast path", "no fast-model flag on studio auto yet")));
+    capBadge(hasLowpoly && ss.styles.some((s) => s.family === "lowpoly" && s.accepted), "low-poly presets", "not in this engine version yet"),
+    capBadge(C.count, "batch in one run", "not in this engine version — the app makes the shorts one after another"),
+    capBadge(C.premise_auto, "premise auto", "not in this engine version — Surprise me uses the style's seed premises"),
+    capBadge(C.series, "series", "not in this engine version yet"),
+    capBadge(ss.looks.length > 0, "looks" + (ss.looks.length ? ` (${ss.looks.join(", ")})` : ""), "not in this engine version yet"),
+    capBadge(!!C.fast, "fast path", "not in this engine version yet")));
 
   const left = h("div", { class: "fleft" }), right = h("aside", { class: "fright" });
   page.append(h("div", { class: "factory" }, left, right));
@@ -120,7 +120,7 @@ async function pageShorts() {
     ];
     put(wallEl, groups.filter((g) => g[2].length).map(([t, sub, list, big]) => h("div", { class: "sfam" + (big ? " lowpoly" : "") },
       h("h2", null, t, h("span", { class: "muted small sub" }, sub)),
-      big && hasLowpoly && list.some((s) => !s.accepted) ? h("p", { class: "small muted", style: { margin: "-4px 0 10px" } }, "Dimmed styles are in docs/research/lowpoly-presets.json but studio auto doesn't accept them yet; they unlock on their own when the director update lands.") : null,
+      big && hasLowpoly && list.some((s) => !s.accepted) ? h("p", { class: "small muted", style: { margin: "-4px 0 10px" } }, "Dimmed styles aren't in this engine version yet; they unlock on their own when it is updated.") : null,
       big && !hasLowpoly ? h("p", { class: "small muted", style: { margin: "-4px 0 10px" } }, "The dedicated low-poly presets (ps2-hustle-parody, ps2-mission, town-rule-story…) appear here as soon as the director ships them.") : null,
       h("div", { class: "swall" + (big ? " big" : "") }, list.map((s) => card(s, big))))));
   }
@@ -141,24 +141,26 @@ async function pageShorts() {
     }
     return { style: F.style, premises: F.premises.split("\n").map((x) => x.trim()).filter(Boolean), surprise: F.surprise, count: F.count, look: F.look || null,
       series: series || null, voice: F.voice || null, cast: F.cast.length > 1 ? F.cast : [], seconds: F.seconds, director: F.director, fast: !!ss.fast,
-      ...(cutsceneStyle(st) ? { voice: null, cast: [], look: null, series: null, seconds: null, fast: false, ...(C.music_track ? { music_track: F.musicTrack || null } : {}) } : {}) };
+      ...(cutsceneStyle(st) ? { voice: null, cast: [], look: null, series: null, seconds: null, fast: false, ...(C.music_track ? { music_track: F.musicTrack || null } : {}),
+        ...(F.aiLook && aiLookOk(st) ? { ai_look: true } : {}) } : {}) };
   }
   function refreshPlan() {
     clearTimeout(planTimer);
     planTimer = setTimeout(async () => {
       const seq = ++planSeq;
-      if (!F.style) { put(cmdEl, "Pick a style to see the command."); put(notesEl); return; }
+      if (!F.style) { put(cmdEl, "Pick a style first."); put(notesEl); return; }
       try {
         const r = await api("/api/shorts/plan", { body: body() });
         if (seq !== planSeq) return;
-        if (r.error) { put(cmdEl, h("span", { class: "bad-t" }, r.error)); put(notesEl); go.disabled = true; return; }
+        if (r.error) { put(cmdEl, h("span", { class: "muted" }, "—")); put(notesEl, h("p", { class: "small bad-t", style: { margin: "8px 0 0" } }, r.error)); go.disabled = true; return; }
         put(cmdEl, r.commands.map((c, i) => h("div", { class: "cmd" }, r.commands.length > 1 ? h("span", { class: "muted" }, `${i + 1}. `) : null, c)));
         put(notesEl, r.notes.map((n) => h("p", { class: "tiny muted", style: { margin: "6px 0 0" } }, n)),
           r.mode === "app" && r.count > 1 ? h("p", { class: "tiny muted", style: { margin: "6px 0 0" } }, `Runs as one batch: ${r.count} shorts back to back.`) : null);
         go.disabled = !C.installed;
-      } catch (e) { if (seq === planSeq) { put(cmdEl, h("span", { class: "bad-t" }, e.message)); put(notesEl); go.disabled = true; } }
+      } catch (e) { if (seq === planSeq) { put(cmdEl, h("span", { class: "muted" }, "—")); put(notesEl, h("p", { class: "small bad-t", style: { margin: "8px 0 0" } }, e.message)); go.disabled = true; } }
     }, 250);
   }
+  const aiLookOk = (st) => !!(ss.ai_look && !ss.ai_look.reason && ss.ai_look.styles.includes(st.id));
   const go = h("button", { class: "btn accent big", type: "button", style: { width: "100%", justifyContent: "center" }, onclick: make });
   function renderComposer() {
     const st = styleOf();
@@ -223,10 +225,15 @@ async function pageShorts() {
         h("div", { class: "field" }, h("label", { class: "f" }, "Narrator"), h("div", { class: "voice-line" }, playBtn(() => [F.voice, 1.1], "Play narrator"), selectEl(vopts, F.voice, (v) => { F.voice = v; saveFactory(F); refreshPlan(); }, { "aria-label": "Narrator voice" }))),
       cutsceneStyle(st) ? null : h("div", { class: "field" }, h("label", { class: "f" }, "Cast ", h("span", { class: "muted" }, "— Kokoro voices, one per character")), castBox),
       cutsceneStyle(st) && C.music_track ? musicField : null,
+      cutsceneStyle(st) && (ss.ai_look || {}).styles && ss.ai_look.styles.includes(st.id) ? h("div", { class: "field" },
+        h("label", { class: "toggle small", style: { display: "flex" }, title: aiLookOk(st) ? "" : ss.ai_look.reason },
+          h("input", { type: "checkbox", checked: !!F.aiLook && aiLookOk(st), disabled: !aiLookOk(st), onchange: (e) => { F.aiLook = e.target.checked; saveFactory(F); refreshPlan(); } }),
+          "AI look (experimental, ~10 min, uses a local image model)"),
+        !aiLookOk(st) ? h("div", { class: "tiny muted", style: { marginTop: "4px" } }, ss.ai_look.reason, " ", h("a", { href: "#/system" }, "Open System →")) : null) : null,
       h("div", { class: "field" }, h("label", { class: "f" }, "Director"), seg(dirs, F.director, (v) => { F.director = v; saveFactory(F); refreshPlan(); }, "Director"),
         h("div", { class: "tiny muted", style: { marginTop: "4px" } }, ss.directors.local.note + (ss.directors.claude.ok ? "" : " · Claude not available"))),
       C.fast && !cutsceneStyle(st) ? h("label", { class: "toggle small", style: { display: "flex", marginBottom: "12px" } }, h("input", { type: "checkbox", checked: ss.fast, onchange: async (e) => { try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); ss.fast = e.target.checked; refreshPlan(); } catch (er) { fail(er); } } }), "Fast model path") : null,
-      go, notesEl, h("div", { class: "tiny muted", style: { marginTop: "12px" } }, "Exact command"), cmdEl));
+      go, notesEl, advancedCmd(cmdEl)));
     refreshPlan();
   }
   /* ---- composer for the studio styles (duo / inkstory / mathshort) */
@@ -311,7 +318,7 @@ async function pageShorts() {
       st.id !== "mathshort" ? h("div", { class: "field" }, h("label", { class: "f" }, "Director"), seg(dirs, F.director, (v) => { F.director = v; saveFactory(F); refreshPlan(); }, "Director"),
         h("div", { class: "tiny muted", style: { marginTop: "4px" } }, "The local model writes only the outline; " + (ss.fast ? "fast path on: no punch-up pass." : "a stronger local model then punches it up."))) : null,
       C.fast && st.id !== "mathshort" ? h("label", { class: "toggle small", style: { display: "flex", marginBottom: "12px" } }, h("input", { type: "checkbox", checked: ss.fast, onchange: async (e) => { try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); ss.fast = e.target.checked; renderComposer(); } catch (er) { fail(er); } } }), "Fast model path (skip the punch-up)") : null,
-      go, notesEl, h("div", { class: "tiny muted", style: { marginTop: "12px" } }, "Exact command"), cmdEl));
+      go, notesEl, advancedCmd(cmdEl)));
     refreshPlan();
   }
   async function make() {
@@ -503,8 +510,8 @@ async function pageSeries() {
   const page = h("div", { class: "page", "data-title": "Series" });
   page.append(pageHead("04 — Series", "Series", "Recurring casts and worlds. Each series bible keeps the cast, set, look and running gags so every episode feels like the same show.",
     h("a", { class: "btn", href: "#/shorts" }, "← Factory")));
-  if (!d.supported) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "Series aren't in the engine yet. "),
-    "When ", h("code", null, "studio auto --series"), " lands, the factory can start and continue series; bibles live in ", h("code", null, d.dir), "."));
+  if (!d.supported) page.append(h("div", { class: "note", style: { marginBottom: "18px" } }, h("b", null, "Series aren't in this engine version yet. "),
+    "Once they are, the factory can start and continue series from here."));
   if (!d.series.length) { page.append(h("div", { class: "empty" }, "No series yet. Pick a series name in the factory when making shorts — the director writes the bible on the first episode.")); return page; }
   const list = (label, xs) => xs.length ? h("div", { class: "sbl" }, h("h3", null, label), h("ul", null, xs.map((x) => h("li", null, x)))) : null;
   async function nextEp(s) {
@@ -545,8 +552,8 @@ async function speedPanel() {
         h("span", { class: "badge " + (pw.low_power ? "warn" : pw.low_power === false ? "ok" : "") }, pw.low_power == null ? "power mode unknown" : pw.low_power ? "Low Power Mode on — renders run slower" : "Low Power Mode off"),
         pw.on_battery != null ? h("span", { class: "badge" + (pw.on_battery ? " warn" : "") }, pw.on_battery ? "on battery" : "on power adapter") : null,
         d.fast_flag ? h("label", { class: "toggle small", style: { marginLeft: "auto" } }, h("input", { type: "checkbox", checked: d.fast, onchange: async (e) => {
-          try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); if (S.shorts) S.shorts.fast = e.target.checked; toast(e.target.checked ? "Fast model path on for shorts" : "Fast model path off"); } catch (er) { fail(er); } } }), "Fast model path (", h("code", null, d.fast_flag), ")") :
-          h("span", { class: "small muted", style: { marginLeft: "auto" } }, "No fast-model switch on studio auto yet")),
+          try { await api("/api/shorts/prefs", { body: { fast: e.target.checked } }); if (S.shorts) S.shorts.fast = e.target.checked; toast(e.target.checked ? "Fast model path on for shorts" : "Fast model path off"); } catch (er) { fail(er); } } }), "Fast model path") :
+          h("span", { class: "small muted", style: { marginLeft: "auto" } }, "No fast-model switch in this engine version")),
       d.recent.length ? h("div", { style: { overflowX: "auto" } }, h("table", { class: "t speed" }, h("thead", null, h("tr", null, h("th", null, "Short"), h("th", null, "Model"), cols.map((c) => h("th", { class: "num" }, STAGE_NAMES[c] || c.replace(/^story_story_/, "story ").replace(/_/g, " "))), h("th", { class: "num" }, "Total"))),
         h("tbody", null, d.recent.map((r) => h("tr", null, h("td", null, h("a", { href: "#/p/" + encodeURIComponent(r.slug) }, r.title || r.slug), h("div", { class: "tiny muted" }, ago(r.mtime))),
           h("td", { class: "tiny mono" }, r.backend.replace(/^(\w+) \(strong=([^,]+), fast=([^)]+)\)$/, (m, a, b, c) => b === c ? `${a} · ${b}` : `${a} · ${b} / ${c}`)),
