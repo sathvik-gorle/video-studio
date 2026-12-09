@@ -929,11 +929,18 @@ def p_project_action(h, q, slug, action):
         f = library._final(pd)
         if not f:
             raise HTTPError(409, "there is no finished video yet — click Re-render to make one")
-        subprocess.run(["open", str(f)], timeout=10, check=False)
+        # only a real .mp4 file that lives inside this project is handed to `open` (never a symlink, a folder or an app bundle)
+        root = pd.resolve()
+        if f.is_symlink() or not f.is_file() or f.suffix.lower() != ".mp4" or root not in f.resolve().parents:
+            raise HTTPError(400, "the finished video is not a plain .mp4 file inside this project")
+        subprocess.run(["open", "--", str(f.resolve())], timeout=10, check=False)
         return {"ok": True}
-    if action == "open-folder":  # the folder with the finished video (out/), else the project folder
+    if action == "open-folder":  # show the folder with the finished video (out/), else the project folder, in Finder
         out = pd / "out"
-        subprocess.run(["open", str(out if out.is_dir() and not out.is_symlink() else pd)], timeout=10, check=False)
+        target = out if out.is_dir() and not out.is_symlink() else pd
+        if target.is_symlink() or not target.is_dir():
+            raise HTTPError(400, "the project folder is not a plain folder")
+        subprocess.run(["open", "-R", "--", str(target.resolve())], timeout=10, check=False)   # -R reveals in Finder, never launches anything
         return {"ok": True}
     if action == "trash":
         d = h._json_body()
