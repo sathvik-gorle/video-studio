@@ -91,6 +91,10 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 10139
 const asArr = x => x == null ? [] : Array.isArray(x) ? x : [x];
 const txt = it => (it && typeof it === 'object') ? (it.text ?? it.title ?? it.label ?? '') : it;
 
+// elements tagged \term{id}{…} inside a typeset equation. A term that is not a plain id (a model sometimes passes LaTeX
+// or a phrase) matches nothing instead of throwing an invalid-selector error that stops the whole render.
+const termEls = (root, term) => { const c = 'tm-' + String(term ?? ''); return [...root.querySelectorAll('.tm')].filter(e => e.classList.contains(c)); };
+
 // ---------- math typesetting (KaTeX, vendored) ----------
 const MACROS = {
   '\\term': '\\htmlClass{tm tm-#1}{#2}',
@@ -648,7 +652,7 @@ S.equation = (root, v, sc) => {
   const times = revealTimes(v.notes || [], sc, { lead: 1.2 });
   const cap = v.caption ? h('div', 'subtitle', root, rich(v.caption)) : null;
   // highlight terms tagged with \term{id}{...}
-  const hls = (v.highlights || []).map(x => ({ x, els: [...eq.querySelectorAll('.tm-' + x.term)], t: cueAt(sc, x.cue ?? x.at, 1) }));
+  const hls = (v.highlights || []).map(x => ({ x, els: termEls(eq, x.term), t: cueAt(sc, x.cue ?? x.at, 1) }));
   hls.forEach(o => o.els.forEach(e => e.style.setProperty('--hc', `var(--m-${o.x.color || 'yellow'})`)));
   return lt => {
     hd(lt);
@@ -887,7 +891,7 @@ S.derivation = (root, v, sc, ctx) => {
     });
     hls.forEach(o => {
       const r = rows[o.line]; if (!r) return;
-      const targets = o.x.term ? [...r.parts.flatMap(p => [...p.querySelectorAll('.tm-' + o.x.term)])] : r.parts;
+      const targets = o.x.term ? [...r.parts.flatMap(p => termEls(p, o.x.term))] : r.parts;
       o.terms = o.x.term ? targets : [];
       if (!targets.length) { o.el.style.display = 'none'; return; }
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;

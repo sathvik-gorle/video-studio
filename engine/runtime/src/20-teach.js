@@ -86,7 +86,7 @@ S.derivation = (root, v, sc, ctx) => {
     });
     hls.forEach(o => {
       const r = rows[o.line]; if (!r) return;
-      const targets = o.x.term ? [...r.parts.flatMap(p => [...p.querySelectorAll('.tm-' + o.x.term)])] : r.parts;
+      const targets = o.x.term ? [...r.parts.flatMap(p => termEls(p, o.x.term))] : r.parts;
       o.terms = o.x.term ? targets : [];
       if (!targets.length) { o.el.style.display = 'none'; return; }
       let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;

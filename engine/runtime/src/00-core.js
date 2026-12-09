@@ -83,6 +83,10 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 10139
 const asArr = x => x == null ? [] : Array.isArray(x) ? x : [x];
 const txt = it => (it && typeof it === 'object') ? (it.text ?? it.title ?? it.label ?? '') : it;
 
+// elements tagged \term{id}{…} inside a typeset equation. A term that is not a plain id (a model sometimes passes LaTeX
+// or a phrase) matches nothing instead of throwing an invalid-selector error that stops the whole render.
+const termEls = (root, term) => { const c = 'tm-' + String(term ?? ''); return [...root.querySelectorAll('.tm')].filter(e => e.classList.contains(c)); };
+
 // ---------- math typesetting (KaTeX, vendored) ----------
 const MACROS = {
   '\\term': '\\htmlClass{tm tm-#1}{#2}',

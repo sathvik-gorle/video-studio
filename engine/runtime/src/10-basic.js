@@ -329,7 +329,7 @@ S.equation = (root, v, sc) => {
   const times = revealTimes(v.notes || [], sc, { lead: 1.2 });
   const cap = v.caption ? h('div', 'subtitle', root, rich(v.caption)) : null;
   // highlight terms tagged with \term{id}{...}
-  const hls = (v.highlights || []).map(x => ({ x, els: [...eq.querySelectorAll('.tm-' + x.term)], t: cueAt(sc, x.cue ?? x.at, 1) }));
+  const hls = (v.highlights || []).map(x => ({ x, els: termEls(eq, x.term), t: cueAt(sc, x.cue ?? x.at, 1) }));
   hls.forEach(o => o.els.forEach(e => e.style.setProperty('--hc', `var(--m-${o.x.color || 'yellow'})`)));
   return lt => {
     hd(lt);
